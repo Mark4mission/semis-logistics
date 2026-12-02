@@ -133,6 +133,7 @@ Deno.test("sum 오류 분류: 크레딧 · 키 · PDF 거절 · 붐빔(다음 �
   aiFails = [];
   const src = await Deno.readTextFile(new URL("./semis-logi-learn.ts", import.meta.url));
   assertEquals(/비상연락 · 보고 체계도 · 조직도 · 흐름도/.test(src) && /직책 · 부서로 적는다/.test(src), true, "체계도 지침");
+  assertEquals(/금지 · 위험 · 절대 하지 말 것.*\{빨강:짧은 말\}.*많아도 3곳/.test(src), true, "금지 = 빨간 글자 지침(learn-md.js 서식과 같은 모양)");
 });
 
 Deno.test("출처 · 형식: 다른 출처 403 · GET 405 · 모르는 op", async () => {
