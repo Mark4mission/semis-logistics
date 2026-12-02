@@ -17,6 +17,7 @@
    - 범위 계정(메뉴 범위): semis_logi_file_auth() 가 rank 0 + fol(폴더별 [열람, 올리기] 등급)을 준다 — 폴더 판정은 fol, 등급만 보는 기능(desk-read · list · delete)은 막힘
    - v1.92 판독 오류: Claude 가 거절하면 오류 본문(종류 · 설명 200자)을 함수 기록(console.error)에 남기고 { error, status, detail } 로 돌려준다.
      error = credit(크레딧 · 사용 한도) · pdf(PDF 처리 실패) · busy · bad_key · too_large · "ai <상태>". 붐빔(500 · 529) · 모델 없음(404)은 다음 모델로
+   - 모델: Haiku 5.5 먼저 · 못 미더우면 Sonnet 5.5 로 한 번 더(askJSON). 호출마다 토큰 수를 public.semis_logi_ai_meter(서비스 권한)로 센다
    - 배포: Supabase MCP deploy_edge_function (verify_jwt false — 위의 세션 확인으로 대신). 이 파일이 원본. */
 
 const SUPA = Deno.env.get("SUPABASE_URL")!;
@@ -51,7 +52,9 @@ const EDU_MAX = 20 * 1024 * 1024;
 const EDU_EXT = /\.(pdf|jpe?g|png|webp|heic|heif)$/i;
 const EDU_TYPES = /^(application\/pdf|image\/(jpeg|png|webp|heic|heif))$/i;
 const AI_URL = "https://api.anthropic.com/v1/messages";
-const AI_MODELS = ["claude-sonnet-5-5", "claude-sonnet-4-5", "claude-haiku-4-5"];
+/* 저가 모델(Haiku 5.5) 먼저 — 답이 JSON 이 아니거나 확신(conf)이 AI_LOW 보다 낮으면 상위 모델(Sonnet 5.5)로 한 번 더(askJSON) */
+const AI_MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-4-5", "claude-haiku-4-5"];
+const AI_LOW = 0.5;
 const AI_MAX_PDF = 15 * 1024 * 1024, AI_MAX_IMG = 5 * 1024 * 1024;
 const AI_NEXT = [404, 500, 529];          // 이 응답이면 다음 모델로
 const AI_IMG: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" };
@@ -204,10 +207,11 @@ function pickJson(t: string): Record<string, unknown> | null {
   try { return JSON.parse(t.slice(a, b + 1)); } catch (_e) { return null; }
 }
 const str = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
-/* Claude 호출 — 모델이 없거나(404) 잠깐 붐비면(500 · 529) 다음 모델로. 마지막 응답과 모델 */
-async function callAI(apiKey: string, req: Record<string, unknown>): Promise<{ res: Response | null; model: string }> {
+/* Claude 호출 — after 가 있으면 그 다음 모델부터. 모델이 없거나(404) 잠깐 붐비면(500 · 529) 다음 모델로. 마지막 응답과 모델 */
+async function callAI(apiKey: string, req: Record<string, unknown>, after = ""): Promise<{ res: Response | null; model: string }> {
   const envModel = Deno.env.get("LOGI_AI_MODEL");
-  const models = envModel ? [envModel, ...AI_MODELS.filter((m) => m !== envModel)] : AI_MODELS.slice();
+  const all = envModel ? [envModel, ...AI_MODELS.filter((m) => m !== envModel)] : AI_MODELS.slice();
+  const models = after ? all.slice(all.indexOf(after) + 1) : all;
   let res: Response | null = null, model = "";
   for (let i = 0; i < models.length; i++) {
     model = models[i];
@@ -221,6 +225,44 @@ async function callAI(apiKey: string, req: Record<string, unknown>): Promise<{ r
   }
   return { res, model };
 }
+type Usage = { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
+/* 사용량(토큰 수만) — 기록 실패는 답에 영향 없음 */
+async function meter(fn: string, model: string, u: Usage | undefined): Promise<void> {
+  const x = u || {};
+  try {
+    const r = await fetch(SUPA + "/rest/v1/rpc/semis_logi_ai_meter", {
+      method: "POST", headers: svc({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ p_fn: fn, p_model: model, p_in: x.input_tokens || 0, p_cw: x.cache_creation_input_tokens || 0,
+        p_cr: x.cache_read_input_tokens || 0, p_out: x.output_tokens || 0 })
+    });
+    try { await r.body?.cancel(); } catch (_e) { /* 없음 */ }
+  } catch (_e) { /* 기록 실패 무시 */ }
+}
+async function takeJSON(fn: string, res: Response, model: string): Promise<Record<string, unknown> | null> {
+  const d = await res.json() as { content?: { type: string; text?: string }[]; usage?: Usage };
+  await meter(fn, model, d.usage);
+  return pickJson((d.content || []).filter((b) => b.type === "text").map((b) => b.text || "").join("\n"));
+}
+type AiJson = { ok: true; o: Record<string, unknown>; model: string } | { ok: false; res: Response | null; model: string; parse?: boolean };
+/* JSON 답 — 저가 모델(haiku) 답이 JSON 이 아니거나 weak(o) 면 다음 모델로 한 번 더. 그 모델이 실패하면 처음 답(있으면)을 쓴다 */
+async function askJSON(fn: string, apiKey: string, req: Record<string, unknown>, weak: (o: Record<string, unknown>) => boolean): Promise<AiJson> {
+  const a = await callAI(apiKey, req);
+  if (!a.res || !a.res.ok) return { ok: false, res: a.res, model: a.model };
+  const o = await takeJSON(fn, a.res, a.model);
+  if (o && !weak(o)) return { ok: true, o, model: a.model };
+  if (/haiku/.test(a.model)) {
+    const b = await callAI(apiKey, req, a.model);
+    if (b.res && b.res.ok) {
+      const o2 = await takeJSON(fn, b.res, b.model);
+      if (o2) return { ok: true, o: o2, model: b.model };
+    } else if (b.res) {
+      console.error(fn, "다시 읽기", b.model, b.res.status);
+      try { await b.res.body?.cancel(); } catch (_e) { /* 없음 */ }
+    }
+  }
+  return o ? { ok: true, o, model: a.model } : { ok: false, res: null, model: a.model, parse: true };
+}
+const lowConf = (o: Record<string, unknown>) => !(Number(o.conf) >= AI_LOW);
 /* Claude 오류 → 화면 코드. 오류 본문(종류 · 설명 200자)을 함수 기록에 남기고 detail 로 돌려준다(키 · 문서 내용은 없음) */
 export function aiCode(status: number, type: string, msg: string): string {
   if (status === 401 || status === 403) return "bad_key";
@@ -267,12 +309,9 @@ async function eduRead(body: Record<string, unknown>, origin: string): Promise<R
   const courses = Array.isArray(chk.courses) ? chk.courses : [];
   const list = courses.map((c) => `${c.id} | ${c.name} | ${c.kind} | 대상: ${(c.roles || []).join(", ") || "-"}`).join("\n");
   const ask = `[과정 목록]\n${list}\n\n[이 사람이 고른 직무]\n${roles.join(", ") || "-"}\n\n첨부한 이수증을 판독해 JSON 으로만 답하세요.`;
-  const { res, model } = await callAI(apiKey, { max_tokens: 500, system: AI_SYSTEM, messages: [{ role: "user", content: [block, { type: "text", text: ask }] }] });
-  if (!res) return json({ ok: false, error: "ai" }, 200, origin);
-  if (!res.ok) return await aiFail("edu-read", res, model, origin);
-  const d = await res.json() as { content?: { type: string; text?: string }[] };
-  const o = pickJson((d.content || []).filter((b) => b.type === "text").map((b) => b.text || "").join("\n"));
-  if (!o) return json({ ok: false, error: "parse" }, 200, origin);
+  const r = await askJSON("edu-read", apiKey, { max_tokens: 500, system: AI_SYSTEM, messages: [{ role: "user", content: [block, { type: "text", text: ask }] }] }, lowConf);
+  if (!r.ok) return r.res ? await aiFail("edu-read", r.res, r.model, origin) : json({ ok: false, error: r.parse ? "parse" : "ai" }, 200, origin);
+  const { o, model } = r;
   const ids = courses.map((c) => c.id);
   const cid = typeof o.cid === "string" && ids.includes(o.cid) ? o.cid : "";
   const date = typeof o.date === "string" && ISO_RE.test(o.date) ? o.date : "";
@@ -324,13 +363,10 @@ async function deskRead(w: Who, body: Record<string, unknown>, origin: string): 
     } else return json({ ok: false, error: "unsupported" }, 200, origin);
   }
   blocks.push({ type: "text", text: deskCatalog(body.cat as Record<string, unknown>) + `\n\n파일 이름: ${name || "-"}\n첨부 문서를 판독해 JSON 으로만 답하세요.` });
-  const { res, model } = await callAI(apiKey, { max_tokens: 4000, system: DESK_SYSTEM, messages: [{ role: "user", content: blocks }] });
-  if (!res) return json({ ok: false, error: "ai" }, 200, origin);
-  if (!res.ok) return await aiFail("desk-read", res, model, origin);
-  const d = await res.json() as { content?: { type: string; text?: string }[] };
-  const o = pickJson((d.content || []).filter((b) => b.type === "text").map((b) => b.text || "").join("\n"));
-  if (!o || JSON.stringify(o).length > 120000) return json({ ok: false, error: "parse" }, 200, origin);
-  return json({ ok: true, model, data: o }, 200, origin);
+  const r = await askJSON("desk-read", apiKey, { max_tokens: 4000, system: DESK_SYSTEM, messages: [{ role: "user", content: blocks }] }, lowConf);
+  if (!r.ok) return r.res ? await aiFail("desk-read", r.res, r.model, origin) : json({ ok: false, error: r.parse ? "parse" : "ai" }, 200, origin);
+  if (JSON.stringify(r.o).length > 120000) return json({ ok: false, error: "parse" }, 200, origin);
+  return json({ ok: true, model: r.model, data: r.o }, 200, origin);
 }
 
 /* desk/ · desk-in/ 원본 → 저장 대상 폴더 사본 */

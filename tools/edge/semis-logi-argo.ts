@@ -5,17 +5,20 @@
    - 도구는 브라우저가 실행한다: 이 함수는 Claude 응답(text · tool_use)을 돌려주고, 화면이 tool_result 를 붙여 다시 부른다(한 질문에 왕복 최대 5회).
      읽기 자료는 브라우저가 이미 권한대로 받은 것, 쓰기는 공용 DB 권한표(RLS)가 다시 확인한다.
    - 대화 내용은 저장 · 기록하지 않는다. 토큰 수만 semis_logi_argo_meter() 로 더한다.
-   - 비밀값: ANTHROPIC_API_KEY. 모델: ARGO_MODEL → claude-sonnet-5-5 → 폴백.
+   - 비밀값: ANTHROPIC_API_KEY. 모델: ARGO_MODEL → claude-haiku-5-5(저가) → claude-sonnet-5-5 → 폴백(모델 없음 404 · 붐빔 500 · 529 때).
+     토큰 수는 계정별 semis_logi_argo_meter + 기능 · 모델별 semis_logi_ai_meter(서비스 권한)로 센다.
    - 배포: Supabase MCP deploy_edge_function (verify_jwt false — 위의 세션 확인으로 대신), 파일 index.ts(이 파일) + argo-guide.ts. 이 파일이 원본. */
 
 import { GUIDE } from "./argo-guide.ts";
 
 const SUPA = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
+const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const ORIGINS = ["https://hdrive.kr", "https://mark4mission.github.io"];   // github.io = 예비 주소(도메인 문제 때 사용자 도메인을 빼면 바로 이 주소로 동작)
 const LOCAL_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const AI_URL = "https://api.anthropic.com/v1/messages";
-const AI_MODELS = ["claude-sonnet-5-5", "claude-sonnet-4-5", "claude-haiku-4-5"];
+const AI_MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-4-5", "claude-haiku-4-5"];
+const AI_NEXT = [404, 500, 529];          // 이 응답이면 다음 모델로
 const MAX_BODY = 10_000_000;          // 요청 본문(첨부 base64 포함)
 const MAX_MSGS = 64;
 const MAX_TEXT = 16000;               // 글 블록 하나
@@ -273,6 +276,20 @@ async function rpc(tok: string, name: string, args: unknown): Promise<Record<str
   }
 }
 
+/* 기능 · 모델별 사용량(토큰 수만) — 기록 실패는 답에 영향 없음 */
+async function meter(model: string, u: { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number }): Promise<void> {
+  if (!SERVICE) return;
+  try {
+    const r = await fetch(SUPA + "/rest/v1/rpc/semis_logi_ai_meter", {
+      method: "POST",
+      headers: { apikey: SERVICE, Authorization: "Bearer " + SERVICE, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_fn: "argo", p_model: model, p_in: u.input_tokens || 0, p_cw: u.cache_creation_input_tokens || 0,
+        p_cr: u.cache_read_input_tokens || 0, p_out: u.output_tokens || 0 })
+    });
+    try { await r.body?.cancel(); } catch (_e) { /* 없음 */ }
+  } catch (_e) { /* 기록 실패 무시 */ }
+}
+
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("origin") || "";
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
@@ -318,14 +335,15 @@ Deno.serve(async (req: Request) => {
   const models = envModel ? [envModel, ...AI_MODELS.filter((m) => m !== envModel)] : AI_MODELS.slice();
   let res: Response | null = null, model = "";
   try {
-    for (const m of models) {
-      model = m;
+    for (let i = 0; i < models.length; i++) {
+      model = models[i];
       res = await fetch(AI_URL, {
         method: "POST",
         headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ ...payload, model: m })
+        body: JSON.stringify({ ...payload, model })
       });
-      if (res.status !== 404) break;
+      if (!AI_NEXT.includes(res.status) || i === models.length - 1) break;
+      try { await res.body?.cancel(); } catch (_e) { /* 없음 */ }
     }
   } catch (_e) {
     return json({ ok: false, error: "ai" }, 502, origin);
@@ -343,6 +361,7 @@ Deno.serve(async (req: Request) => {
   await rpc(tok, "semis_logi_argo_meter", {
     p_in: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0), p_out: u.output_tokens || 0, p_cache: u.cache_read_input_tokens || 0
   });
+  await meter(model, u);
   const content = (d.content || []).filter((b) => b && (b.type === "text" || (b.type === "tool_use" && names.has(String(b.name)))))
     .map((b) => b.type === "text" ? { type: "text", text: String(b.text || "") } : { type: "tool_use", id: b.id, name: b.name, input: b.input });
   return json({ ok: true, content, stop: d.stop_reason || "", model, used: me.used, limit: me.limit, rounds }, 200, origin);

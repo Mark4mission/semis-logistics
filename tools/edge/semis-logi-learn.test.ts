@@ -14,6 +14,8 @@ let mediaOk: Record<string, unknown> = { ok: true, files: [{ i: 0, type: "video"
 let aiText = '{"title":"11월 협의체","overview":"요약","body":"## 핵심\\n- 통로 확보","extra":1}';
 let aiFails: { status: number; body: unknown }[] = [];   // 앞에서부터 하나씩 꺼내 Claude 응답으로
 const aiModels: string[] = [];
+let aiTexts: string[] = [];   // 앞에서부터 하나씩 꺼내 Claude 정상 답 글로(비면 aiText)
+const meters: Record<string, unknown>[] = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
@@ -22,6 +24,7 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
   try { body = init && init.body && typeof init.body === "string" ? JSON.parse(init.body) : {}; } catch (_e) { body = {}; }
   calls.push({ url, body, headers: (init && init.headers || {}) as Record<string, string> });
   if (url.endsWith("/rpc/semis_logi_file_auth")) return new Response(JSON.stringify(who), { status: 200 });
+  if (url.endsWith("/rpc/semis_logi_ai_meter")) { meters.push(body); return new Response('{"ok":true}', { status: 200 }); }
   if (url.endsWith("/rpc/semis_logi_learn_media_ok")) return new Response(JSON.stringify(mediaOk), { status: 200 });
   if (url.endsWith("/storage/v1/object/sign/semis-logi-files")) {
     const ps = (body.paths as string[]) || [];
@@ -32,6 +35,8 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
     aiModels.push(String(body.model || ""));
     const f = aiFails.shift();
     if (f) return new Response(JSON.stringify(f.body), { status: f.status });
+    const t = aiTexts.shift();
+    if (t !== undefined) return new Response(JSON.stringify({ content: [{ type: "text", text: t }], usage: { input_tokens: 900, output_tokens: 250 } }), { status: 200 });
     return new Response(JSON.stringify({ content: [{ type: "text", text: aiText }] }), { status: 200 });
   }
   return new Response("{}", { status: 404 });
@@ -126,10 +131,10 @@ Deno.test("sum 오류 분류: 크레딧 · 키 · PDF 거절 · 붐빔(다음 �
   assertEquals((await run([E(400, "invalid_request_error", "messages: something else")])).error, "ai 400");
   d = await run([E(529, "overloaded_error", "Overloaded")]);
   assertEquals(d.ok, true, "붐비면 다음 모델로");
-  assertEquals(aiModels, ["claude-sonnet-5-5", "claude-sonnet-4-5"]);
-  d = await run([E(404, "not_found_error", "model"), E(529, "overloaded_error", "o"), E(529, "overloaded_error", "o")]);
+  assertEquals(aiModels, ["claude-haiku-5-5", "claude-sonnet-5-5"]);
+  d = await run([E(404, "not_found_error", "model"), E(529, "overloaded_error", "o"), E(529, "overloaded_error", "o"), E(529, "overloaded_error", "o")]);
   assertEquals([d.ok, d.error], [false, "busy"], "모두 붐비면 busy");
-  assertEquals(aiModels.length, 3);
+  assertEquals(aiModels.length, 4);
   aiFails = [];
   const src = await Deno.readTextFile(new URL("./semis-logi-learn.ts", import.meta.url));
   assertEquals(/비상연락 · 보고 체계도 · 조직도 · 흐름도/.test(src) && /직책 · 부서로 적는다/.test(src), true, "체계도 지침");
@@ -141,4 +146,21 @@ Deno.test("출처 · 형식: 다른 출처 403 · GET 405 · 모르는 op", asyn
   const g = await realFetch("http://localhost:8000/", { method: "GET" });
   assertEquals(g.status, 405); await g.body?.cancel();
   assertEquals((await post({ op: "nope" })).d.error, "op");
+});
+
+Deno.test("sum 저가 모델 먼저 · 본문 비거나 JSON 아님 → 상위 모델로 한 번 더 · 사용량 기록", async () => {
+  aiText = '{"title":"t","overview":"o","body":"b"}';
+  who = { ok: true, kind: "user", rank: 3, role: "hq" };
+  const run = async (texts: string[]) => { aiFails = []; aiTexts = texts.slice(); aiModels.length = 0; meters.length = 0; return (await post({ op: "sum", parts: [{ path: "learn/ab12_a.pdf" }] })).d; };
+  let d = await run(['{"title":"보안교육","overview":"o","body":"## 요점\\n- 하나"}']);
+  assertEquals([d.ok, d.model, d.data.title, aiModels.length], [true, "claude-haiku-5-5", "보안교육", 1], "저가 모델 답");
+  assertEquals(meters, [{ p_fn: "sum", p_model: "claude-haiku-5-5", p_in: 900, p_cw: 0, p_cr: 0, p_out: 250 }], "사용량 기록");
+  d = await run(['{"title":"빈 본문","overview":"o","body":"  "}', '{"title":"상위","overview":"o","body":"본문"}']);
+  assertEquals([d.model, d.data.title, aiModels], ["claude-sonnet-5-5", "상위", ["claude-haiku-5-5", "claude-sonnet-5-5"]], "본문 비면 상위 모델");
+  assertEquals(meters.map((x) => x.p_model), ["claude-haiku-5-5", "claude-sonnet-5-5"]);
+  d = await run(["요약할 수 없습니다", '{"title":"상위","overview":"o","body":"본문"}']);
+  assertEquals([d.model, d.data.title], ["claude-sonnet-5-5", "상위"], "JSON 아님 → 상위 모델");
+  d = await run(["...", "..."]);
+  assertEquals([d.ok, d.error, aiModels.length], [false, "parse", 2], "둘 다 못 읽음 → parse(한 번만 더)");
+  aiTexts = [];
 });

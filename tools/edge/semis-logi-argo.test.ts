@@ -5,6 +5,7 @@ import { assert, assertEquals } from "jsr:@std/assert@1";
 Deno.env.set("SUPABASE_URL", "https://supa.test");
 Deno.env.set("SUPABASE_ANON_KEY", "anon");
 Deno.env.set("ANTHROPIC_API_KEY", "k");
+Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "svc");
 Deno.env.delete("ARGO_MODEL");
 
 type Call = { url: string; body: Record<string, unknown>; headers: Headers };
@@ -20,6 +21,7 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
   calls.push({ url, body, headers: new Headers(init && init.headers) });
   if (url.endsWith("/rpc/semis_logi_argo_begin")) return new Response(JSON.stringify(begin), { status: 200 });
   if (url.endsWith("/rpc/semis_logi_argo_meter")) return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  if (url.endsWith("/rpc/semis_logi_ai_meter")) return new Response(JSON.stringify({ ok: true }), { status: 200 });
   if (url === "https://api.anthropic.com/v1/messages") return ai(body);
   return new Response("{}", { status: 404 });
 }) as typeof fetch;
@@ -62,7 +64,7 @@ Deno.test("user: 조회 도구만 · 자료 목록은 공지만 · 시스템 캐
   const d = await r.json();
   assertEquals([r.status, d.ok, d.content[0].text, d.used, d.limit], [200, true, "안녕하세요", 5, 200]);
   const b = aiCalls()[0].body as Record<string, any>;
-  assertEquals(b.model, "claude-sonnet-5-5");
+  assertEquals(b.model, "claude-haiku-5-5", "저가 모델 먼저");
   assertEquals(b.tools.map((t: any) => t.name).join(), "argos_find,argos_status,argos_records");
   assertEquals(b.tools[2].input_schema.properties.collection.enum, ["notices"]);
   assert(!("tool_choice" in b));
@@ -73,6 +75,9 @@ Deno.test("user: 조회 도구만 · 자료 목록은 공지만 · 시스템 캐
   assertEquals(last[last.length - 1].cache_control.type, "ephemeral", "마지막 블록 캐시(화면이 보낸 cache_control 은 무시)");
   const meter = calls.find((c) => c.url.endsWith("semis_logi_argo_meter"))!;
   assertEquals([meter.body.p_in, meter.body.p_out, meter.body.p_cache], [10, 5, 7]);
+  const am = calls.find((c) => c.url.endsWith("semis_logi_ai_meter"))!;
+  assertEquals(am.body, { p_fn: "argo", p_model: "claude-haiku-5-5", p_in: 10, p_cw: 0, p_cr: 7, p_out: 5 }, "기능 · 모델별 사용량(서비스 권한)");
+  assertEquals([am.headers.get("apikey"), am.headers.get("x-semis-token")], ["svc", null], "서비스 키 · 세션 토큰 안 보냄");
 });
 
 Deno.test("hq: 쓰기 도구 · 계약 목록 · 왕복 5회째는 도구 없이 답(tool_choice none) · tool_use 는 그대로 돌려줌", async () => {
@@ -121,13 +126,18 @@ Deno.test("모델 폴백 · 사용량 많음 · 키 오류", async () => {
   calls.length = 0;
   begin = { ok: true, rank: 2, role: "manager", name: "관리", used: 1, limit: 200 };
   let n = 0;
-  ai = (b) => { n++; return b.model === "claude-sonnet-5-5" ? new Response("{}", { status: 404 }) : new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" }), { status: 200 }); };
+  ai = (b) => { n++; return b.model === "claude-haiku-5-5" ? new Response("{}", { status: 404 }) : new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" }), { status: 200 }); };
   let r = await post({ messages: [userMsg("a")] });
   let d = await r.json();
-  assertEquals([d.ok, d.model, n], [true, "claude-sonnet-4-5", 2]);
-  ai = () => new Response("{}", { status: 529 });
+  assertEquals([d.ok, d.model, n], [true, "claude-sonnet-5-5", 2], "저가 모델 없음(404) → 상위 모델");
+  n = 0;
+  ai = (b) => { n++; return b.model === "claude-haiku-5-5" ? new Response("{}", { status: 529 }) : new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" }), { status: 200 }); };
   r = await post({ messages: [userMsg("a")] }); d = await r.json();
-  assertEquals(d.error, "busy");
+  assertEquals([d.ok, d.model, n], [true, "claude-sonnet-5-5", 2], "붐빔(529) → 다음 모델");
+  n = 0;
+  ai = () => { n++; return new Response("{}", { status: 529 }); };
+  r = await post({ messages: [userMsg("a")] }); d = await r.json();
+  assertEquals([d.error, n], ["busy", 4], "모두 붐빔 → busy(모델 4개까지만)");
   ai = () => new Response("{}", { status: 401 });
   r = await post({ messages: [userMsg("a")] }); d = await r.json();
   assertEquals(d.error, "bad_key");

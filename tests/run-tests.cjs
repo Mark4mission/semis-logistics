@@ -11001,7 +11001,7 @@ function makeServer(opts = {}) {
       ok(typeof e.w.SemisDocRead.extract === "function" && /SemisFlowPdf\.loadLib/.test(read("js/docread.js")), "pdf.js 는 체계도 분석과 같은 길");
       ok(/e\.detail = String\(d\.detail\)\.slice\(0, 200\)/.test(read("js/sync.js")), "filesCall 이 사유를 넘김");
       const fn = read("tools/edge/semis-logi-files.ts");
-      ok(/if \(!res\.ok\) return await aiFail\("desk-read", res, model, origin\);/.test(fn) && /if \(!res\.ok\) return await aiFail\("edu-read", res, model, origin\);/.test(fn), "서버: 판독 두 곳 모두 aiFail");
+      ok(/if \(!r\.ok\) return r\.res \? await aiFail\("desk-read", r\.res, r\.model, origin\)/.test(fn) && /if \(!r\.ok\) return r\.res \? await aiFail\("edu-read", r\.res, r\.model, origin\)/.test(fn), "서버: 판독 두 곳 모두 aiFail");
       ok(/const AI_NEXT = \[404, 500, 529\];/.test(fn) && /console\.error\(tag, model, res\.status, type, msg\)/.test(fn), "서버: 다음 모델 · 기록");
     });
 
@@ -16333,7 +16333,14 @@ function makeServer(opts = {}) {
       ok(TK.CAT_ORDER.every(k => ce[2].includes(k + " " + TK.CATS[k].label)) && !new RegExp(" · (" + TK.CAT_ORDER.join("|") + ") ").test(ce[2]), "분류 설명 = 화면 분류 이름 · 구분은 ' / ': " + ce[2]);
       ok(/\nconst TASK_FIELDS = \{/.test(src) && (src.match(/TASK_FIELDS/g) || []).length >= 3, "TASK_FIELDS 공유");
       ok(/\n- 할 일[^\n]*task_\*[^\n]*\[지금\][^\n]*YYYY-MM-DD[^\n]*이름 그대로[^\n]*일정\(시간이 정해진 모임\)[^\n]*할 일\(누가 해야 할 일\)[^\n]*묻습니다\./.test(src), "쓰기 지침 한 줄");
-      ok(src.includes('const AI_MODELS = ["claude-sonnet-5-5", "claude-sonnet-4-5", "claude-haiku-4-5"];') && src.includes("const MAX_TOKENS = 2500;") && src.includes("const MAX_ROUNDS = 5;"), "모델 · 토큰 · 왕복 그대로");
+      const MODELS = 'const AI_MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-4-5", "claude-haiku-4-5"];';
+      ok(src.includes(MODELS) && src.includes("const MAX_TOKENS = 2500;") && src.includes("const MAX_ROUNDS = 5;"), "모델(저가 먼저) · 토큰 · 왕복 그대로");
+      ["tools/edge/semis-logi-files.ts", "tools/edge/semis-logi-learn.ts", "tools/edge/semis-logi-argo.ts"].forEach(f => {
+        const t = read(f);
+        ok(t.includes(MODELS) && t.includes('"/rest/v1/rpc/semis_logi_ai_meter"') && t.includes("const AI_NEXT = [404, 500, 529];"), "AI 함수 세 곳 같은 모델 순서 · 사용량 기록 · 다음 모델 조건: " + f);
+      });
+      ok((read("tools/edge/semis-logi-files.ts").match(/await askJSON\("(edu-read|desk-read)"/g) || []).length === 2 && /await askJSON\("sum"/.test(read("tools/edge/semis-logi-learn.ts")), "판독 · 요약은 askJSON(못 미더우면 상위 모델로 한 번 더)");
+      ok(!/\bcallAI\(apiKey, \{/.test(read("tools/edge/semis-logi-files.ts") + read("tools/edge/semis-logi-learn.ts")), "callAI 를 바로 부르는 곳 없음");
       ok(!/effort|budget_tokens|thinking:/.test(src), "생각 깊이 칸 없음");
       const md = read("docs/ARGO-GUIDE.md"), B = require(path.join(ROOT, "tools/build-argo-guide.cjs"));
       ok(md.includes("\n| 홈 | Task 관리 | tasks | hq 이상 | 안전보안파트 할 일 — 맨 앞 체크 · 날짜 · 장소 · 담당 · 관련 팀 · 회의 모드, 날짜 있는 할 일은 일정관리에 칩 |\n"), "메뉴 표 줄");

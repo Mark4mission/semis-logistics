@@ -5,6 +5,7 @@
      워드 · 한글 · 엑셀 · 파워포인트는 화면이 뽑은 글(text), 동영상은 화면이 뽑은 장면(frame = JPEG base64, 10장까지).
      민감보안정보 교육은 화면이 부르지 않는다
    - 올리기 · 관리 화면의 열람 서명은 기존 semis-logi-files(폴더 learn = 기본 등급 3)
+   - 모델: Haiku 5.5 먼저 · 못 미더우면 Sonnet 5.5 로 한 번 더. 호출마다 토큰 수를 public.semis_logi_ai_meter(서비스 권한)로 센다
    - 배포: Supabase MCP deploy_edge_function (verify_jwt false — 위의 표 · 세션 확인으로 대신). 이 파일이 원본 */
 
 const SUPA = Deno.env.get("SUPABASE_URL")!;
@@ -16,7 +17,8 @@ const ORIGINS = ["https://hdrive.kr", "https://mark4mission.github.io"];
 const LOCAL_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const MEDIA_EXPIRES = 3 * 3600;
 const AI_URL = "https://api.anthropic.com/v1/messages";
-const AI_MODELS = ["claude-sonnet-5-5", "claude-sonnet-4-5", "claude-haiku-4-5"];
+/* 저가 모델(Haiku 5.5) 먼저 — 답이 JSON 이 아니거나 본문이 비면 상위 모델(Sonnet 5.5)로 한 번 더(askJSON) */
+const AI_MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-4-5", "claude-haiku-4-5"];
 const AI_NEXT = [404, 500, 529];          // 이 응답이면 다음 모델로
 const AI_MAX_PDF = 15 * 1024 * 1024, AI_MAX_IMG = 5 * 1024 * 1024, MAX_TEXT = 60000;
 const MAX_BODY = 400000, MAX_BODY_SUM = 3000000, MAX_FRAMES = 10, MAX_FRAME = 400000, MAX_FILES = 4;
@@ -117,9 +119,11 @@ function pickJson(t: string): Record<string, unknown> | null {
   try { return JSON.parse(t.slice(a, b + 1)); } catch (_e) { return null; }
 }
 
-async function callAI(apiKey: string, req: Record<string, unknown>): Promise<{ res: Response | null; model: string }> {
+/* Claude 호출 — after 가 있으면 그 다음 모델부터. 모델이 없거나(404) 잠깐 붐비면(500 · 529) 다음 모델로 */
+async function callAI(apiKey: string, req: Record<string, unknown>, after = ""): Promise<{ res: Response | null; model: string }> {
   const envModel = Deno.env.get("LOGI_AI_MODEL");
-  const models = envModel ? [envModel, ...AI_MODELS.filter((m) => m !== envModel)] : AI_MODELS.slice();
+  const all = envModel ? [envModel, ...AI_MODELS.filter((m) => m !== envModel)] : AI_MODELS.slice();
+  const models = after ? all.slice(all.indexOf(after) + 1) : all;
   let res: Response | null = null, model = "";
   for (let i = 0; i < models.length; i++) {
     model = models[i];
@@ -132,6 +136,43 @@ async function callAI(apiKey: string, req: Record<string, unknown>): Promise<{ r
     try { await res.body?.cancel(); } catch (_e) { /* 없음 */ }
   }
   return { res, model };
+}
+type Usage = { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
+/* 사용량(토큰 수만, semis-logi-files 와 같은 규칙) — 기록 실패는 답에 영향 없음 */
+async function meter(fn: string, model: string, u: Usage | undefined): Promise<void> {
+  const x = u || {};
+  try {
+    const r = await fetch(SUPA + "/rest/v1/rpc/semis_logi_ai_meter", {
+      method: "POST", headers: svc({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ p_fn: fn, p_model: model, p_in: x.input_tokens || 0, p_cw: x.cache_creation_input_tokens || 0,
+        p_cr: x.cache_read_input_tokens || 0, p_out: x.output_tokens || 0 })
+    });
+    try { await r.body?.cancel(); } catch (_e) { /* 없음 */ }
+  } catch (_e) { /* 기록 실패 무시 */ }
+}
+async function takeJSON(fn: string, res: Response, model: string): Promise<Record<string, unknown> | null> {
+  const d = await res.json() as { content?: { type: string; text?: string }[]; usage?: Usage };
+  await meter(fn, model, d.usage);
+  return pickJson((d.content || []).filter((b) => b.type === "text").map((b) => b.text || "").join("\n"));
+}
+type AiJson = { ok: true; o: Record<string, unknown>; model: string } | { ok: false; res: Response | null; model: string; parse?: boolean };
+/* JSON 답 — 저가 모델(haiku) 답이 JSON 이 아니거나 weak(o) 면 다음 모델로 한 번 더. 그 모델이 실패하면 처음 답(있으면)을 쓴다 */
+async function askJSON(fn: string, apiKey: string, req: Record<string, unknown>, weak: (o: Record<string, unknown>) => boolean): Promise<AiJson> {
+  const a = await callAI(apiKey, req);
+  if (!a.res || !a.res.ok) return { ok: false, res: a.res, model: a.model };
+  const o = await takeJSON(fn, a.res, a.model);
+  if (o && !weak(o)) return { ok: true, o, model: a.model };
+  if (/haiku/.test(a.model)) {
+    const b = await callAI(apiKey, req, a.model);
+    if (b.res && b.res.ok) {
+      const o2 = await takeJSON(fn, b.res, b.model);
+      if (o2) return { ok: true, o: o2, model: b.model };
+    } else if (b.res) {
+      console.error(fn, "다시 읽기", b.model, b.res.status);
+      try { await b.res.body?.cancel(); } catch (_e) { /* 없음 */ }
+    }
+  }
+  return o ? { ok: true, o, model: a.model } : { ok: false, res: null, model: a.model, parse: true };
 }
 /* Claude 오류 → 화면 코드(semis-logi-files 와 같은 규칙). 오류 본문(종류 · 설명 200자)을 함수 기록에 남기고 detail 로 돌려준다(키 · 자료 내용은 없음) */
 export function aiCode(status: number, type: string, msg: string): string {
@@ -195,13 +236,10 @@ async function summarize(w: Who, body: Record<string, unknown>, origin: string):
   if (!blocks.length) return json({ ok: false, error: "empty" }, 400, origin);
   const hint = str(body.title, 80);
   blocks.push({ type: "text", text: `${hint ? "관리자가 적은 교육명: " + hint + "\n" : ""}파일 이름: ${name || "-"}\n첨부 자료를 실무자용 한 쪽 요약으로 만들어 JSON 으로만 답하세요.` });
-  const { res, model } = await callAI(apiKey, { max_tokens: 3000, system: SUM_SYSTEM, messages: [{ role: "user", content: blocks }] });
-  if (!res) return json({ ok: false, error: "ai" }, 200, origin);
-  if (!res.ok) return await aiFail("sum", res, model, origin);
-  const d = await res.json() as { content?: { type: string; text?: string }[] };
-  const o = pickJson((d.content || []).filter((b) => b.type === "text").map((b) => b.text || "").join("\n"));
-  if (!o) return json({ ok: false, error: "parse" }, 200, origin);
-  return json({ ok: true, model, data: { title: str(o.title, 80), overview: str(o.overview, 600), body: str(o.body, 6000) } }, 200, origin);
+  const r = await askJSON("sum", apiKey, { max_tokens: 3000, system: SUM_SYSTEM, messages: [{ role: "user", content: blocks }] }, (o) => !str(o.body, 6000));
+  if (!r.ok) return r.res ? await aiFail("sum", r.res, r.model, origin) : json({ ok: false, error: r.parse ? "parse" : "ai" }, 200, origin);
+  const o = r.o;
+  return json({ ok: true, model: r.model, data: { title: str(o.title, 80), overview: str(o.overview, 600), body: str(o.body, 6000) } }, 200, origin);
 }
 
 Deno.serve(async (req: Request) => {

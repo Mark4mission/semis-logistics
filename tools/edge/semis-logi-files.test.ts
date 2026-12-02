@@ -20,6 +20,7 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
   try { body = init && init.body && typeof init.body === "string" ? JSON.parse(init.body) : {}; } catch (_e) { body = {}; }
   calls.push({ url, body });
   if (url.endsWith("/rpc/semis_logi_file_auth")) return new Response(JSON.stringify(who), { status: 200 });
+  if (url.endsWith("/rpc/semis_logi_ai_meter")) return new Response('{"ok":true}', { status: 200 });
   if (url.includes("/storage/v1/object/upload/sign/")) return new Response(JSON.stringify({ url: "/object/upload/sign/x?token=t" }), { status: 200 });
   if (url.endsWith("/storage/v1/object/sign/semis-logi-files")) {
     const ps = (body.paths as string[]) || [];
@@ -121,12 +122,53 @@ Deno.test("Claude 오류 분류(v1.92): 크레딧 · PDF · 붐빔 · 다음 모
   r = await read();
   assertEquals([r.d.ok, r.d.data.type, n0() - n], [true, "notice", 2], "붐빔(529) → 다음 모델로 성공");
   n = n0();
-  aiQueue.push(aiErr(529, "overloaded_error", "Overloaded"), aiErr(529, "overloaded_error", "Overloaded"), aiErr(529, "overloaded_error", "Overloaded"));
+  aiQueue.push(aiErr(529, "overloaded_error", "Overloaded"), aiErr(529, "overloaded_error", "Overloaded"), aiErr(529, "overloaded_error", "Overloaded"), aiErr(529, "overloaded_error", "Overloaded"));
   r = await read();
-  assertEquals([r.d.error, n0() - n], ["busy", 3], "모두 붐빔 → busy(모델 3개까지만)");
-  aiQueue.push(aiErr(404, "not_found_error", "model: x"), aiErr(404, "not_found_error", "model: y"), aiErr(404, "not_found_error", "model: z"));
+  assertEquals([r.d.error, n0() - n], ["busy", 4], "모두 붐빔 → busy(모델 4개까지만)");
+  aiQueue.push(aiErr(404, "not_found_error", "model: x"), aiErr(404, "not_found_error", "model: y"), aiErr(404, "not_found_error", "model: z"), aiErr(404, "not_found_error", "model: w"));
   assertEquals((await read()).d.error, "ai 404", "모델 모두 없음");
   aiQueue.push(aiErr(413, "request_too_large", "Request exceeds the maximum allowed number of bytes."));
   assertEquals((await read()).d.error, "too_large", "요청이 큼");
+  assertEquals(aiQueue.length, 0);
+});
+
+Deno.test("저가 모델 먼저(Haiku 5.5) · 확신 낮음 · JSON 아님 → 상위 모델로 한 번 더 · 실패하면 처음 답 · 사용량 기록", async () => {
+  as("hq", 3);
+  const read = () => post({ op: "desk-read", path: "desk/abcdefghijkl_a.pdf", name: "a.pdf" });
+  const ai = () => calls.filter((c) => c.url === "https://api.anthropic.com/v1/messages");
+  const met = () => calls.filter((c) => c.url.endsWith("/rpc/semis_logi_ai_meter")).map((c) => c.body);
+  const ok = (o: unknown, usage: Record<string, number> = { input_tokens: 1200, output_tokens: 300 }) => ({ status: 200, body: { content: [{ type: "text", text: typeof o === "string" ? o : JSON.stringify(o) }], usage } });
+  let a0 = ai().length, m0 = met().length;
+  aiQueue.push(ok({ type: "notice", title: "회의", conf: 0.9 }, { input_tokens: 1200, output_tokens: 300, cache_creation_input_tokens: 5, cache_read_input_tokens: 7 }));
+  let r = await read();
+  assertEquals([r.d.ok, r.d.model, r.d.data.title], [true, "claude-haiku-5-5", "회의"], "확신 높음 → 저가 모델 답");
+  assertEquals(ai().slice(a0).map((c) => c.body.model), ["claude-haiku-5-5"], "한 번만 부름");
+  assertEquals(met().slice(m0), [{ p_fn: "desk-read", p_model: "claude-haiku-5-5", p_in: 1200, p_cw: 5, p_cr: 7, p_out: 300 }], "사용량(토큰 수만) 기록");
+  a0 = ai().length; m0 = met().length;
+  aiQueue.push(ok({ type: "notice", title: "흐림", conf: 0.3 }), ok({ type: "notice", title: "또렷", conf: 0.8 }, { input_tokens: 1500, output_tokens: 400 }));
+  r = await read();
+  assertEquals([r.d.model, r.d.data.title], ["claude-sonnet-5-5", "또렷"], "확신 낮음 → 상위 모델 답");
+  assertEquals(ai().slice(a0).map((c) => c.body.model), ["claude-haiku-5-5", "claude-sonnet-5-5"], "같은 요청을 상위 모델로");
+  assertEquals(JSON.stringify(ai()[a0].body.messages) === JSON.stringify(ai()[a0 + 1].body.messages), true, "같은 내용");
+  assertEquals(met().slice(m0).map((x) => x.p_model), ["claude-haiku-5-5", "claude-sonnet-5-5"], "두 호출 모두 기록");
+  aiQueue.push(ok({ type: "notice", title: "확신 없음" }), ok({ type: "notice", title: "상위", conf: 0.2 }));
+  r = await read();
+  assertEquals([r.d.model, r.d.data.title], ["claude-sonnet-5-5", "상위"], "상위 모델 답은 확신이 낮아도 씀(한 번만 더)");
+  aiQueue.push(ok("죄송합니다. 읽을 수 없습니다."), ok({ type: "audit", title: "점검", conf: 0.7 }));
+  r = await read();
+  assertEquals([r.d.model, r.d.data.type], ["claude-sonnet-5-5", "audit"], "JSON 아님 → 상위 모델");
+  aiQueue.push(ok({ type: "notice", title: "흐림", conf: 0.3 }), aiErr(400, "invalid_request_error", "messages.0.content.0.pdf.source: The PDF specified was not valid."));
+  r = await read();
+  assertEquals([r.d.ok, r.d.model, r.d.data.title], [true, "claude-haiku-5-5", "흐림"], "상위 모델 실패 → 처음 답");
+  aiQueue.push(ok("..."), aiErr(400, "invalid_request_error", "x"));
+  r = await read();
+  assertEquals([r.d.ok, r.d.error], [false, "parse"], "둘 다 못 읽음 → parse");
+  a0 = ai().length;
+  aiQueue.push(aiErr(529, "overloaded_error", "Overloaded"), ok({ type: "notice", title: "붐빔 뒤", conf: 0.1 }));
+  r = await read();
+  assertEquals([r.d.model, r.d.data.title, ai().length - a0], ["claude-sonnet-5-5", "붐빔 뒤", 2], "저가 모델이 붐벼 상위 모델이 답하면 더 부르지 않음");
+  const big = { type: "notice", title: "x".repeat(130000), conf: 0.9 };
+  aiQueue.push(ok(big));
+  assertEquals((await read()).d.error, "parse", "너무 큰 답은 그대로 거절");
   assertEquals(aiQueue.length, 0);
 });
