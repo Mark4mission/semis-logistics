@@ -572,6 +572,8 @@
   }
   /* 점검 일정 완료 = 원본 모듈의 mark(want) — 보안 기록부는 하드카피 집계 '확인'으로 남긴다(일정 데이터에는 저장하지 않음) */
   const inspCan = (e) => !!(e && e.chk && typeof e.mark === "function");
+  /* 끌어 옮기기 = 원본 모듈의 move(새 날짜) — 한 날짜 항목만(기간 항목은 move 를 주지 않음) */
+  const inspMovable = (e) => !!(e && e.canMove && typeof e.move === "function");
   function inspCheckHTML(e) {
     const c = inspCan(e) ? e.chk : {}, attr = ` data-itoggle="${esc(e.ik)}"`;
     if (e.done) return c.off ? `<span class="chip-check done"${attr} data-hint="완료 — 누르면 해제">✓</span>` : '<span class="chip-check done">✓</span>';
@@ -624,7 +626,11 @@
     $$("[data-itoggle]", root).forEach(b => b.onclick = (ev) => { ev.stopPropagation(); inspToggle(b.dataset.itoggle); });
     $$("[data-ik]", root).forEach(el => {
       if (el.hasAttribute("data-igo")) return;
-      el.onclick = (ev) => { if (ev.target.closest("[data-igo],[data-itoggle]")) return; inspDetail(el.dataset.ik); };   // 키보드는 안의 제목 단추(Enter → click)
+      el.onclick = (ev) => {
+        if (justDragged()) return;                 // 끌어 옮긴 직후의 클릭은 무시
+        if (ev.target.closest("[data-igo],[data-itoggle]")) return;
+        inspDetail(el.dataset.ik);                 // 키보드는 안의 제목 단추(Enter → click)
+      };
     });
   }
   function assigneeList() {
@@ -776,7 +782,7 @@
       document.body.classList.add("cal-dragging");
       const r = st.el.getBoundingClientRect();
       const g = st.el.cloneNode(true);
-      g.removeAttribute("data-ev"); g.removeAttribute("data-drag");
+      ["data-ev", "data-drag", "data-ik", "data-idrag"].forEach(a => g.removeAttribute(a));
       g.className = st.el.className.replace(/\bdragging\b/g, "").trim() + " cal-ghost";
       g.style.cssText = "position:fixed;left:0;top:0;margin:0;z-index:9000;pointer-events:none;" +
         (r.width ? "width:" + Math.min(r.width, 260) + "px;" : "");
@@ -798,16 +804,28 @@
   function onDragUp(ev) {
     const st = dragState;
     if (!st) return;
-    const moved = st.moved, cell = st.cell, from = st.from, id = st.id;
+    const moved = st.moved, cell = st.cell, from = st.from, id = st.id, ik = st.ik;
     dragTeardown();
     if (moved) { dragEndedAt = Date.now(); if (ev.stopPropagation) ev.stopPropagation(); }
     if (!moved || !cell) return;
     const day = cell.dataset.day;
     if (!day || day === from) return;
+    if (ik) { inspMove(ik, from, day); return; }
     const e = D().schedules.find(x => x.id === id);
     if (!e) return;
     if (moveEvent(id, addDays(e.start, diffDays(from, day))))
       toast(isRepeat(e) ? "반복 일정 전체가 이동되었습니다." : "일정이 이동되었습니다.");
+  }
+
+  /* 점검 일정 칩 끌기 — 원본 모듈의 날짜를 바꾸고(일정 데이터에는 저장 안 함), 알림의 '되돌리기'로 원래 날짜로 */
+  function inspMove(ik, from, day) {
+    const e = inspIdx[ik];
+    if (!inspMovable(e)) return false;
+    const was = e.start, to = addDays(was, diffDays(from, day));
+    if (to === was || !e.move(to)) return false;
+    toast(e.moveMsg || "날짜를 옮겼습니다.", false, { label: "되돌리기", run: () => { if (e.move(was)) SeMIS.renderView(); } });
+    SeMIS.renderView();
+    return true;
   }
 
   function onDragCancel() { dragTeardown(); }
@@ -818,13 +836,13 @@
   }
 
   function wireDragMove(body) {
-    $$("[data-drag]", body).forEach(el => {
+    $$("[data-drag],[data-idrag]", body).forEach(el => {
       el.addEventListener("pointerdown", (ev) => {
         if (ev.button !== 0) return;
         if (ev.pointerType && ev.pointerType !== "mouse" && ev.pointerType !== "pen") return;
-        if (ev.target && ev.target.closest && ev.target.closest("[data-donetoggle],[data-igo]")) return;
+        if (ev.target && ev.target.closest && ev.target.closest("[data-donetoggle],[data-igo],[data-itoggle]")) return;
         if (dragState) dragTeardown();
-        dragState = { id: el.dataset.ev, from: el.dataset.from, el, body, pid: ev.pointerId,
+        dragState = { id: el.dataset.ev, ik: el.dataset.idrag ? el.dataset.ik : "", from: el.dataset.from, el, body, pid: ev.pointerId,
                       x0: ev.clientX, y0: ev.clientY, ox: 0, oy: 0, moved: false, cell: null, ghost: null };
         try { if (el.setPointerCapture) el.setPointerCapture(ev.pointerId); } catch (e) {}
         document.addEventListener("pointermove", onDragMove, true);
@@ -885,16 +903,18 @@
     return canWrite ? `<span class="chip-check todo"${attr} data-hint="완료 표시${rep ? " (범위 선택)" : ""}">○</span>` : "";
   }
 
-  /* 점검 일정 칩 — 끌기 없음, 완료 체크(원본 모듈에 반영) · 눌러 상세 · 아이콘으로 바로 가기 */
-  function inspBarHTML(e, style, cls, max) {
+  /* 점검 일정 칩 — 완료 체크(원본 모듈에 반영) · 눌러 상세 · 아이콘으로 바로 가기.
+     끌기는 원본 모듈이 move 를 준 항목만(할 일 — 날짜를 원본에 반영), 점검 · 교육은 끌기 없음 */
+  function inspBarHTML(e, style, cls, max, from) {
+    const drag = inspMovable(e) ? ` data-idrag="1" data-from="${esc(from || e.start)}"` : "";
     return `<div class="${cls} ev-${esc(pickColor(e.color))} is-insp${e.done ? " done" : ""}${e.late ? " late" : ""}${e.soft ? " soft" : ""}"${style ? ` style="${style}"` : ""}
-        data-ik="${esc(e.ik)}" data-hint="${hintOf(e)}">
+        data-ik="${esc(e.ik)}"${drag} data-hint="${hintOf(e)}">
       ${inspCheckHTML(e)}
       <button type="button" class="chip-title">${esc(e.title)}</button>${goBtns(e, max || 1)}</div>`;
   }
   function barHTML(it, canWrite, style) {
     const e = it.ev;
-    if (isInsp(e)) return inspBarHTML(e, style, "cal-bar" + (it.contL ? " cont-l" : "") + (it.contR ? " cont-r" : ""), 1);
+    if (isInsp(e)) return inspBarHTML(e, style, "cal-bar" + (it.contL ? " cont-l" : "") + (it.contR ? " cont-r" : ""), 1, it.from);
     if (!e.id && e.gcalId) {
       return `<div class="cal-bar ev-gcal${it.contL ? " cont-l" : ""}${it.contR ? " cont-r" : ""}" style="${style}"
         data-gcal="${esc(e.gcalId)}" data-hint="${hintOf(e)}${esc("\nGoogle 캘린더")}"><span class="chip-g">G</span>
@@ -913,7 +933,7 @@
 
   function tchipHTML(it, canWrite, style) {
     const e = it.ev;
-    if (isInsp(e)) return inspBarHTML(e, style, "cal-tchip", 1);
+    if (isInsp(e)) return inspBarHTML(e, style, "cal-tchip", 1, it.from);
     if (!e.id && e.gcalId) {
       return `<div class="cal-tchip ev-gcal" style="${style}" data-gcal="${esc(e.gcalId)}" data-hint="${hintOf(e)}${esc("\nGoogle 캘린더")}">
         <span class="chip-g">G</span><span class="chip-time">${esc(e.time || "")}</span>
@@ -1630,7 +1650,7 @@
         eventForm(null, cell.dataset.day);
       });
 
-      if (canWrite) wireDragMove(body);
+      wireDragMove(body);                         // 끌 수 있는 칩만 붙음(일정 = 편집 권한 · 할 일 = Task 편집 권한)
 
       /* 구글캘린더 백그라운드 새로고침 */
       fetchGcal(false);

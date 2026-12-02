@@ -15922,6 +15922,67 @@ function makeServer(opts = {}) {
         eq(got, true); eq(lastToast(), "완료 처리했습니다. 보안 기록부에 '확인'으로 남습니다.", "chkMsg 없는 항목은 예전 글");
       } finally { L.calItems = ci0; }
     });
+    t("TK68 일정관리 할 일 칩 끌기: 날짜만 옮김(시각 · 고친 사람 · 일정 데이터 그대로) · 되돌리기 · 끈 직후 클릭 무시 · move 없는 칩 · 편집 불가는 끌기 없음", () => {
+      const D = e.w.document;
+      const pv = (type, x, y) => {
+        const ev = new (e.w.PointerEvent || e.w.MouseEvent)(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+        if (!ev.pointerId) Object.defineProperty(ev, "pointerId", { value: 1 });
+        if (!ev.pointerType) Object.defineProperty(ev, "pointerType", { value: "mouse" });
+        return ev;
+      };
+      const dragTo = (el, day) => {
+        const cell = q(e, '#cal-body .cal-cell[data-day="' + day + '"]'), f0 = D.elementsFromPoint;
+        D.elementsFromPoint = () => (cell ? [cell] : []);
+        try {
+          el.dispatchEvent(pv("pointerdown", 10, 10));
+          (cell || D.body).dispatchEvent(pv("pointermove", 40, 12));
+          ok(D.querySelector(".cal-ghost"), "끄는 동안 고스트");
+          (cell || D.body).dispatchEvent(pv("pointerup", 40, 12));
+        } finally { D.elementsFromPoint = f0; }
+      };
+      tkSeed(); calGo();
+      const sch0 = JSON.stringify(e.S.data.schedules);
+      const c = chip("tk_today");
+      ok(c.hasAttribute("data-idrag") && c.dataset.from === "2026-11-18" && !c.hasAttribute("data-drag"), "할 일 칩 = 끌기 표지(일정 끌기와 따로)");
+      ok(chip("tk_done").hasAttribute("data-idrag"), "마친 할 일도 옮길 수 있음(일정과 같음)");
+      dragTo(c, "2026-11-20");
+      ok(!D.querySelector(".cal-ghost"), "놓으면 고스트 없음");
+      const x = byId("tk_today");
+      eq(x.due + "|" + x.time + "|" + x.done + "|" + x.upBy, "2026-11-20|15:00|false|Thq", "날짜만 바뀜 · 고친 사람");
+      ok(lastToast().indexOf("할 일 날짜를 옮겼습니다. Task 관리에도 반영됩니다.") === 0, lastToast());
+      eq(JSON.stringify(e.S.data.schedules), sch0, "일정 데이터에 저장하지 않음");
+      const c2 = chip("tk_today");
+      ok(c2 && c2.closest(".cal-week") && c2.dataset.from === "2026-11-20", "다시 그려 새 날짜에 칩");
+      c2.click();
+      ok(!mOpen(), "끈 직후 클릭은 상세 창을 열지 않음");
+      qa(e, "#toast-wrap .toast").pop().querySelector("button").click();
+      eq(byId("tk_today").due, "2026-11-18", "되돌리기 = 원래 날짜");
+      ok(chip("tk_today").dataset.from === "2026-11-18", "되돌린 뒤 칩도 제자리");
+      const n0 = e.S.data.tasks.map(t => t.due).join();
+      dragTo(chip("tk_today"), "2026-11-18");
+      eq(e.S.data.tasks.map(t => t.due).join(), n0, "같은 날에 놓으면 그대로");
+      dragTo(chip("tk_today"), "2027-01-31");
+      eq(e.S.data.tasks.map(t => t.due).join(), n0, "칸 밖에 놓으면 그대로");
+      eq(TK.setDue("tk_none", "2026-11-25"), false, "날짜 없는 할 일은 setDue 로도 날짜를 만들지 않음(칩이 없음)");
+      eq(TK.setDue("tk_today", "2026-13-40x"), false, "틀린 날짜 거절");
+      const ce0 = TK.canEdit;
+      try {
+        TK.canEdit = () => false;
+        calGo();
+        ok(chip("tk_today") && !chip("tk_today").hasAttribute("data-idrag"), "Task 편집 불가(메뉴 범위 열람 등) = 끌기 없음");
+        eq(TK.setDue("tk_today", "2026-11-25"), false, "setDue 도 막음");
+      } finally { TK.canEdit = ce0; }
+      const L = e.w.SemisLearn, ci0 = L.calItems;
+      try {
+        L.calItems = () => [
+          { ik: "ln:a", start: "2026-11-19", end: "2026-11-19", title: "[교육] 끌기 없음", color: "green", done: false, late: false, sub: "", go: [] },
+          { ik: "ln:b", start: "2026-11-19", end: "2026-11-19", title: "[교육] 권한 없음", color: "green", done: false, late: false, sub: "", go: [], canMove: false, move: () => true }];
+        calGo();
+        ok(q(e, '#view .is-insp[data-ik="ln:a"]') && !q(e, '#view [data-ik^="ln:"][data-idrag]'), "move 를 주지 않은 칩 · canMove 거짓은 끌기 없음");
+      } finally { L.calItems = ci0; }
+      ok(!q(e, '#view .is-insp[data-ik^="sl"][data-idrag]'), "점검 칩 끌기 없음");
+      e.S.closeModal();
+    });
     t("TK37 홈 '오늘' 띠: 할 일 칸 = 오늘 · 지난 수 · 지난 일 있으면 경고 · 누르면 Task 관리 · 남은 할 일 없으면 칸 없음", () => {
       tkSeed(); go(e, "dashboard");
       const r = q(e, ".today-strip #td-tk");

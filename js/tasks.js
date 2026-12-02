@@ -316,6 +316,18 @@
     refresh();
     return true;
   }
+  /* 날짜만 옮긴다(일정관리 칩 끌기) — 시각 · 마침 상태는 그대로 */
+  function setDue(id, iso) {
+    if (!T.canEdit() || !/^\d{4}-\d{2}-\d{2}$/.test(String(iso))) return false;
+    const t = T.list().find(x => x.id === id);
+    if (!t || !t.due || t.due === iso) return false;
+    t.due = String(iso);
+    t.upAt = new Date().toISOString();
+    t.upBy = T.me();
+    persist();
+    refresh();
+    return true;
+  }
   const findT = (id) => T.list().find(x => x.id === id);
   const touch = (t) => { t.upAt = new Date().toISOString(); t.upBy = T.me(); };
   /* 다시 그린 뒤 같은 줄(칸 표지 k)의 같은 단추 · 칸으로 — 줄이 옮겨 가도(중요 → 묶음 위로) 포커스를 잃지 않게 */
@@ -668,7 +680,11 @@
         go: [{ lb: "Task 관리에서 열기", ico: "external", run: () => open(id) }],   // 체크 모양은 ○ 옆에서 잘못 누르기 쉽다
         chk: { parts: [], edit: true, on: !t.done, off: t.done },
         chkMsg: { on: "할 일을 마침으로 표시했습니다.", off: "할 일을 다시 열었습니다." },
-        mark: (want) => (typeof want === "boolean" && setDone(id, want) ? 1 : 0) };
+        mark: (want) => (typeof want === "boolean" && setDone(id, want) ? 1 : 0),
+        /* 끌어 옮기기 = 할 일 날짜를 바꾼다(일정 데이터에는 저장하지 않음) */
+        canMove: T.canEdit(),
+        move: (iso) => setDue(id, iso),
+        moveMsg: "할 일 날짜를 옮겼습니다. Task 관리에도 반영됩니다." };
     });
   }
   /* 직전에 그린 화면이 이 화면이었나 — 다른 화면에서 들어올 때는 입력칸 포커스를 돌려주지 않는다
@@ -839,7 +855,7 @@
     if (want) { if (T.list().some(t => t.id === want)) edit(want); else toast("찾지 못한 할 일입니다 — 지워졌을 수 있습니다.", true); }
   }
 
-  Object.assign(T, { add, setDone, setState, edit, open, calItems, todayData, todaySub, editMembers });
+  Object.assign(T, { add, setDone, setDue, setState, edit, open, calItems, todayData, todaySub, editMembers });
 
   SeMIS.registerModule(MOD, {
     title: TITLE,

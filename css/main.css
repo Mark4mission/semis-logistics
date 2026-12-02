@@ -791,7 +791,7 @@ body.cal-dragging .cal-cell { cursor: grabbing !important; }
   max-width: 260px; white-space: nowrap;
 }
 .cal-ghost.cal-tchip { background: var(--surface) !important; padding: 2px 8px; border-radius: 4px; }
-@media (hover: hover) { .cal-bar[data-drag], .cal-tchip[data-drag] { cursor: grab; } }
+@media (hover: hover) { .cal-bar[data-drag], .cal-tchip[data-drag], .cal-bar[data-idrag], .cal-tchip[data-idrag] { cursor: grab; } }
 
 /* 기간/종일 일정: 한 줄 연결 바 */
 .cal-bar {
