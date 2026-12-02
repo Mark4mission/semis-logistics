@@ -89,7 +89,7 @@
   .ln-pg { width: 56px; }
 }
 @media print {
-  .ln-drop, .ln-sumbar button, .ln-it-a, .ln-gsel, .ln-sh, .ln-tx { display: none !important; }
+  .ln-drop, .ln-sumbar button, .ln-it-a, .ln-gsel, .ln-sh, .ln-tx, .ln-mdbar { display: none !important; }
 }
 .ie-ln .sd-ph { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ie-ln .sd-ph .spacer { flex: 1; }
@@ -102,9 +102,17 @@
 .ln-sum th, .ln-sum td { border: 1px solid var(--border); padding: 5px 8px; text-align: left; vertical-align: top; }
 .ln-sum th { background: var(--surface-2); font-weight: 600; }
 .ln-sum .md-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
-.ln-sum .md-flow span { border: 1px solid var(--border-strong); border-radius: 8px; padding: 3px 9px; font-weight: 600; }
+.ln-sum .md-flow > span { border: 1px solid var(--border-strong); border-radius: 8px; padding: 3px 9px; font-weight: 600; }
 .ln-sum .md-flow i { font-style: normal; color: var(--text-3); }
 .ln-note { font-size: .86rem; margin: 6px 0 10px; }
+
+/* 요약 글 글자색({빨강:글} — learn-md.js) · 입력 칸 위 서식 단추 */
+.mdc-r { color: #c62828; } .mdc-b { color: #1d4ed8; } .mdc-g { color: #15803d; } .mdc-o { color: #b45309; }
+.ln-mdbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+.ln-mdb { height: 30px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 4px; background: #fff; font-size: .86rem; font-weight: 600; cursor: pointer; }
+.ln-mdb:hover { background: var(--surface-2); }
+.ln-mdb.mdc-x { color: var(--text-2); font-weight: 500; }
+.ln-mdbar .ln-mdsep { width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
 
 /* 전파교육 표 — 교육 전파 · 서명에서 온 줄(v1.71) */
 .dv-x.dv-part { color: var(--accent-dark, #a85a06); font-weight: 600; }

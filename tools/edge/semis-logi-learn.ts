@@ -17,6 +17,7 @@ const LOCAL_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const MEDIA_EXPIRES = 3 * 3600;
 const AI_URL = "https://api.anthropic.com/v1/messages";
 const AI_MODELS = ["claude-sonnet-5-5", "claude-sonnet-4-5", "claude-haiku-4-5"];
+const AI_NEXT = [404, 500, 529];          // 이 응답이면 다음 모델로
 const AI_MAX_PDF = 15 * 1024 * 1024, AI_MAX_IMG = 5 * 1024 * 1024, MAX_TEXT = 60000;
 const MAX_BODY = 400000, MAX_BODY_SUM = 3000000, MAX_FRAMES = 10, MAX_FRAME = 400000, MAX_FILES = 4;
 const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -31,6 +32,7 @@ body 규칙:
 - 표: 기준 · 비교 · 일정처럼 표가 더 읽기 쉬울 때만 하나. "| 구분 | 내용 |" 줄로 쓰고 둘째 줄은 "|---|---|". 4칸 · 6줄 이내.
 - 흐름: 절차 · 보고 순서는 "[발견] -> [신고] -> [조치]" 처럼 대괄호와 -> 로 한 줄. 5단계 이내, 하나만.
 - 자료의 그림 · 도표 · 사진에 담긴 내용도 읽어 글 · 표 · 흐름으로 옮긴다. 링크 · 그림 삽입 · HTML 금지.
+- 비상연락 · 보고 체계도 · 조직도 · 흐름도처럼 그림(상자 · 화살표)이 중심인 자료: 글이 흩어져 있어도 상자 사이 화살표를 따라 읽는다. 상황(보안사고 · 위협 등) → 누가 먼저 누구에게 알리는지를 흐름 한 줄로, 기관 · 부서 · 직책별 역할과 연락 대상(누구에게 · 언제 · 무엇을)을 표로 정리하고, 실무자가 할 일(발견 즉시 보고 · 근무시간 외 연락처 확인 등)을 목록으로 덧붙인다. 사람 이름 · 전화번호 대신 직책 · 부서로 적는다.
 - 동영상 장면(시간 순 정지 화면)이 오면 화면에 보이는 제목 · 자막 · 글 · 도표 · 장면만 근거로 정리한다. 말소리는 알 수 없으니 짐작해서 채우지 않고, 읽을 내용이 적으면 짧게 쓴다.
 - 쉬운 말, 업무 용어는 그대로. 자료에 있는 사실만. 날짜 · 수치 · 조항은 자료 그대로. 전화번호 · 주민번호 · 개인 연락처는 옮기지 않는다.`;
 
@@ -114,6 +116,41 @@ function pickJson(t: string): Record<string, unknown> | null {
   try { return JSON.parse(t.slice(a, b + 1)); } catch (_e) { return null; }
 }
 
+async function callAI(apiKey: string, req: Record<string, unknown>): Promise<{ res: Response | null; model: string }> {
+  const envModel = Deno.env.get("LOGI_AI_MODEL");
+  const models = envModel ? [envModel, ...AI_MODELS.filter((m) => m !== envModel)] : AI_MODELS.slice();
+  let res: Response | null = null, model = "";
+  for (let i = 0; i < models.length; i++) {
+    model = models[i];
+    res = await fetch(AI_URL, {
+      method: "POST",
+      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model, ...req })
+    });
+    if (!AI_NEXT.includes(res.status) || i === models.length - 1) break;
+    try { await res.body?.cancel(); } catch (_e) { /* 없음 */ }
+  }
+  return { res, model };
+}
+/* Claude 오류 → 화면 코드(semis-logi-files 와 같은 규칙). 오류 본문(종류 · 설명 200자)을 함수 기록에 남기고 detail 로 돌려준다(키 · 자료 내용은 없음) */
+export function aiCode(status: number, type: string, msg: string): string {
+  if (status === 401 || status === 403) return "bad_key";
+  if (/credit balance|billing|purchase credits|usage limit|spend(ing)? limit/i.test(msg)) return "credit";
+  if (status === 429 || status === 529 || type === "overloaded_error" || type === "rate_limit_error") return "busy";
+  if (status === 413 || type === "request_too_large") return "too_large";
+  if (status === 400 && /\bpdf\b|document/i.test(msg)) return "pdf";
+  return "ai " + status;
+}
+async function aiFail(tag: string, res: Response, model: string, origin: string): Promise<Response> {
+  let type = "", msg = "";
+  try {
+    const e = await res.json() as { error?: { type?: string; message?: string } };
+    type = str(e && e.error && e.error.type, 60); msg = str(e && e.error && e.error.message, 200);
+  } catch (_e) { /* 본문 없음 */ }
+  console.error(tag, model, res.status, type, msg);
+  return json({ ok: false, error: aiCode(res.status, type, msg), status: res.status, detail: msg }, 200, origin);
+}
+
 async function summarize(w: Who, body: Record<string, unknown>, origin: string): Promise<Response> {
   /* 범위 계정은 교육 전파 · 서명 '편집'(learn 폴더 올리기 3)일 때만 */
   const rk = w.fol ? Number((w.fol.learn || [])[1] ?? 0) : (w.rank ?? 0);
@@ -157,23 +194,9 @@ async function summarize(w: Who, body: Record<string, unknown>, origin: string):
   if (!blocks.length) return json({ ok: false, error: "empty" }, 400, origin);
   const hint = str(body.title, 80);
   blocks.push({ type: "text", text: `${hint ? "관리자가 적은 교육명: " + hint + "\n" : ""}파일 이름: ${name || "-"}\n첨부 자료를 실무자용 한 쪽 요약으로 만들어 JSON 으로만 답하세요.` });
-  const envModel = Deno.env.get("LOGI_AI_MODEL");
-  const models = envModel ? [envModel, ...AI_MODELS.filter((m) => m !== envModel)] : AI_MODELS.slice();
-  let res: Response | null = null, model = "";
-  for (const m of models) {
-    model = m;
-    res = await fetch(AI_URL, {
-      method: "POST",
-      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: m, max_tokens: 3000, system: SUM_SYSTEM, messages: [{ role: "user", content: blocks }] })
-    });
-    if (res.status !== 404) break;
-  }
+  const { res, model } = await callAI(apiKey, { max_tokens: 3000, system: SUM_SYSTEM, messages: [{ role: "user", content: blocks }] });
   if (!res) return json({ ok: false, error: "ai" }, 200, origin);
-  if (res.status === 401 || res.status === 403) return json({ ok: false, error: "bad_key" }, 200, origin);
-  if (res.status === 429 || res.status === 529) return json({ ok: false, error: "busy" }, 200, origin);
-  if (res.status === 413) return json({ ok: false, error: "too_large" }, 200, origin);
-  if (!res.ok) return json({ ok: false, error: "ai " + res.status }, 200, origin);
+  if (!res.ok) return await aiFail("sum", res, model, origin);
   const d = await res.json() as { content?: { type: string; text?: string }[] };
   const o = pickJson((d.content || []).filter((b) => b.type === "text").map((b) => b.text || "").join("\n"));
   if (!o) return json({ ok: false, error: "parse" }, 200, origin);

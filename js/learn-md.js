@@ -1,11 +1,15 @@
 /* 교육 전파 요약 글 → 안전한 HTML(관리 화면 미리보기 · 학습 화면 · 기록부 인쇄 공통).
    쓸 수 있는 것: "## 소제목", "### 작은 제목", "- 목록", "1. 번호 목록", 빈 줄 = 문단, **굵게**,
-   표("| 칸 | 칸 |" 줄 — 둘째 줄이 "|---|---|" 면 첫 줄이 머리), 흐름("[접수] -> [확인] -> [보고]" 한 줄). 글자는 모두 이스케이프한다 */
+   표("| 칸 | 칸 |" 줄 — 둘째 줄이 "|---|---|" 면 첫 줄이 머리), 흐름("[접수] -> [확인] -> [보고]" 한 줄),
+   글자색("{빨강:글}" · 파랑 · 초록 · 주황 — 정해 둔 class 만, 색 값은 CSS). 글자는 모두 이스케이프한다 */
 "use strict";
 
 (function (root) {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const inline = (s) => esc(s).replace(/\*\*([^*\n]{1,200})\*\*/g, "<strong>$1</strong>");
+  const COLORS = { "빨강": "r", "파랑": "b", "초록": "g", "주황": "o" };
+  const COLOR_RE = /\{(빨강|파랑|초록|주황):([^{}\n]{1,300})\}/g;
+  const inline = (s) => esc(s).replace(/\*\*([^*\n]{1,200})\*\*/g, "<strong>$1</strong>")
+    .replace(COLOR_RE, (_, c, t) => '<span class="mdc mdc-' + COLORS[c] + '">' + t + "</span>");
   function html(text) {
     const lines = String(text == null ? "" : text).replace(/\r\n?/g, "\n").split("\n");
     const out = [];
@@ -53,8 +57,8 @@
     return out.join("");
   }
   /* 글자 수(요약 길이 안내 · 읽는 시간 계산) — 표시 기호 제외 */
-  const plain = (text) => String(text == null ? "" : text).replace(/^\s*(#{2,}|[-*•·]|\d{1,2}[.)])\s+/gm, "").replace(/\*\*/g, "").replace(/^\s*\|[\s:|-]+\|\s*$/gm, "").replace(/[|\[\]]/g, " ");
+  const plain = (text) => String(text == null ? "" : text).replace(COLOR_RE, "$2").replace(/^\s*(#{2,}|[-*•·]|\d{1,2}[.)])\s+/gm, "").replace(/\*\*/g, "").replace(/^\s*\|[\s:|-]+\|\s*$/gm, "").replace(/[|\[\]]/g, " ");
   /* 읽는 데 드는 시간(초) — 한글 업무 글 분당 약 450자, 짧아도 20초 */
   const readSec = (text) => Math.max(20, Math.round(plain(text).replace(/\s+/g, "").length / 7.5));
-  root.SemisLearnMd = { html, plain, readSec, esc };
+  root.SemisLearnMd = { html, plain, readSec, esc, COLORS: Object.keys(COLORS), COLOR_RE };
 })(typeof window !== "undefined" ? window : this);

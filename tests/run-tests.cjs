@@ -14757,6 +14757,91 @@ function makeServer(opts = {}) {
       e.w.SemisSync.uploadFile = up0; e.w.fetch = f0; e.w.SemisSync.auth.token = tk0;
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
+    t("LN33 요약 글 글자색(v1.94): {빨강:글} · 파랑 · 초록 · 주황 = 정해 둔 class 만 · 안 글자 이스케이프 · 굵게와 겹침 · 표 · 흐름 · 제목 안 · 모르는 색은 그대로 · plain/읽는 시간은 기호 뺌 · 화면 3곳 CSS", () => {
+      const e = makeEnv(); const M = e.w.SemisLearnMd;
+      const h = M.html("## {빨강:주의}\n- {파랑:통로} **{초록:확보}** {주황:<img src=x onerror=1>}\n- {보라:없는 색} {빨강:}\n| {빨강:가} | 나 |\n[{빨강:발견}] -> [보고]");
+      ok(/<h3><span class="mdc mdc-r">주의<\/span><\/h3>/.test(h), "제목 안");
+      ok(h.indexOf('<strong><span class="mdc mdc-g">확보</span></strong>') > 0, "굵게 + 색");
+      ok(h.indexOf('<span class="mdc mdc-o">&lt;img src=x onerror=1&gt;</span>') > 0 && h.indexOf("<img") < 0, "안 글자 이스케이프");
+      ok(h.indexOf("{보라:없는 색} {빨강:}") > 0, "모르는 색 · 빈 글은 글자 그대로");
+      ok(/<td><span class="mdc mdc-r">가<\/span><\/td>/.test(h) && /<div class="md-flow"><span><span class="mdc mdc-r">발견<\/span><\/span>/.test(h), "표 · 흐름");
+      ok(!/style=/.test(h), "인라인 style 없음(CSP)");
+      eq(M.plain("{빨강:주의} 하세요"), "주의 하세요"); eq(M.readSec("{빨강:" + "가".repeat(300) + "}"), M.readSec("가".repeat(300)));
+      const css = (f) => read(f);
+      ["css/learn.css", "css/learn-admin.css"].forEach(f => ok(/\.mdc-r \{ color: #c62828; \} \.mdc-b \{ color: #1d4ed8; \} \.mdc-g \{ color: #15803d; \} \.mdc-o \{ color: #b45309; \}/.test(css(f)), f + " 색"));
+      ok(/\.bd \.mdc-r \{ color: #c62828; \}/.test(read("js/learn.js")), "기록부 인쇄 색");
+      ok(/\.ln-body \.md-flow > span/.test(css("css/learn.css")) && /\.ln-sum \.md-flow > span/.test(css("css/learn-admin.css")) && /\.bd \.md-flow > span/.test(read("js/learn.js")), "흐름 칸 모양은 바로 아래 칸만(색 글자에 테두리가 겹치지 않게)");
+      e.w.close();
+    });
+
+    t("LN34 교육 내용 서식 단추(v1.94): 고른 글 → {빨강:글} · 다른 색으로 바꾸기 · 색 지우기 · 굵게 켜고 끄기 · 여러 줄은 줄마다(목록 기호 밖 · 표/흐름 줄 건너뜀) · 고른 글 없으면 '글자' 자리 · 미리보기 · 인쇄 때 숨김", () => {
+      const { e } = lnEnv("hq", { courses: [] });
+      go(e, "learn");
+      q(e, ".page-head [data-ln-new]").click();
+      const ta = q(e, "#le-body"), B = (k) => q(e, '.ln-mdbar [data-md="' + k + '"]');
+      eq(qa(e, ".ln-mdbar [data-md]").map(b => b.textContent).join(","), "굵게,빨강,파랑,초록,주황,색 지우기");
+      const set = (v, a, b) => { ta.value = v; ta.dispatchEvent(new e.w.Event("input", { bubbles: true })); ta.setSelectionRange(a, b); };
+      set("통로를 확보하세요", 0, 2); B("빨강").click();
+      eq(ta.value, "{빨강:통로}를 확보하세요");
+      eq(ta.value.slice(ta.selectionStart, ta.selectionEnd), "{빨강:통로}", "감싼 글이 골라진 채");
+      ok(q(e, "#le-prev .mdc-r") && q(e, "#le-prev .mdc-r").textContent === "통로", "미리보기");
+      B("파랑").click(); eq(ta.value, "{파랑:통로}를 확보하세요", "다른 색으로 바꿈(겹치지 않음)");
+      ta.setSelectionRange(3, 3); B("초록").click(); eq(ta.value, "{초록:통로}를 확보하세요", "커서만 있어도 그 색 글");
+      ta.setSelectionRange(0, ta.value.length); B("x").click(); eq(ta.value, "통로를 확보하세요", "색 지우기");
+      set("통로를 확보하세요", 0, 2); B("b").click(); eq(ta.value, "**통로**를 확보하세요");
+      B("b").click(); eq(ta.value, "통로를 확보하세요", "굵게 끄기");
+      set("## 기준\n- 통로 확보\n| 가 | 나 |\n[발견] -> [보고]\n\n1. 보고", 0, 999); B("주황").click();
+      eq(ta.value, "## {주황:기준}\n- {주황:통로 확보}\n| 가 | 나 |\n[발견] -> [보고]\n\n1. {주황:보고}", "줄마다 · 기호 밖 · 표/흐름 건너뜀");
+      set("| 가 | 나 |", 0, 9); B("빨강").click(); eq(ta.value, "| 가 | 나 |", "표 줄 전체는 그대로");
+      ok(/칸 안의 글만/.test(q(e, "#toast-wrap").textContent), "안내");
+      set("앞 뒤", 2, 2); B("빨강").click(); eq(ta.value, "앞 {빨강:글자}뒤"); eq(ta.value.slice(ta.selectionStart, ta.selectionEnd), "글자", "자리 글자 골라 둠");
+      q(e, "#ln-esave").click();
+      ok(/\.ln-mdbar \{ display: none !important; \}|\.ln-mdbar \{ display: none/.test(read("css/learn-admin.css")) || /\.ln-tx, \.ln-mdbar \{ display: none !important; \}/.test(read("css/learn-admin.css")), "인쇄 때 숨김");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    await ta("LN35 AI 요약 오류(v1.94): 크레딧 · 키 · 붐빔 · 모르는 코드 = 원인별 문구(시스템관리자는 AI 사유) · PDF 거절이면 화면에서 뽑은 글로 한 번 더 · 크레딧은 다시 안 함", async () => {
+      const { e, L } = lnEnv("hq", { courses: [] });
+      const PUB = "https://x.supabase.co/storage/v1/object/public/semis-logi-files/";
+      const f0 = e.w.fetch, tk0 = e.w.SemisSync.auth.token, fa0 = e.w.SemisFileAuth && e.w.SemisFileAuth.resolve, dr0 = e.w.SemisDocRead && e.w.SemisDocRead.pdfText;
+      e.w.SemisSync.auth.token = () => "a".repeat(64);
+      e.w.SemisFileAuth.resolve = async (u) => u + "?sig";
+      let texts = 0; e.w.SemisDocRead.pdfText = async () => { texts++; return "보안사고 발생 시 상황실 → 파트장 순으로 보고"; };
+      const sums = []; let replies = [];
+      e.w.fetch = async (u, o) => {
+        if (/functions\/v1\/semis-logi-learn$/.test(String(u))) { sums.push(JSON.parse(o.body)); const r = replies.shift() || { ok: false, error: "ai 500" }; return { ok: true, json: async () => r }; }
+        if (/\?sig$/.test(String(u))) return { ok: true, blob: async () => new e.w.Blob(["%PDF"]) };
+        return { ok: false, json: async () => ({}) };
+      };
+      go(e, "learn"); q(e, ".page-head [data-ln-new]").click();
+      const ed = L._edit();
+      ed.items = [{ id: "d1", type: "doc", name: "비상연락 체계도.pdf", size: 5, url: PUB + "learn/ab12_x.pdf" }]; ed.body = ""; ed._aiBody = "";
+      e.S.renderView(); await tick(20);
+      const run = async (rs) => { replies = rs.slice(); sums.length = 0; texts = 0; q(e, "#toast-wrap").innerHTML = ""; q(e, "#le-ai").click(); await tick(150); return q(e, "#toast-wrap").textContent; };
+      let tx = await run([{ ok: false, error: "credit", status: 400, detail: "Your credit balance is too low" }]);
+      ok(/크레딧/.test(tx) && /시스템관리자에게/.test(tx), tx); eq(sums.length, 1, "크레딧은 다시 보내지 않음"); eq(texts, 0);
+      loginAs(e, "admin"); e.S.renderView(); await tick(20);
+      tx = await run([{ ok: false, error: "credit", status: 400, detail: "Your credit balance is too low" }]);
+      ok(/AI 사유: Your credit balance is too low/.test(tx), "시스템관리자에게는 사유");
+      loginAs(e, "hq"); e.S.renderView(); await tick(20);
+      ok(/AI 연결 설정\(키\)/.test(await run([{ ok: false, error: "bad_key" }])));
+      ok(/바쁩니다/.test(await run([{ ok: false, error: "busy" }])));
+      ok(/요약하지 못했습니다\(ai 500\)/.test(await run([{ ok: false, error: "ai 500" }])), "모르는 코드는 코드 표시");
+      // PDF 거절 → 뽑은 글로 다시 → 성공
+      tx = await run([{ ok: false, error: "pdf", status: 400, detail: "The PDF specified was not valid." }, { ok: true, data: { title: "보안사고 비상연락 체계", overview: "보고 순서", body: "## 보고 순서\n[발견] -> [상황실] -> [파트장]" } }]);
+      eq(sums.length, 2, "한 번 더"); eq(texts, 1);
+      eq(sums[0].parts[0].path, "learn/ab12_x.pdf", "처음엔 원본");
+      eq(JSON.stringify(sums[1].parts), JSON.stringify([{ name: "비상연락 체계도.pdf", text: "보안사고 발생 시 상황실 → 파트장 순으로 보고" }]), "다시 = 글");
+      ok(/보고 순서/.test(q(e, "#le-body").value) && q(e, "#le-title").value === "보안사고 비상연락 체계", "결과 반영");
+      // 글이 없는(그림만) PDF 는 다시 보내지 않고 원래 사유
+      e.w.SemisDocRead.pdfText = async () => { texts++; return "  "; };
+      L._edit().body = ""; L._edit()._aiBody = ""; L._edit().items[0].url = PUB + "learn/cd34_y.pdf"; e.S.renderView(); await tick(20);
+      tx = await run([{ ok: false, error: "pdf" }]);
+      eq(sums.length, 1); ok(/PDF 내용을 읽지 못했습니다/.test(tx), tx);
+      e.w.fetch = f0; e.w.SemisSync.auth.token = tk0; if (fa0) e.w.SemisFileAuth.resolve = fa0; if (dr0) e.w.SemisDocRead.pdfText = dr0;
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
     t("LN24 관리(v1.76): 자료마다 '첨부 배포' — 끈 자료는 refs(요약에만 · 학습 화면 · 기록부 첨부 아님) · 다시 열면 꺼진 채 · 진행 현황 ⋯ 에서 대상 빼기 · 되돌리기 · 수정 화면 뺀 사람 다시 넣기", () => {
       const { e, L } = lnEnv("hq");
       const PUBX = "https://x.supabase.co/storage/v1/object/public/semis-logi-files/learn/";

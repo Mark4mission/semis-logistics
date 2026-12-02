@@ -199,7 +199,9 @@ html.ln-signing, html.ln-signing body { overscroll-behavior: none; }
 .ln-body th, .ln-body td { border: 1px solid var(--border); padding: 7px 9px; text-align: left; vertical-align: top; }
 .ln-body th { background: var(--surface-2); font-weight: 600; }
 .ln-body .md-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; }
-.ln-body .md-flow span { background: var(--primary-soft); color: var(--primary-dark); border-radius: 10px; padding: 7px 11px; font-weight: 600; font-size: .92rem; }
+.ln-body .md-flow > span { background: var(--primary-soft); color: var(--primary-dark); border-radius: 10px; padding: 7px 11px; font-weight: 600; font-size: .92rem; }
 .ln-body .md-flow i { font-style: normal; color: var(--text-3); }
 .ln-hold { margin-top: 2px; font-size: .95rem; color: var(--text-2); }
 .ln-hold b { color: var(--primary-dark); }
+/* 요약 글 글자색({빨강:글} — learn-md.js) */
+.mdc-r { color: #c62828; } .mdc-b { color: #1d4ed8; } .mdc-g { color: #15803d; } .mdc-o { color: #b45309; }

@@ -568,7 +568,8 @@
         ${e.items.length ? `<p class="ln-dim ln-note">'첨부 배포'를 끈 자료는 AI 요약에만 쓰고 ${e.offline ? "기록부" : "학습 화면 · 기록부"}에는 넣지 않습니다.</p>` : ""}
         <div class="ln-sumbar"><b>교육 내용(한 쪽 요약)</b><span class="spacer"></span>
           ${e.ssi ? "" : `<button type="button" class="btn btn-ghost btn-sm" id="le-ai">${icon("star", 15)}<span>AI 요약 만들기</span></button>`}</div>
-        <p class="ln-dim ln-note">문서(PDF · HWPX · DOCX · PPTX · XLSX) · 사진 · 동영상을 올리면 기록부 한 칸 분량으로 자동 정리해 왼쪽에 넣고, 오른쪽에 미리 보여 줍니다. 동영상은 화면 장면의 글 · 자막만 읽습니다(말소리 제외). 다시 만들려면 [AI 요약 만들기]. 표는 <span class="mono">| 칸 | 칸 |</span>, 흐름은 <span class="mono">[접수] -&gt; [보고]</span> 로 적습니다.</p>
+        <p class="ln-dim ln-note">문서(PDF · HWPX · DOCX · PPTX · XLSX) · 사진 · 동영상을 올리면 기록부 한 칸 분량으로 자동 정리해 왼쪽에 넣고, 오른쪽에 미리 보여 줍니다. 동영상은 화면 장면의 글 · 자막만 읽습니다(말소리 제외). 다시 만들려면 [AI 요약 만들기]. 표는 <span class="mono">| 칸 | 칸 |</span>, 흐름은 <span class="mono">[접수] -&gt; [보고]</span>, 글자색은 글을 고른 뒤 색 단추(<span class="mono">{빨강:글}</span>)로 적습니다.</p>
+        <div class="ln-mdbar" role="toolbar" aria-label="글자 서식"><button type="button" class="ln-mdb" data-md="b"><b>굵게</b></button><span class="ln-mdsep" aria-hidden="true"></span>${MD_BTNS}<button type="button" class="ln-mdb mdc-x" data-md="x">색 지우기</button></div>
         <div class="ln-ed"><textarea id="le-body" rows="14" maxlength="20000" placeholder="## 소제목&#10;- 실무자가 지킬 것&#10;**강조**">${esc(e.body)}</textarea>
           <div class="ln-sum ln-prev" id="le-prev" aria-label="미리보기">${md() ? md().html(e.body) : ""}</div></div>
         <div class="ln-sumbar"><b>교육 장면 사진</b><small class="ln-dim">기록부에만 들어갑니다(4장까지) — 교육이 끝난 뒤 추가</small><span class="spacer"></span>
@@ -584,6 +585,51 @@
         <div id="le-tx">${tgtExcept(e)}</div>
       </section>`;
     wireEdit(root);
+  }
+  /* 글자 서식 단추 — 고른 글을 **굵게** · {빨강:글} 로 감싼다(여러 줄이면 줄마다, 목록 · 제목 기호는 밖에 두고 표 · 흐름 줄 전체는 건너뜀).
+     고른 글이 없으면 커서가 있는 색 글 하나를 고른 것으로 보고, 그것도 없으면 '글자' 자리를 넣어 골라 둔다. 되돌리기(Ctrl Z)가 되게 insertText 를 먼저 쓴다 */
+  const MD_COLORS = [["빨강", "r"], ["파랑", "b"], ["초록", "g"], ["주황", "o"]];
+  const MD_BTNS = MD_COLORS.map(([n, c]) => `<button type="button" class="ln-mdb mdc-${c}" data-md="${n}">${n}</button>`).join("");
+  const MD_COLOR_RE = /\{(빨강|파랑|초록|주황):([^{}\n]*)\}/g;
+  const MD_SKIP = /^\s*\|.*\|\s*$|^\s*\[[^\]\n]{1,40}\](\s*(->|→)\s*\[[^\]\n]{1,40}\]){1,7}\s*$/;
+  function mdColorAt(v, pos) {
+    const a = v.lastIndexOf("\n", pos - 1) + 1, b = v.indexOf("\n", pos), line = v.slice(a, b < 0 ? v.length : b);
+    let m;
+    MD_COLOR_RE.lastIndex = 0;
+    while ((m = MD_COLOR_RE.exec(line))) { if (a + m.index <= pos && pos <= a + m.index + m[0].length) return [a + m.index, a + m.index + m[0].length]; }
+    return null;
+  }
+  function mdApply(ta, kind) {
+    const v = ta.value;
+    let s = ta.selectionStart, t = ta.selectionEnd;
+    if (s === t) { const sp = mdColorAt(v, s); if (sp && kind !== "b") { s = sp[0]; t = sp[1]; } }
+    const sel = v.slice(s, t), strip = (x) => x.replace(MD_COLOR_RE, "$2");
+    let out, f = s, g;
+    if (kind === "x") {
+      if (!sel) { toast("색을 지울 글을 고르세요."); return; }
+      out = strip(sel);
+    } else {
+      const a = kind === "b" ? "**" : "{" + kind + ":", b = kind === "b" ? "**" : "}";
+      const base = kind === "b" ? sel : strip(sel);
+      const bm = kind === "b" && /^\*\*([^*\n]+)\*\*$/.exec(base);
+      if (bm) out = bm[1];   // 이미 굵게면 풂
+      else if (!base.trim()) { out = a + "글자" + b; f = s + a.length; g = f + 2; }
+      else out = base.split("\n").map(x => {
+        if (MD_SKIP.test(x)) return x;
+        const m = /^(\s*(?:#{2,}\s+|[-*•·]\s+|\d{1,2}[.)]\s+)?)(.*?)(\s*)$/.exec(x);
+        return m[2] ? m[1] + a + m[2] + b + m[3] : x;
+      }).join("\n");
+      if (out === sel) { toast("표 · 흐름 줄 전체에는 넣을 수 없습니다. 칸 안의 글만 고르세요."); return; }
+    }
+    if (out.length - sel.length + v.length > 20000) { toast("교육 내용이 너무 깁니다.", true); return; }
+    const want = v.slice(0, s) + out + v.slice(t);
+    ta.focus();
+    ta.setSelectionRange(s, t);
+    let ok = false;
+    try { ok = !!(document.execCommand && document.execCommand("insertText", false, out)); } catch (e) { ok = false; }
+    if (!ok || ta.value !== want) ta.value = want;
+    ta.setSelectionRange(f, g == null ? s + out.length : g);
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
   }
   function pullForm(root) {
     const e = edit, v = (id) => { const x = $("#" + id, root); return x ? x.value : ""; };
@@ -602,6 +648,10 @@
     $$("[data-lek]", root).forEach(b => b.onclick = () => { e.kind = b.dataset.lek; $$("[data-lek]", root).forEach(x => x.setAttribute("aria-pressed", String(x === b))); });
     const body = $("#le-body", root), prev = $("#le-prev", root), mn = $("#le-min", root);
     body.oninput = () => { e.body = body.value; if (prev && md()) prev.innerHTML = md().html(body.value); if (e._auto) mn.value = autoMin(e); $("#le-auto", root).textContent = "자동(" + mmss(autoMin(e)) + ")"; };
+    $$("[data-md]", root).forEach(b => {
+      b.addEventListener("mousedown", (ev) => ev.preventDefault());   // 입력 칸 선택을 잃지 않게
+      b.onclick = () => mdApply(body, b.dataset.md);
+    });
     mn.oninput = () => { e._auto = false; };
     $("#le-auto", root).onclick = () => { e._auto = true; mn.value = autoMin(e); };
     $("#le-ssi", root).onchange = () => { pullForm(root); SeMIS.renderView(); };
@@ -779,6 +829,36 @@
     const d = Number(it.dur) || 0;
     return pick.map(i => { const m = /^data:image\/jpeg;base64,(.+)$/.exec(fs[i]); return m ? { name: it.name, frame: m[1], at: d ? Math.round(d * (i + 0.5) / fs.length) : 0 } : null; }).filter(Boolean);
   }
+  /* AI 가 PDF 원본을 거절하면(형식 · 크기 · 그 밖 400대) 이 화면에서 pdf.js 로 뽑은 글로 한 번 더 — 크레딧 · 키 · 붐빔은 다시 해도 같으므로 제외 */
+  const pdfRetry = (c) => c === "pdf" || c === "too_large" || (/^ai 4\d\d$/.test(String(c || "")) && c !== "ai 404");
+  async function pdfTextPart(it) {
+    const k = "t:" + it.url;
+    if (memo[k] == null) {
+      const DR = window.SemisDocRead, FA = window.SemisFileAuth;
+      if (!DR || !DR.pdfText || !FA) return null;
+      const r = await fetch(await FA.resolve(it.url));
+      if (!r.ok) return null;
+      memo[k] = String(await DR.pdfText(await r.blob()) || "");
+    }
+    return memo[k].trim() ? { name: it.name, text: memo[k] } : null;
+  }
+  const AI_MSG = {
+    read: "문서 글을 읽지 못했습니다. PDF 로 저장해 다시 올려 주세요.",
+    video: "동영상 장면을 읽지 못했습니다. 교육 내용을 직접 적어 주세요.",
+    busy: "AI 가 바쁩니다. 잠시 뒤 [AI 요약 만들기]를 눌러 주세요.",
+    too_large: "파일이 커서 요약하지 못했습니다.",
+    credit: "AI 사용 한도(크레딧)가 소진되어 요약하지 못했습니다. 시스템관리자에게 알려 주세요.",
+    bad_key: "AI 연결 설정(키)에 문제가 있어 요약하지 못했습니다. 시스템관리자에게 알려 주세요.",
+    no_key: "AI 연결 설정(키)이 없어 요약하지 못했습니다. 시스템관리자에게 알려 주세요.",
+    pdf: "PDF 내용을 읽지 못했습니다(글자 없이 그림으로만 된 문서일 수 있음). 교육 내용을 직접 적어 주세요.",
+    unsupported: "이 형식은 요약할 수 없습니다. PDF 로 저장해 다시 올려 주세요.",
+    parse: "AI 답을 정리하지 못했습니다. [AI 요약 만들기]로 다시 해 보세요.",
+    network: "서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 해 보세요."
+  };
+  function aiErrText(code, detail) {
+    const m = AI_MSG[code] || ("요약하지 못했습니다(" + code + "). [AI 요약 만들기]로 다시 해 보세요.");
+    return detail && SeMIS.isAdmin && SeMIS.isAdmin() ? m + " — AI 사유: " + String(detail).slice(0, 160) : m;
+  }
   let aiBusy = false;
   async function aiSum(root, auto) {
     pullForm(root);
@@ -799,12 +879,23 @@
         for (const v of vids) { const fr = await framesOf(v, per).catch(() => []); fr.forEach(x => parts.push(x)); }
         if (!parts.length) throw new Error(docs.length ? "read" : "video");
         const first = docs[0] || vids[0];
-        const res = await fetch(SemisSync.URL + "/functions/v1/semis-logi-learn", { method: "POST",
-          headers: { "Content-Type": "application/json", "x-semis-token": SemisSync.auth.token() },
-          body: JSON.stringify({ op: "sum", name: first.name, title: e._tAuto ? "" : e.title, parts }) });
-        let d = null;
-        try { d = await res.json(); } catch (x) { d = null; }
-        if (!d || !d.ok || !d.data) throw new Error((d && d.error) || "ai");
+        const send = async (ps) => {
+          const res = await fetch(SemisSync.URL + "/functions/v1/semis-logi-learn", { method: "POST",
+            headers: { "Content-Type": "application/json", "x-semis-token": SemisSync.auth.token() },
+            body: JSON.stringify({ op: "sum", name: first.name, title: e._tAuto ? "" : e.title, parts: ps }) });
+          try { return await res.json(); } catch (x) { return null; }
+        };
+        let d = await send(parts);
+        const pdfs = docs.filter(it => /\.pdf$/i.test(it.name));
+        if (d && !d.ok && pdfs.length && pdfRetry(d.error)) {
+          const tx = {};
+          for (const it of pdfs) { const t = await pdfTextPart(it).catch(() => null); if (t) tx[it.name] = t; }
+          if (Object.keys(tx).length) {
+            const d2 = await send(parts.map(p => (p.path && tx[p.name]) || p));
+            if (d2 && (d2.ok || !pdfRetry(d2.error))) d = d2;
+          }
+        }
+        if (!d || !d.ok || !d.data) { const er = new Error((d && d.error) || "ai"); er.detail = d && d.detail; throw er; }
         const live = view === "edit" && edit === e;
         if (live && document.body.contains(root) && $("#le-body", root)) pullForm(root);
         const put = () => {
@@ -818,8 +909,7 @@
         // 기다리는 동안 손으로 고친 내용은 묻고 바꾼다
         if (String(e.body || "").trim() && e.body !== body0) confirmModal("정리하는 동안 고친 교육 내용을 AI 요약으로 바꿀까요?", put); else put();
       } catch (x) {
-        const m = String(x.message || x);
-        toast(m === "read" ? "문서 글을 읽지 못했습니다. PDF 로 저장해 다시 올려 주세요." : m === "video" ? "동영상 장면을 읽지 못했습니다. 교육 내용을 직접 적어 주세요." : m === "busy" ? "AI 가 바쁩니다. 잠시 뒤 [AI 요약 만들기]를 눌러 주세요." : m === "too_large" ? "파일이 커서 요약하지 못했습니다." : "요약하지 못했습니다. [AI 요약 만들기]로 다시 해 보세요.", true);
+        toast(aiErrText(x && x.name === "TypeError" ? "network" : String(x.message || x), x.detail), true);
       } finally {
         aiBusy = false;
         const b2 = $("#le-ai", root); if (b2) b2.disabled = false;
@@ -892,7 +982,8 @@
   .bd .in { height: 78mm; overflow: hidden; display: flex; flex-direction: column; gap: 1.5mm; }
   .bd .tx { flex: 1 1 auto; min-height: 0; overflow: hidden; }
   .bd table { width: 100%; margin: 1.5mm 0; font-size: .95em; } .bd table th, .bd table td { height: auto; padding: .8mm 1.5mm; text-align: left; border: .4px solid #555; } .bd table th { background: #f1f1f1; }
-  .bd .md-flow { display: flex; flex-wrap: wrap; gap: 1mm 1.5mm; align-items: center; margin: 1.5mm 0; } .bd .md-flow span { border: .4px solid #555; border-radius: 1.5mm; padding: .6mm 2mm; } .bd .md-flow i { font-style: normal; }
+  .bd .mdc-r { color: #c62828; } .bd .mdc-b { color: #1d4ed8; } .bd .mdc-g { color: #15803d; } .bd .mdc-o { color: #b45309; }
+  .bd .md-flow { display: flex; flex-wrap: wrap; gap: 1mm 1.5mm; align-items: center; margin: 1.5mm 0; } .bd .md-flow > span { border: .4px solid #555; border-radius: 1.5mm; padding: .6mm 2mm; } .bd .md-flow i { font-style: normal; }
   .bd .mr { flex: none; display: flex; gap: 1.5mm; justify-content: center; align-items: center; }
   .bd .mr span { flex: 1 1 0; min-width: 0; display: block; text-align: center; }
   .bd .mr img { display: inline-block; max-width: 100%; object-fit: contain; border: .3px solid #999; vertical-align: top; }
@@ -900,7 +991,7 @@
   .lgf { position: fixed; right: 0; bottom: 0; width: 26mm; height: 5mm; } .lgf svg { display: block; width: 100%; height: 100%; }
   .bd h3 { font-size: 1.05em; margin: 2mm 0 1mm; } .bd h3:first-child { margin-top: 0; } .bd h4 { font-size: 1em; margin: 1.5mm 0 .5mm; }
   .bd .tx.tight h3 { margin: 1mm 0 .4mm; } .bd .tx.tight h4 { margin: .8mm 0 .2mm; } .bd .tx.tight p { margin: .3mm 0; } .bd .tx.tight ul, .bd .tx.tight ol { margin: .2mm 0 .4mm 4mm; } .bd .tx.tight li { margin: 0; }
-  .bd .tx.tight table { margin: .6mm 0; } .bd .tx.tight table th, .bd .tx.tight table td { padding: .2mm 1mm; } .bd .tx.tight .md-flow { margin: .6mm 0; gap: .5mm 1mm; } .bd .tx.tight .md-flow span { padding: .2mm 1.2mm; }
+  .bd .tx.tight table { margin: .6mm 0; } .bd .tx.tight table th, .bd .tx.tight table td { padding: .2mm 1mm; } .bd .tx.tight .md-flow { margin: .6mm 0; gap: .5mm 1mm; } .bd .tx.tight .md-flow > span { padding: .2mm 1.2mm; }
   .bd p { margin: .8mm 0; } .bd ul, .bd ol { margin: .5mm 0 1mm 5mm; padding: 0; } .bd li { margin: .3mm 0; }
   .sg { height: 9mm; padding: .5mm; } .sg img { max-height: 8mm; max-width: 100%; display: block; margin: 0 auto; }
   .nt { font-size: 9pt; color: #333; }

@@ -1,5 +1,5 @@
 // semis-logi-learn 로컬 검증 — Supabase RPC · 저장소 · Claude API 는 가짜로 바꿔 끼우고 함수를 실제로 띄워 요청한다.
-// 실행: deno test --allow-net --allow-env tools/edge/semis-logi-learn.test.ts   (포트 8000 사용)
+// 실행: deno test --node-modules-dir=none --allow-net --allow-env --allow-read tools/edge/semis-logi-learn.test.ts   (포트 8000 사용)
 import { assertEquals } from "jsr:@std/assert@1";
 
 Deno.env.set("SUPABASE_URL", "https://supa.test");
@@ -12,6 +12,8 @@ const calls: Call[] = [];
 let who: Record<string, unknown> = { ok: true, kind: "user", rank: 3, role: "hq" };
 let mediaOk: Record<string, unknown> = { ok: true, files: [{ i: 0, type: "video", path: "learn/aa11_v.mp4" }, { i: 2, type: "image", path: "docs/x.png" }] };
 let aiText = '{"title":"11월 협의체","overview":"요약","body":"## 핵심\\n- 통로 확보","extra":1}';
+let aiFails: { status: number; body: unknown }[] = [];   // 앞에서부터 하나씩 꺼내 Claude 응답으로
+const aiModels: string[] = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
@@ -26,7 +28,12 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
     return new Response(JSON.stringify(ps.map((p) => ({ path: p, signedURL: "/object/sign/semis-logi-files/" + p + "?token=t", error: null }))), { status: 200 });
   }
   if (url.startsWith("https://supa.test/storage/v1/object/semis-logi-files/learn/")) return new Response(new Uint8Array([37, 80, 68, 70]), { status: 200 });
-  if (url === "https://api.anthropic.com/v1/messages") return new Response(JSON.stringify({ content: [{ type: "text", text: aiText }] }), { status: 200 });
+  if (url === "https://api.anthropic.com/v1/messages") {
+    aiModels.push(String(body.model || ""));
+    const f = aiFails.shift();
+    if (f) return new Response(JSON.stringify(f.body), { status: f.status });
+    return new Response(JSON.stringify({ content: [{ type: "text", text: aiText }] }), { status: 200 });
+  }
   return new Response("{}", { status: 404 });
 }) as typeof fetch;
 
@@ -102,6 +109,30 @@ Deno.test("sum: 세션 없음 401 · hq 미만 403 · 경로 · 글/PDF 요약 �
   assertEquals((await post({ op: "sum", parts: [{ text: "가" }], pad: "x".repeat(3100000) })).status, 413);
   aiText = "죄송합니다";
   assertEquals((await post({ op: "sum", parts: [{ text: "가" }] })).d.error, "parse");
+});
+
+Deno.test("sum 오류 분류: 크레딧 · 키 · PDF 거절 · 붐빔(다음 모델로) · 모르는 오류 = 상태 코드 · 체계도 지침", async () => {
+  aiText = '{"title":"t","overview":"o","body":"b"}';
+  who = { ok: true, kind: "user", rank: 3, role: "hq" };
+  const E = (status: number, type: string, message: string) => ({ status, body: { type: "error", error: { type, message } } });
+  const run = async (fails: { status: number; body: unknown }[]) => { aiFails = fails.slice(); aiModels.length = 0; return (await post({ op: "sum", parts: [{ path: "learn/ab12_a.pdf" }] })).d; };
+  let d = await run([E(400, "invalid_request_error", "Your credit balance is too low to access the Anthropic API.")]);
+  assertEquals([d.ok, d.error, d.status], [false, "credit", 400]);
+  assertEquals(d.detail.includes("credit balance"), true, "사유를 돌려줌");
+  assertEquals(aiModels.length, 1, "크레딧은 다른 모델로 넘기지 않음");
+  assertEquals((await run([E(401, "authentication_error", "invalid x-api-key")])).error, "bad_key");
+  assertEquals((await run([E(400, "invalid_request_error", "The PDF specified was not valid.")])).error, "pdf");
+  assertEquals((await run([E(413, "request_too_large", "Request exceeds the maximum size")])).error, "too_large");
+  assertEquals((await run([E(400, "invalid_request_error", "messages: something else")])).error, "ai 400");
+  d = await run([E(529, "overloaded_error", "Overloaded")]);
+  assertEquals(d.ok, true, "붐비면 다음 모델로");
+  assertEquals(aiModels, ["claude-sonnet-5-5", "claude-sonnet-4-5"]);
+  d = await run([E(404, "not_found_error", "model"), E(529, "overloaded_error", "o"), E(529, "overloaded_error", "o")]);
+  assertEquals([d.ok, d.error], [false, "busy"], "모두 붐비면 busy");
+  assertEquals(aiModels.length, 3);
+  aiFails = [];
+  const src = await Deno.readTextFile(new URL("./semis-logi-learn.ts", import.meta.url));
+  assertEquals(/비상연락 · 보고 체계도 · 조직도 · 흐름도/.test(src) && /직책 · 부서로 적는다/.test(src), true, "체계도 지침");
 });
 
 Deno.test("출처 · 형식: 다른 출처 403 · GET 405 · 모르는 op", async () => {
