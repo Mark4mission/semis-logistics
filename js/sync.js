@@ -730,6 +730,7 @@
     if (!res.ok || !d || d.ok === false) {
       const e = new Error("files " + ((d && d.error) || res.status));
       e.status = res.status; e.code = d && d.error;
+      if (d && d.detail) e.detail = String(d.detail).slice(0, 200);   // v1.92 AI 거절 사유(판독 함수)
       throw e;
     }
     return d;

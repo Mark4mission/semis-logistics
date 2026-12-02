@@ -1,7 +1,8 @@
 /* 문서 글 뽑기 — 접수 카운터 · 아르고 첨부 판독용.
    DOCX · HWPX · PPTX 는 압축을 풀어 문단 · 표(칸은 " | ")를, XLSX 는 시트별 행(칸은 탭, 날짜 서식은 YYYY-MM-DD)을, TXT · CSV 는 그대로 글로 보낸다.
    한글 5.0(HWP) · 엑셀 97-2003(XLS)은 첨부 미리보기 엔진(SemisPreview)이 그린 문서에서 글을 뽑는다(암호 · 배포용 문서는 못 읽음).
-   PDF · 이미지는 원본을 보낸다(이미지는 긴 변 2400px JPEG 로 줄임). 옛 워드 · 파워포인트(DOC · PPT)는 읽지 못한다 */
+   PDF · 이미지는 원본을 보낸다(이미지는 긴 변 2400px JPEG 로 줄임). 옛 워드 · 파워포인트(DOC · PPT)는 읽지 못한다.
+   v1.92: AI 가 PDF 원본을 거절하면 pdfText(pdf.js)로 뽑은 글로 다시 읽는다(desk.js) */
 "use strict";
 
 (() => {
@@ -234,6 +235,26 @@
     }
   }
 
+  /* PDF → 글(쪽마다 · 줄 바꿈 유지) — AI 가 PDF 원본을 거절할 때 쓰는 대체 길. pdf.js 는 SemisFlowPdf 가 필요할 때만 불러온다.
+     글이 없는 스캔 PDF 는 빈 글 */
+  async function pdfText(file) {
+    if (!window.SemisFlowPdf || !SemisFlowPdf.loadLib) throw new Error("pdfjs");
+    const lib = await SemisFlowPdf.loadLib();
+    const doc = await lib.getDocument({ data: await bytesOf(file), isEvalSupported: false }).promise;
+    try {
+      const out = [];
+      let len = 0;
+      for (let i = 1; i <= doc.numPages && len < MAX; i++) {
+        const tc = await (await doc.getPage(i)).getTextContent();
+        let s = "";
+        (tc.items || []).forEach(it => { if (it && typeof it.str === "string") { s += it.str; if (it.hasEOL) s += "\n"; } });
+        s = s.split("\n").map(norm).filter(Boolean).join("\n");
+        if (s) { out.push((doc.numPages > 1 ? "[쪽 " + i + "]\n" : "") + s); len += s.length; }
+      }
+      return clip(out.join("\n\n"));
+    } finally { try { doc.destroy(); } catch (e) { /* 없음 */ } }
+  }
+
   /* { kind, mode(file: 원본 판독 | text: 글 판독 | none: 판독 불가), file(올릴 파일), text } */
   async function extract(file) {
     const kind = kindOf(file && file.name);
@@ -259,5 +280,5 @@
     return "내용을 읽지 못했습니다. " + SAVE_PDF;
   }
 
-  window.SemisDocRead = { kindOf, extOf, extract, textOf, xlsxText, xmlText, htmlText, serialDate, prep, whyText, SAVE_PDF, MAX };
+  window.SemisDocRead = { kindOf, extOf, extract, textOf, pdfText, xlsxText, xmlText, htmlText, serialDate, prep, whyText, SAVE_PDF, MAX };
 })();

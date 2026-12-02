@@ -10178,7 +10178,7 @@ function makeServer(opts = {}) {
       eq(SIGS.semis_logi_edu_read_ok.map(x => x.n).join(), "p_ticket,p_path");
       ok(/\^training\\\/\[A-Za-z0-9\._-\]\{4,120\}\$/.test(EDGE), "경로 training/ 고정");
       ok(/Deno\.env\.get\("ANTHROPIC_API_KEY"\)/.test(EDGE) && !/sk-ant-/.test(EDGE), "키는 환경 변수 — 코드에 없음");
-      ok(/LOGI_AI_MODEL/.test(EDGE) && /res\.status !== 404/.test(EDGE), "모델 대체(없는 모델 404 → 다음)");
+      ok(/LOGI_AI_MODEL/.test(EDGE) && /const AI_NEXT = \[404, 500, 529\];/.test(EDGE) && /if \(!AI_NEXT\.includes\(res\.status\) \|\| i === models\.length - 1\) break;/.test(EDGE), "모델 대체(없는 모델 404 · 붐빔 → 다음, v1.92 callAI)");
       ok(/ids\.includes\(o\.cid\)/.test(EDGE) && /ISO_RE\.test\(o\.date\)/.test(EDGE) && /str\(o\.certNo, 40\)/.test(EDGE), "결과 살균");
       ok(/AI_MAX_PDF = 15 \* 1024 \* 1024/.test(EDGE) && /AI_MAX_IMG = 5 \* 1024 \* 1024/.test(EDGE), "판독 크기");
     });
@@ -10949,6 +10949,90 @@ function makeServer(opts = {}) {
       q(e, "#modal-box [data-act=ok]") ? clickOk(e) : qa(e, "#modal-box button").find(x => /확인|삭제|지우기/.test(x.textContent)).click();
       await tick(10);
       ok(!D.desk.log.some(x => x.id === b.id), "지움");
+    });
+
+    await ta("DK14 PDF 판독 거절(v1.92): PDF 처리 실패 · 그 밖 400 → 화면에서 뽑은 글로 다시 · 크레딧 · 키 · 붐빔은 다시 안 함 · 원인별 안내 · 관리자는 사유 · 스캔 PDF", async () => {
+      const e = deskEnv();
+      const DK = e.w.SemisDesk, Sy = e.w.SemisSync, R = e.w.SemisDocRead, D = e.S.data;
+      Sy.uploadFile = async (file, prefix) => ({ name: file.name, size: 9, url: PUB + prefix + "/zz_" + file.name });
+      const fail = (code, detail) => { const er = new Error("files " + code); er.code = code; if (detail) er.detail = detail; return er; };
+      let first = null, pdfTxt = "보안회의 안내 2026-12-03", calls = [], pdfCalls = 0;
+      Sy.filesCall = async (b) => {
+        calls.push(b.op + ":" + (b.text ? "text" : "file"));
+        if (b.op === "desk-read" && !b.text && first) throw first;
+        if (b.op === "desk-read") return { ok: true, data: AI({ type: "notice", title: "보안회의", events: [{ title: "보안회의", start: "2026-12-03", cat: "meeting", area: "security" }] }) };
+        throw new Error("op");
+      };
+      R.pdfText = async (f) => { pdfCalls++; ok(f && /\.pdf$/.test(f.name), "올린 PDF 로 글 뽑기"); return pdfTxt; };
+      go(e, "desk");
+      const run = async (code, detail) => {
+        first = code ? fail(code, detail) : null; calls = []; pdfCalls = 0;
+        await DK.intake([new e.w.File([new Uint8Array([37, 80, 68, 70])], "OP1203PA.pdf")]);
+        for (let i = 0; i < 30 && D.desk.log[0].status !== "wait"; i++) await tick(5);
+        return D.desk.log[0];
+      };
+      let lg = await run("pdf", "The PDF specified was not valid.");
+      eq(calls.join(), "desk-read:file,desk-read:text", "원본 → 글");
+      ok(lg.type === "notice" && lg.title === "보안회의" && !lg.err, "글로 읽어 정상 대기");
+      lg = await run("ai 400", "x");
+      eq(JSON.stringify([calls.join(), lg.title]), JSON.stringify(["desk-read:file,desk-read:text", "보안회의"]), "그 밖 400 도 글로");
+      for (const [code, re] of [["credit", /크레딧/], ["bad_key", /연결 설정/], ["busy", /사용량이 많습니다/], ["ai 404", /\(ai 404\)/], ["ai 500", /\(ai 500\)/]]) {
+        lg = await run(code, "reason " + code);
+        eq(JSON.stringify([calls.join(), pdfCalls]), JSON.stringify(["desk-read:file", 0]), code + " 는 다시 안 함");
+        ok(re.test(lg.err) && !lg.ai, code + " 안내: " + lg.err);
+        ok(lg.err.indexOf("reason " + code) < 0, "hq 는 사유 없음");
+      }
+      pdfTxt = "";
+      lg = await run("pdf", "The PDF specified was not valid.");
+      eq(JSON.stringify([calls.join(), pdfCalls]), JSON.stringify(["desk-read:file", 1]), "글 없는 PDF(스캔)는 두 번째 호출 없음");
+      ok(/PDF로 다시 저장/.test(lg.err), "PDF 안내: " + lg.err);
+      pdfTxt = "본문";
+      Sy.filesCall = async (b) => { calls.push(b.op + ":" + (b.text ? "text" : "file")); throw b.text ? fail("credit", "Your credit balance is too low") : fail("pdf", "bad pdf"); };
+      lg = await run();
+      eq(calls.join(), "desk-read:file,desk-read:text");
+      ok(/크레딧/.test(lg.err), "글 판독 실패 사유가 이김: " + lg.err);
+      loginAs(e, "admin");
+      lg = await run();
+      ok(/크레딧/.test(lg.err) && / — Your credit balance is too low$/.test(lg.err), "시스템관리자는 AI 사유: " + lg.err);
+      R.pdfText = async () => { throw new Error("pdfjs"); };
+      Sy.filesCall = async () => { throw fail("pdf", "bad pdf"); };
+      lg = await run();
+      ok(/PDF로 다시 저장/.test(lg.err), "pdf.js 를 못 불러도 원래 안내");
+      ok(typeof e.w.SemisDocRead.extract === "function" && /SemisFlowPdf\.loadLib/.test(read("js/docread.js")), "pdf.js 는 체계도 분석과 같은 길");
+      ok(/e\.detail = String\(d\.detail\)\.slice\(0, 200\)/.test(read("js/sync.js")), "filesCall 이 사유를 넘김");
+      const fn = read("tools/edge/semis-logi-files.ts");
+      ok(/if \(!res\.ok\) return await aiFail\("desk-read", res, model, origin\);/.test(fn) && /if \(!res\.ok\) return await aiFail\("edu-read", res, model, origin\);/.test(fn), "서버: 판독 두 곳 모두 aiFail");
+      ok(/const AI_NEXT = \[404, 500, 529\];/.test(fn) && /console\.error\(tag, model, res\.status, type, msg\)/.test(fn), "서버: 다음 모델 · 기록");
+    });
+
+    await ta("DK15 PDF 글 뽑기(pdf.js 실물): 쪽 표시 · 줄 바꿈 · 6만 자 제한", async () => {
+      const e = deskEnv();
+      const lib = await import(require("url").pathToFileURL(path.join(ROOT, "assets/vendor/pdfjs/pdf.min.mjs")).href);
+      lib.GlobalWorkerOptions.workerSrc = require("url").pathToFileURL(path.join(ROOT, "assets/vendor/pdfjs/pdf.worker.min.mjs")).href;
+      e.w.SemisFlowPdf.loadLib = async () => lib;
+      const pdf = (pages) => {
+        const objs = [], add = (o) => { objs.push(o); return objs.length; };
+        const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        const kids = [];
+        const pagesId = objs.length + 1 + pages.length * 2;
+        pages.forEach(lines => {
+          const st = "BT /F1 12 Tf 72 720 Td " + lines.map((l, i) => (i ? "0 -16 Td " : "") + "(" + l + ") Tj").join(" ") + " ET";
+          const c = add("<< /Length " + st.length + " >>\nstream\n" + st + "\nendstream");
+          kids.push(add("<< /Type /Page /Parent " + pagesId + " 0 R /MediaBox [0 0 612 792] /Contents " + c + " 0 R /Resources << /Font << /F1 " + font + " 0 R >> >> >>"));
+        });
+        add("<< /Type /Pages /Kids [" + kids.map(k => k + " 0 R").join(" ") + "] /Count " + kids.length + " >>");
+        const cat = add("<< /Type /Catalog /Pages " + pagesId + " 0 R >>");
+        let out = "%PDF-1.4\n"; const off = [];
+        objs.forEach((o, i) => { off.push(out.length); out += (i + 1) + " 0 obj\n" + o + "\nendobj\n"; });
+        const x = out.length;
+        out += "xref\n0 " + (objs.length + 1) + "\n0000000000 65535 f \n" + off.map(o => String(o).padStart(10, "0") + " 00000 n \n").join("");
+        out += "trailer\n<< /Size " + (objs.length + 1) + " /Root " + cat + " 0 R >>\nstartxref\n" + x + "\n%%EOF";
+        return new e.w.File([new TextEncoder().encode(out)], "t.pdf");
+      };
+      const t = await e.w.SemisDocRead.pdfText(pdf([["Security meeting", "Room 2"], ["Due 2026-12-03"]]));
+      eq(t, "[쪽 1]\nSecurity meeting\nRoom 2\n\n[쪽 2]\nDue 2026-12-03");
+      eq(await e.w.SemisDocRead.pdfText(pdf([["One page"]])), "One page", "한 쪽은 쪽 표시 없음");
+      eq(await e.w.SemisDocRead.pdfText(pdf([[]])), "", "글 없는 PDF");
     });
 
     await ta("DK09 어디서나 끌어다 놓기: 처음 한 번은 묻기(계정별) · 다른 화면에서 놓으면 접수 카운터로 · 첨부 칸이 먼저 처리하면 건드리지 않음 · 직원은 접수함(desk-in) · 협력업체 무시", async () => {

@@ -9,6 +9,8 @@ Deno.env.set("ANTHROPIC_API_KEY", "k");
 
 type Call = { url: string; body: Record<string, unknown> };
 const calls: Call[] = [];
+const aiQueue: { status: number; body: unknown }[] = [];   // 다음 Claude 응답(비면 정상 응답)
+const aiErr = (status: number, type: string, message: string) => ({ status, body: { type: "error", error: { type, message } } });
 let who: Record<string, unknown> = { ok: true, kind: "user", rank: 1, role: "user", who: "u1" };
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) => {
@@ -24,7 +26,12 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
     return new Response(JSON.stringify(ps.map((p) => ({ path: p, signedURL: "/object/sign/semis-logi-files/" + p + "?token=t", error: null }))), { status: 200 });
   }
   if (url.endsWith("/storage/v1/object/copy")) return new Response(JSON.stringify({ Key: "ok" }), { status: 200 });
-  if (url === "https://api.anthropic.com/v1/messages") return new Response(JSON.stringify({ content: [{ type: "text", text: '{"type":"notice","title":"회의"}' }] }), { status: 200 });
+  if (url === "https://api.anthropic.com/v1/messages") {
+    const r = aiQueue.shift();
+    if (r) return new Response(JSON.stringify(r.body), { status: r.status });
+    return new Response(JSON.stringify({ content: [{ type: "text", text: '{"type":"notice","title":"회의"}' }] }), { status: 200 });
+  }
+  if (url.includes("/storage/v1/object/semis-logi-files/")) return new Response(new Uint8Array([37, 80, 68, 70]), { status: 200 });
   return new Response("{}", { status: 404 });
 }) as typeof fetch;
 
@@ -90,4 +97,36 @@ Deno.test("범위 계정(메뉴 범위): 폴더표(fol)로만 판정 · 등급�
   assertEquals(r.d.error, "forbidden", "접수 판독 거절(등급 0)");
   r = await post({ op: "copy", from: "desk/abcdefghijkl_a.pdf", prefix: "schedules" });
   assertEquals(r.d.error, "forbidden", "복사 거절");
+});
+
+Deno.test("Claude 오류 분류(v1.92): 크레딧 · PDF · 붐빔 · 다음 모델 · 상세 문구", async () => {
+  as("hq", 3);
+  const read = () => post({ op: "desk-read", path: "desk/abcdefghijkl_a.pdf", name: "a.pdf" });
+  const n0 = () => calls.filter((c) => c.url === "https://api.anthropic.com/v1/messages").length;
+  aiQueue.push(aiErr(400, "invalid_request_error", "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."));
+  let r = await read();
+  assertEquals([r.status, r.d.ok, r.d.error, r.d.status], [200, false, "credit", 400], "크레딧 부족");
+  assertEquals(/credit balance/.test(r.d.detail), true, "상세 문구");
+  aiQueue.push(aiErr(400, "invalid_request_error", "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."));
+  assertEquals((await read()).d.error, "credit", "사용 한도");
+  aiQueue.push(aiErr(400, "invalid_request_error", "messages.0.content.0.pdf.source: The PDF specified was not valid."));
+  assertEquals((await read()).d.error, "pdf", "PDF 처리 실패");
+  aiQueue.push(aiErr(400, "invalid_request_error", "max_tokens: Field required"));
+  r = await read();
+  assertEquals([r.d.error, r.d.detail], ["ai 400", "max_tokens: Field required"], "그 밖 400 은 상태 번호 + 상세");
+  aiQueue.push(aiErr(401, "authentication_error", "invalid x-api-key"));
+  assertEquals((await read()).d.error, "bad_key", "키 오류");
+  let n = n0();
+  aiQueue.push(aiErr(529, "overloaded_error", "Overloaded"));
+  r = await read();
+  assertEquals([r.d.ok, r.d.data.type, n0() - n], [true, "notice", 2], "붐빔(529) → 다음 모델로 성공");
+  n = n0();
+  aiQueue.push(aiErr(529, "overloaded_error", "Overloaded"), aiErr(529, "overloaded_error", "Overloaded"), aiErr(529, "overloaded_error", "Overloaded"));
+  r = await read();
+  assertEquals([r.d.error, n0() - n], ["busy", 3], "모두 붐빔 → busy(모델 3개까지만)");
+  aiQueue.push(aiErr(404, "not_found_error", "model: x"), aiErr(404, "not_found_error", "model: y"), aiErr(404, "not_found_error", "model: z"));
+  assertEquals((await read()).d.error, "ai 404", "모델 모두 없음");
+  aiQueue.push(aiErr(413, "request_too_large", "Request exceeds the maximum allowed number of bytes."));
+  assertEquals((await read()).d.error, "too_large", "요청이 큼");
+  assertEquals(aiQueue.length, 0);
 });

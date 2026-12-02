@@ -15,6 +15,8 @@
    - v1.59 접수 카운터 직원 접수: desk-in/ 폴더(올리기 1 = 내부 직원만 — 협력업체 · 서명 세션 제외, 열람 3).
      접수 줄은 비공개 표(tools/sql/semis-logi-desk-inbox.sql). desk-read · copy 는 desk/ · desk-in/ 원본 모두
    - 범위 계정(메뉴 범위): semis_logi_file_auth() 가 rank 0 + fol(폴더별 [열람, 올리기] 등급)을 준다 — 폴더 판정은 fol, 등급만 보는 기능(desk-read · list · delete)은 막힘
+   - v1.92 판독 오류: Claude 가 거절하면 오류 본문(종류 · 설명 200자)을 함수 기록(console.error)에 남기고 { error, status, detail } 로 돌려준다.
+     error = credit(크레딧 · 사용 한도) · pdf(PDF 처리 실패) · busy · bad_key · too_large · "ai <상태>". 붐빔(500 · 529) · 모델 없음(404)은 다음 모델로
    - 배포: Supabase MCP deploy_edge_function (verify_jwt false — 위의 세션 확인으로 대신). 이 파일이 원본. */
 
 const SUPA = Deno.env.get("SUPABASE_URL")!;
@@ -51,6 +53,7 @@ const EDU_TYPES = /^(application\/pdf|image\/(jpeg|png|webp|heic|heif))$/i;
 const AI_URL = "https://api.anthropic.com/v1/messages";
 const AI_MODELS = ["claude-sonnet-5-5", "claude-sonnet-4-5", "claude-haiku-4-5"];
 const AI_MAX_PDF = 15 * 1024 * 1024, AI_MAX_IMG = 5 * 1024 * 1024;
+const AI_NEXT = [404, 500, 529];          // 이 응답이면 다음 모델로
 const AI_IMG: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" };
 const AI_SYSTEM = `당신은 항공보안 교육 이수증(수료증 · 이수증명서) 판독기입니다. 첨부 파일에 적힌 사실만 읽어 JSON 객체 하나로만 답합니다. 설명 · 코드펜스 금지.
 형식: {"cid": "과정 목록의 id 또는 null", "course": "이수증에 적힌 과정명", "date": "수료일 YYYY-MM-DD 또는 null", "expire": "이수증에 적힌 유효기한 YYYY-MM-DD 또는 null", "org": "교육기관", "certNo": "이수증 번호", "hours": 교육시간 숫자 또는 null, "name": "이수자 성명", "conf": 0~1}
@@ -201,6 +204,41 @@ function pickJson(t: string): Record<string, unknown> | null {
   try { return JSON.parse(t.slice(a, b + 1)); } catch (_e) { return null; }
 }
 const str = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
+/* Claude 호출 — 모델이 없거나(404) 잠깐 붐비면(500 · 529) 다음 모델로. 마지막 응답과 모델 */
+async function callAI(apiKey: string, req: Record<string, unknown>): Promise<{ res: Response | null; model: string }> {
+  const envModel = Deno.env.get("LOGI_AI_MODEL");
+  const models = envModel ? [envModel, ...AI_MODELS.filter((m) => m !== envModel)] : AI_MODELS.slice();
+  let res: Response | null = null, model = "";
+  for (let i = 0; i < models.length; i++) {
+    model = models[i];
+    res = await fetch(AI_URL, {
+      method: "POST",
+      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model, ...req })
+    });
+    if (!AI_NEXT.includes(res.status) || i === models.length - 1) break;
+    try { await res.body?.cancel(); } catch (_e) { /* 없음 */ }
+  }
+  return { res, model };
+}
+/* Claude 오류 → 화면 코드. 오류 본문(종류 · 설명 200자)을 함수 기록에 남기고 detail 로 돌려준다(키 · 문서 내용은 없음) */
+export function aiCode(status: number, type: string, msg: string): string {
+  if (status === 401 || status === 403) return "bad_key";
+  if (/credit balance|billing|purchase credits|usage limit|spend(ing)? limit/i.test(msg)) return "credit";
+  if (status === 429 || status === 529 || type === "overloaded_error" || type === "rate_limit_error") return "busy";
+  if (status === 413 || type === "request_too_large") return "too_large";
+  if (status === 400 && /\bpdf\b|document/i.test(msg)) return "pdf";
+  return "ai " + status;
+}
+async function aiFail(tag: string, res: Response, model: string, origin: string): Promise<Response> {
+  let type = "", msg = "";
+  try {
+    const e = await res.json() as { error?: { type?: string; message?: string } };
+    type = str(e && e.error && e.error.type, 60); msg = str(e && e.error && e.error.message, 200);
+  } catch (_e) { /* 본문 없음 */ }
+  console.error(tag, model, res.status, type, msg);
+  return json({ ok: false, error: aiCode(res.status, type, msg), status: res.status, detail: msg }, 200, origin);
+}
 async function eduRead(body: Record<string, unknown>, origin: string): Promise<Response> {
   const ticket = String(body.ticket || ""), path = String(body.path || "");
   if (!/^[0-9a-f]{48}$/.test(ticket)) return json({ ok: false, error: "ticket" }, 401, origin);
@@ -229,22 +267,9 @@ async function eduRead(body: Record<string, unknown>, origin: string): Promise<R
   const courses = Array.isArray(chk.courses) ? chk.courses : [];
   const list = courses.map((c) => `${c.id} | ${c.name} | ${c.kind} | 대상: ${(c.roles || []).join(", ") || "-"}`).join("\n");
   const ask = `[과정 목록]\n${list}\n\n[이 사람이 고른 직무]\n${roles.join(", ") || "-"}\n\n첨부한 이수증을 판독해 JSON 으로만 답하세요.`;
-  const envModel = Deno.env.get("LOGI_AI_MODEL");
-  const models = envModel ? [envModel, ...AI_MODELS.filter((m) => m !== envModel)] : AI_MODELS.slice();
-  let res: Response | null = null, model = "";
-  for (const m of models) {
-    model = m;
-    res = await fetch(AI_URL, {
-      method: "POST",
-      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: m, max_tokens: 500, system: AI_SYSTEM, messages: [{ role: "user", content: [block, { type: "text", text: ask }] }] })
-    });
-    if (res.status !== 404) break;
-  }
+  const { res, model } = await callAI(apiKey, { max_tokens: 500, system: AI_SYSTEM, messages: [{ role: "user", content: [block, { type: "text", text: ask }] }] });
   if (!res) return json({ ok: false, error: "ai" }, 200, origin);
-  if (res.status === 401 || res.status === 403) return json({ ok: false, error: "bad_key" }, 200, origin);
-  if (res.status === 429 || res.status === 529) return json({ ok: false, error: "busy" }, 200, origin);
-  if (!res.ok) return json({ ok: false, error: "ai " + res.status }, 200, origin);
+  if (!res.ok) return await aiFail("edu-read", res, model, origin);
   const d = await res.json() as { content?: { type: string; text?: string }[] };
   const o = pickJson((d.content || []).filter((b) => b.type === "text").map((b) => b.text || "").join("\n"));
   if (!o) return json({ ok: false, error: "parse" }, 200, origin);
@@ -299,23 +324,9 @@ async function deskRead(w: Who, body: Record<string, unknown>, origin: string): 
     } else return json({ ok: false, error: "unsupported" }, 200, origin);
   }
   blocks.push({ type: "text", text: deskCatalog(body.cat as Record<string, unknown>) + `\n\n파일 이름: ${name || "-"}\n첨부 문서를 판독해 JSON 으로만 답하세요.` });
-  const envModel = Deno.env.get("LOGI_AI_MODEL");
-  const models = envModel ? [envModel, ...AI_MODELS.filter((m) => m !== envModel)] : AI_MODELS.slice();
-  let res: Response | null = null, model = "";
-  for (const m of models) {
-    model = m;
-    res = await fetch(AI_URL, {
-      method: "POST",
-      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: m, max_tokens: 4000, system: DESK_SYSTEM, messages: [{ role: "user", content: blocks }] })
-    });
-    if (res.status !== 404) break;
-  }
+  const { res, model } = await callAI(apiKey, { max_tokens: 4000, system: DESK_SYSTEM, messages: [{ role: "user", content: blocks }] });
   if (!res) return json({ ok: false, error: "ai" }, 200, origin);
-  if (res.status === 401 || res.status === 403) return json({ ok: false, error: "bad_key" }, 200, origin);
-  if (res.status === 429 || res.status === 529) return json({ ok: false, error: "busy" }, 200, origin);
-  if (res.status === 413) return json({ ok: false, error: "too_large" }, 200, origin);
-  if (!res.ok) return json({ ok: false, error: "ai " + res.status }, 200, origin);
+  if (!res.ok) return await aiFail("desk-read", res, model, origin);
   const d = await res.json() as { content?: { type: string; text?: string }[] };
   const o = pickJson((d.content || []).filter((b) => b.type === "text").map((b) => b.text || "").join("\n"));
   if (!o || JSON.stringify(o).length > 120000) return json({ ok: false, error: "parse" }, 200, origin);

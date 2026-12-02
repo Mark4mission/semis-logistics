@@ -423,8 +423,20 @@
   const ERR = {
     no_key: "AI 설정이 없습니다. 시스템관리자에게 알려 주세요.", busy: "AI 사용량이 많습니다. 잠시 뒤 '다시 읽기'를 눌러 주세요.",
     too_large: "읽을 수 있는 크기(PDF 15MB · 사진 5MB)를 넘습니다. 나눠서 올리거나 '보관만 하기'를 누르세요.",
-    unsupported: "읽을 수 없는 형식입니다.", parse: "읽은 내용을 정리하지 못했습니다. '다시 읽기'를 눌러 주세요.", forbidden: "권한이 없습니다.", file: "원본 파일을 찾지 못했습니다."
+    unsupported: "읽을 수 없는 형식입니다.", parse: "읽은 내용을 정리하지 못했습니다. '다시 읽기'를 눌러 주세요.", forbidden: "권한이 없습니다.", file: "원본 파일을 찾지 못했습니다.",
+    credit: "AI 사용 한도(크레딧)가 소진되어 읽지 못했습니다. 시스템관리자에게 알려 주세요. '보관만 하기'로 먼저 보관할 수 있습니다.",
+    bad_key: "AI 연결 설정이 맞지 않습니다. 시스템관리자에게 알려 주세요.",
+    pdf: "AI가 이 PDF를 열지 못했습니다. 한글 · 워드에서 PDF로 다시 저장해 올리거나 '보관만 하기'를 누르세요."
   };
+  /* 판독 실패 안내 — 모르는 코드는 코드를 붙여 보이고, 시스템관리자에게는 AI 가 준 사유(영문)도 */
+  function errText(er) {
+    const c = String((er && er.code) || "");
+    let s = ERR[c] || (c ? "내용을 읽지 못했습니다(" + c + "). '다시 읽기'를 눌러 주세요." : "내용을 읽지 못했습니다. '다시 읽기'를 눌러 주세요.");
+    if (er && er.detail && SeMIS.isAdmin && SeMIS.isAdmin()) s += " — " + String(er.detail).slice(0, 200);
+    return s;
+  }
+  /* PDF 원본을 AI 가 거절(PDF 처리 실패 · 그 밖 400대)하면 화면에서 뽑은 글로 한 번 더 — 크레딧 · 키 · 붐빔은 글로 바꿔도 같으므로 제외 */
+  const pdfRetry = (c) => c === "pdf" || (/^ai 4\d\d$/.test(String(c || "")) && c !== "ai 404");
   const PID = "desk";
   function repaint() {
     if (repaintT) return;
@@ -481,11 +493,18 @@
     }
     busy[id] = "read"; repaint();
     let ai = null, err = "";
+    const call = (text) => SemisSync.filesCall({ op: "desk-read", path: pathOf(e0.file.url), name: e0.file.name, text: text || "", cat: catalog() });
     try {
-      const d = await SemisSync.filesCall({ op: "desk-read", path: pathOf(e0.file.url), name: e0.file.name, text: x.mode === "text" ? x.text : "", cat: catalog() });
-      ai = clean(d.data);
+      ai = clean((await call(x.mode === "text" ? x.text : "")).data);
     } catch (er) {
-      err = ERR[er && er.code] || "내용을 읽지 못했습니다. '다시 읽기'를 눌러 주세요.";
+      let last = er;
+      if (x.kind === "pdf" && x.mode === "file" && pdfRetry(er && er.code) && SemisDocRead.pdfText) {
+        try {
+          const t = await SemisDocRead.pdfText(x.file);
+          if (t.trim()) ai = clean((await call(t)).data);
+        } catch (er2) { if (er2 && er2.code) last = er2; }
+      }
+      if (!ai) err = errText(last);
     }
     const e = findLog(id) || (V().log.unshift(e0), e0);
     e.status = "wait";
