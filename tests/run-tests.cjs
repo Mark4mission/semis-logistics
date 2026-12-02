@@ -14517,6 +14517,7 @@ function makeServer(opts = {}) {
         if (/rpc\/semis_logi_learn_ticket$/.test(u)) { srv.tickets++; return J({ ok: true, ticket: String(srv.tickets).repeat(48).slice(0, 48), exp: Math.floor(Date.now() / 1000) + 10800 }); }
         if (/rpc\/semis_logi_learn_find$/.test(u)) return J(o.find || { ok: true, list: body.p_name.replace(/\s/g, "") === "가나다" ? [{ pid: "p1", name: "가나다", org: "에어제타", part: "안전보안파트", emp: "900001", title: "과장", tgt: true, done: null }] : [] });
         if (/rpc\/semis_logi_learn_start$/.test(u)) return J(o.start ? o.start(body) : { ok: true, rid: "lr" + "1".repeat(18), minSec: 30, elapsed: 40, body: "## 핵심\n- 통로 **확보**", items: [{ i: 0, type: "video", name: "v.mp4", dur: 40 }, { i: 1, type: "image", name: "a.png" }], person: Object.assign({ name: "가나다", org: "에어제타", part: "안전보안파트", emp: "900001" }, body.p.pid ? {} : { name: body.p.name, org: body.p.org, emp: body.p.emp, manual: true }) });
+        if (/functions\/v1\/semis-logi-learn$/.test(u) && o.media) return J(await o.media(body));
         if (/functions\/v1\/semis-logi-learn$/.test(u)) return J({ ok: true, urls: [{ i: 0, type: "video", url: "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/sign/semis-logi-files/learn/aa_v.mp4?token=t" }, { i: 1, type: "image", url: "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/sign/semis-logi-files/learn/bb_a.png?token=t" }] });
         if (/rpc\/semis_logi_learn_submit$/.test(u)) { srv.submits.push(body); return J(o.submit ? o.submit(body, srv.submits.length) : { ok: true, at: "2026-11-12 10:30", name: "가나다" }); }
         return J({}, 404);
@@ -14999,6 +15000,75 @@ function makeServer(opts = {}) {
       lfire(x, v, "ended");
       ok($l(x, "#ln-next2").hidden, "건너뛰어 끝나면 시청 완료 아님");
       x.w.close();
+    });
+
+    await ta("LN32 학습 화면(v1.93): 문서 자료 — PDF 는 열어 보기 · 내려받기(download= 원래 이름) · 그 밖 형식은 내려받기만 · 주소 받기 전에는 막힘 · 3시간 지나 누르면 새 주소로 · 보던 동영상 주소는 그대로", async () => {
+      const ITEMS = [{ i: 0, type: "doc", name: "11월 보안교육 자료.pdf" }, { i: 1, type: "doc", name: "점검표 양식(2026).hwpx" }, { i: 2, type: "video", name: "v.mp4", dur: 40 }];
+      const PDFN = "11월 보안교육 자료.pdf", HWPN = "점검표 양식(2026).hwpx";
+      let n = 0, fail = false, release = null;
+      const gate = new Promise(r => { release = r; });
+      const SIGN = (k) => "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/sign/semis-logi-files/learn/" + k + "?token=t" + n;
+      const x = makeLearn({ items: ITEMS,
+        start: () => ({ ok: true, rid: "lr" + "1".repeat(18), minSec: 0, elapsed: 0, body: "## 안내\n- 첨부 자료를 확인하세요", items: ITEMS, person: { name: "가나다", org: "에어제타", part: "안전보안파트", emp: "900001" } }),
+        media: async () => { await gate; if (fail) return { ok: false, error: "closed" }; n++;
+          return { ok: true, expires: 10800, urls: [{ i: 0, type: "doc", url: SIGN("aa_11___.pdf") }, { i: 1, type: "doc", url: SIGN("bb_____2026_.hwpx") }, { i: 2, type: "video", url: SIGN("cc_v.mp4") }] }; } });
+      await tick(60);
+      $l(x, "#ln-name").value = "가나다"; $l(x, "#ln-find").click(); await tick(100);
+      $l(x, "#ln-next1").click(); await tick(120);
+      eq(x.A.st.view, "p2");
+      const cards = $$l(x, ".ln-file");
+      eq(cards.length, 2, "문서 두 장(동영상은 따로)");
+      eq(cards[0].querySelector(".ln-fext").textContent, "PDF"); ok(cards[0].querySelector(".ln-fext.pdf"), "PDF 표시 색");
+      eq(cards[1].querySelector(".ln-fext").textContent, "HWPX");
+      eq(Array.from(cards[0].querySelectorAll(".ln-fbtn")).map(a => a.textContent.trim()).join(","), "열어 보기,내려받기", "PDF = 두 단추");
+      eq(Array.from(cards[1].querySelectorAll(".ln-fbtn")).map(a => a.textContent.trim()).join(","), "내려받기", "한글 파일 = 내려받기만(브라우저가 못 보여 줌)");
+      ok(cards[0].querySelector(".ln-fname[data-fo]") && cards[1].querySelector(".ln-fname[data-fd]"), "이름 누르기 = PDF 열어 보기 · 그 밖 내려받기");
+      eq(cards[0].querySelector(".ln-fname").textContent, PDFN);
+      ok($$l(x, ".ln-file a[data-mi]").every(a => a.getAttribute("aria-disabled") === "true" && !a.getAttribute("href")), "주소 받기 전 = 막힘");
+      // 문서 쪽 클릭이 실제 이동하지 않게(jsdom) — 처리기가 막았는지만 본다
+      let prevented = null;
+      x.w.document.addEventListener("click", (ev) => { prevented = ev.defaultPrevented; ev.preventDefault(); });
+      const click = (el) => el.dispatchEvent(new x.w.MouseEvent("click", { bubbles: true, cancelable: true }));
+      click(cards[0].querySelector(".ln-fbtn.pri")); eq(prevented, true, "막힌 단추는 아무 일도 안 함");
+      release(); await tick(60);
+      const pOpen = cards[0].querySelector(".ln-fbtn[data-fo]"), pDown = cards[0].querySelector(".ln-fbtn[data-fd]"), hDown = cards[1].querySelector(".ln-fbtn[data-fd]");
+      eq(pOpen.getAttribute("href"), SIGN("aa_11___.pdf"), "열어 보기 = 서명 주소 그대로");
+      eq(pOpen.getAttribute("target"), "_blank"); eq(pOpen.getAttribute("rel"), "noopener");
+      eq(pDown.getAttribute("href"), SIGN("aa_11___.pdf") + "&download=" + encodeURIComponent(PDFN), "내려받기 = download= 원래 이름(저장소 경로는 한글이 _)");
+      eq(pDown.getAttribute("download"), PDFN); ok(!pDown.hasAttribute("target"), "내려받기는 같은 창(서버가 첨부로 내려 줌)");
+      eq(hDown.getAttribute("href"), SIGN("bb_____2026_.hwpx") + "&download=" + encodeURIComponent(HWPN), "괄호 · 한글 이름 인코딩");
+      eq(cards[1].querySelector(".ln-fname").getAttribute("href"), hDown.getAttribute("href"));
+      ok($$l(x, ".ln-file a[data-mi]").every(a => !a.hasAttribute("aria-disabled")), "주소 받은 뒤 = 누를 수 있음");
+      const vsrc = $l(x, "video[data-mi]").getAttribute("src");
+      ok(/cc_v\.mp4\?token=t1$/.test(vsrc), "동영상 주소");
+      click(pDown); eq(prevented, false, "새 주소면 그대로 내려받기(기본 동작)");
+      eq(n, 1, "주소는 한 번만 받음");
+      // 3시간이 지나 누르면 — 먼저 새 주소를 받고 그 주소로 내려받기
+      const opened = []; x.A._open = (u) => opened.push(u);
+      const T0 = Date.now();
+      x.A._clock(() => T0 + 4 * 3600 * 1000);
+      click(pDown); eq(prevented, true, "오래된 주소는 막고"); await tick(60);
+      eq(n, 2, "새 주소를 받음");
+      eq(opened.join("|"), SIGN("aa_11___.pdf") + "&download=" + encodeURIComponent(PDFN), "새 주소로 내려받기");
+      ok(/token=t2/.test(opened[0]));
+      eq($l(x, "video[data-mi]").getAttribute("src"), vsrc, "보던 동영상은 다시 불러오지 않음");
+      // 열어 보기 — 누를 때 바로 새 창(팝업 막힘 방지) → 새 주소로
+      const wins = [];
+      x.w.open = (u, tg, ft) => { const f = { opener: "x", closed: false, location: { href: u || "" }, close() { f.closed = true; } }; wins.push({ u, tg, ft, f }); return f; };
+      x.A._clock(() => T0 + 8 * 3600 * 1000);
+      click(pOpen); eq(prevented, true); await tick(60);
+      eq(n, 3); eq(wins.length, 1, "창 하나"); eq(wins[0].u, "", "빈 창을 먼저");
+      eq(wins[0].f.location.href, SIGN("aa_11___.pdf"), "새 주소로 이동"); eq(wins[0].f.opener, null, "opener 끊음");
+      // 새 주소를 못 받으면 — 창을 닫고 안내만
+      fail = true;
+      x.A._clock(() => T0 + 12 * 3600 * 1000);
+      click(pOpen); await tick(60);
+      eq(wins.length, 2); ok(wins[1].f.closed, "빈 창 닫음");
+      click(pDown); await tick(60);
+      eq(opened.length, 1, "내려받지 않음");
+      ok(!$l(x, "#ln-media-err").hidden && /자료를 불러오지 못했습니다/.test($l(x, "#ln-media-err").textContent), "안내");
+      eq(x.srv.bad.join("|"), "", "인자 = SQL");
+      eq(x.errors.length, 0, x.errors.join("|")); x.w.close();
     });
   }
 

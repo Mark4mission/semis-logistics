@@ -123,8 +123,21 @@ input, select { font-family: inherit; color: var(--text); }
 .ln-media figcaption .ok { color: var(--success); font-weight: 600; }
 .ln-spd { height: 34px; padding: 0 12px; border-radius: 17px; border: 0; background: var(--surface-2); color: var(--text-2); font-size: .84rem; font-weight: 600; }
 .ln-spd[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-dark); }
-.ln-file { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--surface-2); border-radius: 12px; font-size: .9rem; color: var(--text-2); }
-.ln-file a { color: var(--primary-dark); font-weight: 600; margin-left: auto; }
+/* 문서 자료 — 형식 표 · 이름(누르면 열어 보기 또는 내려받기) · 큰 단추 둘. 휴대폰은 단추가 이름 아래 한 줄 */
+.ln-file { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 14px; background: var(--surface-2); border-radius: 12px; }
+.ln-fext { flex: none; display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0 6px; border-radius: 10px; background: var(--primary-soft); color: var(--primary-dark);
+  font-family: var(--mono); font-size: .74rem; font-weight: 700; letter-spacing: .02em; }
+.ln-fext.pdf { background: var(--danger-soft); color: var(--danger); }
+.ln-fname { flex: 1 1 160px; min-width: 0; font-size: .95rem; font-weight: 600; line-height: 1.4; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.ln-fname:not([aria-disabled]) { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.ln-facts { flex: 1 1 100%; display: flex; gap: 8px; }
+.ln-fbtn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 46px; padding: 0 16px; border-radius: 12px; white-space: nowrap;
+  font-size: .95rem; font-weight: 600; text-decoration: none; background: var(--surface); color: var(--primary-dark); border: 1px solid var(--border-strong); }
+.ln-fbtn.pri { background: var(--primary); border-color: var(--primary); color: #fff; }
+.ln-fbtn:active { transform: scale(.98); opacity: .85; }
+.ln-file a[aria-disabled="true"] { pointer-events: none; cursor: default; }
+.ln-fbtn[aria-disabled="true"] { opacity: .45; }
+@media screen and (min-width: 560px) { .ln-facts { flex: none; } .ln-fbtn { flex: none; } }
 .ln-end { height: 1px; }
 
 .ln-foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: rgba(255,255,255,.94); border-top: 1px solid var(--border);

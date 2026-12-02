@@ -27,7 +27,9 @@
   };
   const ICO = {
     check: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>',
-    play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>'
+    play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
+    down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>',
+    open: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>'
   };
 
   /* ── 상태 ── */
@@ -36,7 +38,7 @@
     ticket: "", ticketExp: 0, ticketBusy: null,
     q: "", list: null, findMsg: "", pick: null, manual: null,
     rid: "", body: "", items: [], minSec: 0, elapsed0: 0, t0: 0, person: null,
-    media: {}, mediaErr: "", seen: false, vids: {}, sid: "", ink: 0, msg: "", done: null, sign: "", cert: ""
+    media: {}, mediaExp: 0, mediaErr: "", seen: false, vids: {}, sid: "", ink: 0, msg: "", done: null, sign: "", cert: ""
   };
   let now = () => Date.now();
 
@@ -255,7 +257,7 @@
       if (d.done) { st.done = { at: d.done, name: st.person.name, again: true }; st.view = "done"; dropDraft(); render(); return; }
       st.rid = String(d.rid || ""); st.body = String(d.body || ""); st.items = Array.isArray(d.items) ? d.items : [];
       st.minSec = Number(d.minSec) || 0; st.elapsed0 = Number(d.elapsed) || 0; st.t0 = now();
-      st.seen = false; st.vids = {}; st.media = {}; st.mediaErr = "";
+      st.seen = false; st.vids = {}; st.media = {}; st.mediaExp = 0; st.mediaErr = "";
       st.items.forEach(it => { if (it.type === "video") st.vids[it.i] = { max: 0, done: false }; });
       if (st.resume) {   // 닫았다 다시 연 경우 — 본 데까지 되살린다
         st.seen = !!st.resume.seen;
@@ -295,6 +297,8 @@
         try { d = await res.json(); } catch (e) { d = null; }
         if (d && d.ok) {
           (d.urls || []).forEach(u => { st.media[u.i] = u.url; });
+          st.mediaExp = now() + (Number(d.expires) || 10800) * 1000;
+          st.mediaErr = "";
           paintMedia();
           return;
         }
@@ -320,7 +324,41 @@
       return `<figure class="vid"><video data-mi="${it.i}" controls playsinline preload="metadata" controlsList="nodownload noplaybackrate" disablepictureinpicture aria-label="교육 동영상"></video>
         <figcaption><button type="button" class="ln-spd" data-spd="${it.i}" aria-pressed="false">1.2배 빠르게</button><span class="ln-vst${v.done ? " ok" : ""}" data-vst="${it.i}">${v.done ? "시청 완료" : "끝까지 시청해 주세요"}</span></figcaption></figure>`;
     }
-    return `<div class="ln-file"><span>원문</span><span>${nm}</span><a data-mi="${it.i}" target="_blank" rel="noopener" hidden>열기</a></div>`;
+    /* 문서 — 브라우저가 바로 보여 주는 PDF · TXT 만 '열어 보기', 이름을 눌러도 같은 동작. 내려받기는 늘(원래 파일 이름으로) */
+    const ext = extOf(it.name), view = VIEWABLE.test(ext);
+    const fo = `data-mi="${it.i}" data-fo target="_blank" rel="noopener" aria-disabled="true"`, fd = `data-mi="${it.i}" data-fd aria-disabled="true"`;
+    return `<div class="ln-file">
+      <span class="ln-fext${ext === "PDF" ? " pdf" : ""}" aria-hidden="true">${esc(ext || "파일")}</span>
+      <a class="ln-fname" ${view ? fo : fd} title="${nm}">${nm || "교육 자료"}</a>
+      <span class="ln-facts">
+        ${view ? `<a class="ln-fbtn" ${fo}>${ICO.open}<span>열어 보기</span></a>` : ""}
+        <a class="ln-fbtn pri" ${fd}>${ICO.down}<span>내려받기</span></a>
+      </span>
+    </div>`;
+  }
+  const VIEWABLE = /^(PDF|TXT)$/;
+  function extOf(name) { const m = /\.([A-Za-z0-9]{1,6})$/.exec(String(name || "").trim()); return m ? m[1].toUpperCase() : ""; }
+  /* 저장소 서명 주소에 download= 를 붙이면 서버가 첨부(Content-Disposition)로 내려 준다 — 저장소 경로는 한글이 _ 로 바뀌어 있어 원래 이름을 넘긴다.
+     a[download] 는 다른 출처라 브라우저가 무시하므로 서버 머리말에 맡긴다 */
+  function dlHref(url, name) {
+    const u = String(url || "").split("#")[0];
+    return u + (u.indexOf("?") >= 0 ? "&" : "?") + "download=" + encodeURIComponent(String(name || "").trim());
+  }
+  /* 서명 주소는 3시간 — 오래 열어 둔 화면에서 누르면 먼저 새 주소를 받아 이어서 연다(새 창은 팝업 막힘을 피하려고 누를 때 바로 연다) */
+  async function fileClick(ev) {
+    const a = ev.currentTarget;
+    if (a.getAttribute("aria-disabled") === "true") { ev.preventDefault(); return; }
+    if (!st.mediaExp || now() < st.mediaExp - 5 * 60000) return;
+    ev.preventDefault();
+    const view = a.hasAttribute("data-fo");
+    let w = null;
+    if (view) { try { w = window.open("", "_blank"); } catch (e) { w = null; } }
+    await loadMedia();
+    const href = !st.mediaErr && st.mediaExp > now() ? a.getAttribute("href") : "";
+    if (!href) { if (w) { try { w.close(); } catch (e) { /* 없음 */ } } return; }
+    if (w) { try { w.opener = null; w.location.href = href; } catch (e) { api._open(href); } }
+    else if (view) window.open(href, "_blank", "noopener");
+    else api._open(href);
   }
   function p2HTML() {
     return stepsHTML(2) + heroHTML(false) + `<section class="ln-card">
@@ -337,8 +375,16 @@
     $$("[data-mi]").forEach(el => {
       const u = st.media[el.dataset.mi];
       if (!u) return;
-      if (el.tagName === "A") { el.href = u; el.hidden = false; }
-      else if (el.getAttribute("src") !== u) el.setAttribute("src", u);
+      if (el.tagName === "A") {
+        if (el.hasAttribute("data-fd")) {
+          const it = st.items.find(x => String(x.i) === String(el.dataset.mi)), nm = String((it && it.name) || "").trim();
+          el.href = dlHref(u, nm);
+          if (nm) el.setAttribute("download", nm);
+        } else el.href = u;
+        el.removeAttribute("aria-disabled");
+      }
+      /* 그림 · 동영상은 처음 한 번만 — 주소를 새로 받아도 보던 동영상이 처음부터 다시 불러와지지 않게 */
+      else if (!el.getAttribute("src")) el.setAttribute("src", u);
     });
     const me = $("#ln-media-err");
     if (me) { me.textContent = st.mediaErr; me.hidden = !st.mediaErr; }
@@ -395,6 +441,7 @@
   }
   function wireP2() {
     $$("video[data-mi]").forEach(wireVideo);
+    $$(".ln-file a[data-mi]").forEach(a => a.addEventListener("click", fileClick));
     const end = $("#ln-end");
     if (end && typeof window.IntersectionObserver === "function") {
       io = new IntersectionObserver((es) => { if (es.some(x => x.isIntersecting)) { st.seen = true; saveDraft(); foot(); } });
