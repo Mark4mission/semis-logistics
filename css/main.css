@@ -6360,6 +6360,13 @@ body.desk-drag #main { outline: 2px dashed var(--primary); outline-offset: -6px;
 .dkc-h { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 10px; font-size: 1.05rem; }
 .dkc-h small { font-size: max(var(--fs-min), .84rem); font-weight: 500; color: var(--text-3); }
 .dkc-ask { margin: 0; font-size: .98rem; line-height: 1.6; color: var(--text-2); }
+.dkc-drop .dk-dt small.dk-pst { font-size: max(var(--fs-min), .86rem); color: var(--text-3); }
+.dk-pst kbd { font-size: max(var(--fs-min), .86rem); color: var(--text-2); }
+@media (hover: none), (pointer: coarse) { .dk-pst { display: none; } }
+.dk-paste { display: grid; gap: 8px; max-height: 52vh; overflow: auto; margin: 4px 0 10px; padding: 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-2); }
+.dk-paste img { display: block; max-width: 100%; max-height: 48vh; margin: 0 auto; object-fit: contain; background: var(--surface); }
+.dk-paste-f { margin: 0 0 6px; overflow-wrap: anywhere; }
+.dk-paste-f small { color: var(--text-3); }
 @media screen and (max-width: 767px) {
   .dkc-steps li { flex-direction: column; justify-content: center; gap: 4px; padding: 8px 4px; font-size: max(var(--fs-min), .84rem); text-align: center; }
   .dkc-drop { flex-wrap: wrap; padding: 16px; }

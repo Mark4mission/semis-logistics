@@ -11035,6 +11035,119 @@ function makeServer(opts = {}) {
       eq(await e.w.SemisDocRead.pdfText(pdf([[]])), "", "글 없는 PDF");
     });
 
+    await ta("DK16 붙여넣기(캡처): 접수 카운터가 열려 있을 때만 · 미리보기 → [올리기] 눌러야 올림 · 취소 · 이름 = 화면캡처_시각 · 입력칸 · 다른 창 · 이미지 없음 · 파일 이름 있는 그림은 그대로 · 여러 장 · 캡처는 일정 · 할 일 원본 첨부 끔(문서함 보관은 그대로) · 직원은 접수함 · 안내 글", async () => {
+      const e = deskEnv("hq");
+      const DK = e.w.SemisDesk, Sy = e.w.SemisSync, D = e.S.data, P = e.w.SemisPanel;
+      const ups = [], reads = [], copies = [];
+      let made = 0, freed = 0;
+      e.w.URL.createObjectURL = () => "blob:cap" + (++made);
+      e.w.URL.revokeObjectURL = () => { freed++; };
+      Sy.uploadFile = async (file, prefix) => { ups.push(prefix + ":" + file.name); return { name: file.name, size: file.size, url: PUB + prefix + "/zz_" + file.name }; };
+      Sy.filesCall = async (b) => {
+        if (b.op === "desk-read") { reads.push(b.name); return { ok: true, data: AI({ type: "notice", title: "보안 협의회", summary: "요약",
+          events: [{ title: "보안 협의회", start: "2026-11-05", time: "14:00", place: "인천화물터미널 2층 회의실", cat: "meeting", area: "security" }, { title: "자료 제출", start: "2026-10-30", cat: "deadline" }],
+          shelf: { mod: "audit", grp: "misc", title: "점검표" } }) }; }
+        if (b.op === "copy") { copies.push(b.prefix); return { ok: true, path: b.prefix + "/c", url: PUB + b.prefix + "/cc" }; }
+        throw new Error("op " + b.op);
+      };
+      const png = (name, type) => new e.w.File([enc("PNGDATA")], name, { type: type || "image/png" });
+      const paste = (target, cd) => {
+        const ev = new e.w.Event("paste", { bubbles: true, cancelable: true });
+        ev.clipboardData = cd;
+        (target || e.w.document.body).dispatchEvent(ev);
+        return ev;
+      };
+      const img = (f) => ({ items: [{ kind: "file", type: f.type, getAsFile: () => f }], files: [f] });
+      const modalOn = () => !q(e, "#modal-overlay").classList.contains("hidden");
+      go(e, "schedule");
+      let ev = paste(null, img(png("image.png")));
+      ok(!ev.defaultPrevented && !modalOn(), "접수 카운터가 닫혀 있으면 무시");
+      DK.open("up");
+      ok(P.isOpen("desk"));
+      ok(/화면 캡처는\s*Ctrl V\s*로 붙여넣기/.test(q(e, "#pnl-desk .dk-pst").textContent), "올리는 칸 안내(맥이 아니면 Ctrl V)");
+      ev = paste(null, img(png("image.png")));
+      ok(ev.defaultPrevented && modalOn(), "열려 있으면 미리보기 창");
+      ok(q(e, "#pnl-desk #modal-overlay"), "창은 패널 안");
+      ok(q(e, "#dk-paste img") && q(e, "#dk-paste img").getAttribute("src") === "blob:cap1", "미리보기 그림");
+      const nm = q(e, ".dk-paste-f b").textContent;
+      ok(/^화면캡처_\d{8}_\d{6}\.png$/.test(nm), "이름 = 화면캡처_날짜_시각: " + nm);
+      ok(/저장할 곳을 제안/.test(q(e, "#modal-box").textContent) && /SSI/.test(q(e, "#modal-box").textContent), "안내 한 줄");
+      eq(e.w.document.activeElement, q(e, "#modal-box [data-act=ok]"), "[올리기]에 포커스(Enter 로 올림)");
+      eq(ups.length, 0, "미리보기만으로는 올리지 않음");
+      q(e, "#modal-box [data-act=cancel]").click();
+      ok(!modalOn() && ups.length === 0 && freed === 1, "취소 = 올리지 않음 · 그림 주소 풂");
+      paste(null, img(png("image.png")));
+      ev = paste(null, img(png("image.png", "image/jpeg")));
+      ok(ev.defaultPrevented && /\.jpg$/.test(q(e, ".dk-paste-f b").textContent), "미리보기 중 다시 붙여넣으면 바꿈(형식대로 확장자)");
+      clickOk(e);
+      for (let i = 0; i < 30 && !(D.desk.log[0] && D.desk.log[0].status === "wait"); i++) await tick(5);
+      eq(ups.length, 1, "한 장 올림"); ok(/^desk:화면캡처_\d{8}_\d{6}\.jpg$/.test(ups[0]), ups[0]);
+      eq(reads[0], ups[0].slice(5), "판독에 캡처 이름");
+      const lg = D.desk.log[0];
+      eq(lg.status, "wait"); eq(lg.type, "notice");
+      const ds = DK.drafts[lg.id] || DK.plan(lg.ai, lg.file.name);
+      await tick(30);
+      const acts = DK.drafts[lg.id] || ds;
+      eq(acts.map(a => a.k + ":" + a.on + ":" + (a.k === "shelf" ? "-" : a.file)).join(), "event:true:false,event:false:false,task:true:false,shelf:false:-", "캡처 = 일정 · 할 일 원본 첨부 끔");
+      const pd = DK.plan(lg.ai, "공문.pdf");
+      eq(pd.filter(a => a.k !== "shelf").map(a => a.file).join(), "true,true,true", "보통 문서는 그대로 첨부");
+      acts.forEach(a => { a.on = a.k === "event" && a.on || a.k === "task" || a.k === "shelf"; });
+      await DK.apply(lg.id);
+      eq(lg.status, "done");
+      eq(copies.join(), "docs", "캡처 원본은 문서함에만 복사(일정 · 할 일 첨부 없음)");
+      ok(D.schedules.some(x => x.title === "보안 협의회" && !String(x.memoHtml || "").includes("/schedules/")), "일정에 내용만");
+      const inp = e.w.document.createElement("input");
+      q(e, "#pnl-desk .pnl-body, #pnl-desk").appendChild(inp);
+      ev = paste(inp, img(png("image.png")));
+      ok(!ev.defaultPrevented && !modalOn(), "입력칸 안 붙여넣기는 그대로");
+      inp.remove();
+      e.S.openModal('<h3>다른 창</h3><div class="modal-actions"><button data-act="cancel">닫기</button></div>');
+      ev = paste(null, img(png("image.png")));
+      ok(!ev.defaultPrevented && !q(e, "#dk-paste"), "다른 창이 떠 있으면 무시");
+      e.S.closeModal();
+      ev = paste(null, { items: [{ kind: "string", type: "text/plain", getAsFile: () => null }], files: [] });
+      ok(!ev.defaultPrevented && !modalOn() && /붙여넣을 이미지가 없습니다/.test(q(e, "#toast-wrap").textContent), "이미지가 없으면 알림만");
+      paste(null, { items: [], files: [png("점검표_2026.png")] });
+      eq(q(e, ".dk-paste-f b").textContent, "점검표_2026.png", "이름이 있는 그림(파일 복사)은 이름 그대로 · items 가 비면 files");
+      q(e, "#modal-box [data-act=cancel]").click();
+      const a1 = png("image.png"), a2 = png("image.png");
+      paste(null, { items: [a1, a2].map(f => ({ kind: "file", type: f.type, getAsFile: () => f })), files: [a1, a2] });
+      eq(qa(e, "#dk-paste img").length, 2, "여러 장 미리보기"); ok(/이미지 2개/.test(q(e, ".dk-paste-f").textContent));
+      const u0 = ups.length;
+      clickOk(e);
+      for (let i = 0; i < 30 && ups.length < u0 + 2; i++) await tick(5);
+      const two = ups.slice(u0);
+      ok(two.length === 2 && /_\d{6}\.png$/.test(two[0]) && /_\d{6}_2\.png$/.test(two[1]), "여러 장 이름(둘째부터 _2): " + two.join());
+      ok(DK.plan(DK.clean(AI({ type: "notice", events: [{ title: "x", start: "2026-11-01" }] })), two[1].slice(5)).find(a => a.k === "event").file === false, "_2 도 캡처");
+      P.setTab("desk", "log");
+      eq(DK.tab, "log");
+      paste(null, img(png("image.png")));
+      clickOk(e);
+      await tick(20);
+      eq(DK.tab, "up", "기록 탭에서 붙여넣어 올리면 올리기 탭으로");
+      for (let i = 0; i < 30 && D.desk.log.some(x => x.status === "reading"); i++) await tick(5);
+      P.close("desk");
+      loginAs(e, "manager", { id: "staff1" });
+      const rpcs = [];
+      Sy.rpc = async (fn, args) => {
+        rpcs.push(fn + (args && args.p ? ":" + args.p.name : ""));
+        if (fn === "semis_logi_desk_submit") return { ok: true, item: { id: "i1", at: new Date().toISOString(), name: args.p.name, size: 1, status: "new" } };
+        if (fn === "semis_logi_desk_mine") return { ok: true, items: [] };
+        return { ok: false };
+      };
+      DK.open("up");
+      paste(null, img(png("image.png")));
+      ok(/안전보안파트가 확인/.test(q(e, "#modal-box").textContent), "직원 안내");
+      clickOk(e);
+      for (let i = 0; i < 30 && !rpcs.some(r => r.indexOf("semis_logi_desk_submit") === 0); i++) await tick(5);
+      ok(/^desk-in:화면캡처_\d{8}_\d{6}\.png$/.test(ups[ups.length - 1]), "직원은 desk-in/: " + ups[ups.length - 1]);
+      ok(rpcs.some(r => /^semis_logi_desk_submit:화면캡처_/.test(r)), "접수함에 캡처 이름");
+      P.close("desk");
+      loginAs(e, "vendor");
+      ev = paste(null, img(png("image.png")));
+      ok(!ev.defaultPrevented && !modalOn(), "협력업체 무시");
+    });
+
     await ta("DK09 어디서나 끌어다 놓기: 처음 한 번은 묻기(계정별) · 다른 화면에서 놓으면 접수 카운터로 · 첨부 칸이 먼저 처리하면 건드리지 않음 · 직원은 접수함(desk-in) · 협력업체 무시", async () => {
       const e = deskEnv();
       const Sy = e.w.SemisSync, D = e.S.data, P = e.w.SemisPanel;

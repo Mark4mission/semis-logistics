@@ -34,6 +34,9 @@
   const canUse = () => { const u = SeMIS.user; return !!u && u.role !== "vendor" && u.role !== "signer" && SeMIS.roleRank() >= 1; };
   const num = (v) => { const n = Number(v); return v === "" || v == null || !isFinite(n) ? null : n; };
   const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + "MB" : Math.max(1, Math.round((n || 0) / 1024)) + "KB");
+  /* 붙여넣은 캡처 이름(capName) — 사진 줄이기(SemisDocRead.prep)가 .jpg 로 바꿀 수 있다 */
+  const CAP_RE = /^화면캡처_\d{8}_\d{6}(?:_\d+)?\.(?:png|jpe?g|webp|gif)$/i;
+  const isCap = (name) => CAP_RE.test(String(name || ""));
 
   const TYPES = {
     cert: ["교육 이수증", "green"], notice: ["공문 · 회의 · 행사", "blue"], dissem: ["전파 통보", "amber"], audit: ["점검 결과", "red"],
@@ -222,6 +225,8 @@
   function plan(ai, name) {
     ai = ai || clean({});
     const T = ai.type, out = [];
+    /* 붙여넣은 화면 캡처는 내용을 옮기는 것이 목적 — 일정 · 할 일의 원본 첨부는 끄고 제안한다(문서함 보관은 그대로) */
+    const fileOn = !isCap(name);
     ai.certs.forEach(c => out.push(certAct(c, T === "cert")));
     /* 제출 · 회신 기한은 할 일로 켜고 같은 기한의 일정 줄은 끈다 — 할 일이 일정관리에 칩으로 보이므로 둘 다 켜면 달력에 같은 기한이 두 번 뜬다.
        할 일 줄은 그 일정 줄 바로 뒤(사람이 나란히 보고 고름) */
@@ -231,9 +236,9 @@
     const evOn = T === "notice" || T === "dissem" || T === "other";
     ai.events.forEach(e => {
       const dl = tk && e.cat === "deadline";
-      out.push(eventAct(e, evOn && !dl));
+      out.push(eventAct(e, evOn && !dl, fileOn));
       if (dl) out.push(taskAct({ t: (ai.title && ai.title !== e.title ? e.title + " — " + ai.title : e.title).slice(0, 300), due: e.start, time: e.time, place: e.place,
-        who: areaNames(e.area), teams, memo: String(ai.summary || "").slice(0, 2000) }, evOn));
+        who: areaNames(e.area), teams, memo: String(ai.summary || "").slice(0, 2000), file: fileOn }, evOn));
     });
     if (ai.dissem) out.push({ id: aid(), k: "dissem", on: T === "dissem", date: ai.date || todayISO(), title: ai.dissem.title, kind: ai.dissem.kind || dissemKinds().slice(-1)[0], src: ai.org, due: ai.dissem.due });
     if (ai.audit) {
@@ -923,7 +928,8 @@
     const asNames = (SeMIS.assignees ? SeMIS.assignees() : []).map(a => a.name);
     return stepsHTML() + `<section class="dkc-drop no-print" id="dk-drop">
           <span class="dk-dico">${icon("up", 28)}</span>
-          <div class="dk-dt"><b>파일을 여기에 놓으세요</b><small>PDF · 사진 · 한글 · 워드 · 엑셀 · 파워포인트 — 어느 화면에서든 끌어다 놓아도 됩니다</small></div>
+          <div class="dk-dt"><b>파일을 여기에 놓으세요</b><small>PDF · 사진 · 한글 · 워드 · 엑셀 · 파워포인트 — 어느 화면에서든 끌어다 놓아도 됩니다</small>
+            <small class="dk-pst">화면 캡처는 <kbd>${isMac() ? "⌘ V" : "Ctrl V"}</kbd> 로 붙여넣기</small></div>
           <div class="dk-db"><button type="button" class="btn btn-primary dkc-pick" id="dk-pick">${icon("plus", 18)}<span>파일 고르기</span></button>
             <button type="button" class="btn btn-ghost dk-cam" id="dk-cam">${icon("image", 18)}<span>사진 찍기</span></button></div>
           <input type="file" id="dk-file" multiple hidden><input type="file" id="dk-photo" accept="image/*" capture="environment" hidden></section>
@@ -1022,9 +1028,10 @@
     $$("[data-add]", card).forEach(b => b.onclick = () => {
       const ds = draftOf(e), k = b.dataset.add, ai = e.ai || null;
       let a;
-      if (k === "event") a = eventAct({ title: (ai && ai.title) || "", start: (ai && ai.date) || todayISO(), end: "", time: "", timeEnd: "", place: "", cat: "other", area: "", memo: "" }, true);
+      const fileOn = !isCap(e.file && e.file.name);
+      if (k === "event") a = eventAct({ title: (ai && ai.title) || "", start: (ai && ai.date) || todayISO(), end: "", time: "", timeEnd: "", place: "", cat: "other", area: "", memo: "" }, true, fileOn);
       else if (k === "cert") a = certAct({ name: "", emp: "", cid: "", date: "", expire: "", org: "", certNo: "", hours: null, course: "" }, true);
-      else if (k === "task") a = taskAct({ t: (ai && ai.title) || "" }, true);
+      else if (k === "task") a = taskAct({ t: (ai && ai.title) || "", file: fileOn }, true);
       else a = shelfAct(guessShelf(ai, e.file && e.file.name), true, ai);
       ds.push(a);
       (fixOpen[id] = fixOpen[id] || {})[a.id] = true;
@@ -1099,6 +1106,60 @@
     setInterval(() => { if (typeof document === "undefined" || document.visibilityState !== "hidden") pullInbox(); }, 180000);
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pullInbox(); });
   }
+
+  /* ── 붙여넣기 — 접수 카운터가 열려 있을 때 클립보드의 이미지(화면 캡처)를 미리보기로 보이고 [올리기]를 눌러야 올린다.
+     입력칸 안의 붙여넣기 · 다른 창(모달)이 떠 있을 때는 건드리지 않는다 ── */
+  const IMG_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
+  const editable = (el) => !!el && el.nodeType === 1 && (!!el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  const isMac = () => { const n = typeof navigator !== "undefined" ? navigator : {}; return /Mac|iPhone|iPad/i.test(String(n.platform || n.userAgent || "")); };
+  /* 클립보드 이미지는 이름이 image.png 뿐 — 시각을 붙인 이름으로. 파일 이름이 따로 있는 것(파인더에서 복사한 파일)은 그대로 */
+  function capName(f, at, i) {
+    const nm = String((f && f.name) || "");
+    if (nm && !/^image\.(png|jpe?g|webp|gif)$/i.test(nm)) return nm;
+    const s = toISO(at).replace(/-/g, "") + "_" + p2(at.getHours()) + p2(at.getMinutes()) + p2(at.getSeconds());
+    return "화면캡처_" + s + (i ? "_" + (i + 1) : "") + "." + (IMG_EXT[f && f.type] || "png");
+  }
+  function clipImages(cd) {
+    if (!cd) return [];
+    let l = Array.from(cd.items || []).filter(it => it && it.kind === "file" && IMG_EXT[it.type]).map(it => it.getAsFile()).filter(Boolean);
+    if (!l.length) l = Array.from(cd.files || []).filter(f => f && IMG_EXT[f.type]);   // 같은 그림이 items · files 양쪽에 오는 브라우저가 있다
+    const at = new Date();
+    return l.map((f, i) => {
+      const name = capName(f, at, l.length > 1 ? i : 0);
+      if (name === f.name) return f;
+      try { return new File([f], name, { type: f.type, lastModified: at.getTime() }); } catch (e) { f.name = name; return f; }
+    });
+  }
+  let pasteUrls = [];
+  const freePaste = () => { pasteUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch (e) { /* 없음 */ } }); pasteUrls = []; };
+  function pastePreview(files) {
+    freePaste();
+    pasteUrls = files.map(f => { try { return URL.createObjectURL(f); } catch (e) { return ""; } });
+    const size = files.reduce((n, f) => n + (f.size || 0), 0);
+    openModal(`<h3>캡처 이미지 올리기</h3>
+      <div class="dk-paste" id="dk-paste">${files.map((f, i) => pasteUrls[i] ? `<img src="${esc(pasteUrls[i])}" alt="${esc(f.name)}">` : "").join("")}</div>
+      <p class="dk-paste-f"><b>${esc(files.length === 1 ? files[0].name : "이미지 " + files.length + "개")}</b> <small class="mono">${esc(fmtSize(size))}</small></p>
+      <p class="dkc-ask">${canW() ? "내용을 읽고 저장할 곳을 제안합니다." : "안전보안파트가 확인한 뒤 알맞은 화면에 정리합니다."} SSI(민감보안정보) 화면은 올리지 마세요.</p>
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="cancel">취소</button><button type="button" class="btn btn-primary" data-act="ok">올리기</button></div>`);
+    $("#modal-box [data-act=cancel]").onclick = () => { closeModal(); freePaste(); };
+    const ok = $("#modal-box [data-act=ok]");
+    ok.onclick = () => {
+      closeModal(); freePaste();
+      if (!isOpen()) open("up"); else if (tab !== "up") { tab = "up"; SemisPanel.setTab(PID, "up"); }
+      intake(files);
+    };
+    try { ok.focus(); } catch (e) { /* 포커스 불가 */ }
+  }
+  function onPaste(ev) {
+    if (ev.defaultPrevented || !isOpen() || !canUse() || editable(ev.target)) return;
+    const pv = modalOpen() ? document.getElementById("dk-paste") : null;
+    if (modalOpen() && !pv) return;
+    const l = clipImages(ev.clipboardData);
+    if (!l.length) { if (!pv) toast("붙여넣을 이미지가 없습니다. 화면을 캡처한 뒤 다시 붙여넣으세요.", true); return; }
+    ev.preventDefault();
+    pastePreview(l);
+  }
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("paste", onPaste);
 
   SeMIS.registerSupport("desk", { ok: canUse, badge: () => (canW() ? pending().length : minePending()) || "", open: () => open() });
   if (SeMIS.onSupport) SeMIS.onSupport(() => { if (canW()) pullInbox(); });
