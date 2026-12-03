@@ -60,7 +60,21 @@
     return a.join(" · ");
   }
   /* 화주 묶음 이름 — ㈜ · (주) · 주식회사 · 띄어쓰기 차이는 같은 곳으로 */
-  const shipKey = (s) => norm(s).replace(/㈜|\(주\)|주식회사/g, "").replace(/\s+/g, " ").trim();
+  const shipKey = (s) => norm(s).replace(/㈜|\(주\)|주식회사/g, "").replace(/\s+/g, " ").trim().replace(/^SK(?=[가-힣])/i, "에스케이");
+  /* 같은 화물 — MAWB(숫자만)가 둘 다 있으면 그것만, 한쪽이라도 없으면 날짜 · 편명(빗금 앞) · 대리점이 같을 때(Mark 기준) */
+  const mawbKey = (v) => { const d = String(v || "").replace(/\D/g, ""); return d.length >= 8 ? d : ""; };
+  const fltKey = (v) => String(v || "").split("/")[0].replace(/\s+/g, "").toUpperCase();
+  function sameCargo(a, b) {
+    const ma = mawbKey(a.ref), mb = mawbKey(b.ref);
+    if (ma && mb) return ma === mb;
+    return !!(a.date && a.date === b.date && fltKey(a.flight) && fltKey(a.flight) === fltKey(b.flight) && norm(a.agent).toUpperCase() === norm(b.agent).toUpperCase());
+  }
+  const live = (r) => stOf(r.status).id !== "cancel";
+  function dupIds() {
+    const rs = list().filter(live), out = new Set();
+    for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) if (sameCargo(rs[i], rs[j])) { out.add(rs[i].id); out.add(rs[j].id); }
+    return out;
+  }
 
   function agg(rows) {
     const o = { n: rows.length, plan: 0, done: 0, cancel: 0, rap: 0, rkn: 0, loose: 0, min: 0, minN: 0 };
@@ -114,6 +128,7 @@
     const a = agg(base);
     const ys = years();
     const t = todayISO();
+    const dups = dupIds();
     return `<div class="toolbar">${ui.search("sp-q", "운송장 · 편명 · 대리점 · 화주 검색", q)}
         ${ys.length ? `<div class="seg" role="group" aria-label="연도">${[["", "전체"]].concat(ys.map(v => [v, v])).map(([v, lb]) => `<button type="button" class="seg-btn" data-spy="${esc(v)}" aria-pressed="${v === yearF}">${esc(lb)}</button>`).join("")}</div>` : ""}</div>
       ${monthsHTML()}
@@ -130,7 +145,7 @@
           <td>${esc(r.shipper || "-")}${r.region ? `<div class="cell-sub">${esc(r.region)}</div>` : ""}</td>
           <td class="mono">${r.dep || r.arr ? esc((r.dep || "?") + " – " + (r.arr || "?")) : "-"}</td>
           <td class="mono">${esc(dur(mins(r)) || "-")}</td>
-          <td>${ui.chip(s.label, s.tone)}${late ? ` ${ui.chip("지남", "amber")}` : ""}</td>
+          <td>${ui.chip(s.label, s.tone)}${late ? ` ${ui.chip("지남", "amber")}` : ""}${dups.has(r.id) ? ` ${ui.chip("중복 의심", "red")}` : ""}</td>
           <td>${r.note ? esc(r.note) : '<span class="cell-sub">-</span>'}</td></tr>`;
         }).join("")}</tbody></table></div>`
         : ui.empty(q || stF || monF ? "조건에 맞는 내역이 없습니다." : "등록된 내역이 없습니다.")}</div>`;
@@ -204,8 +219,8 @@
         at: new Date().toISOString(), who: me() };
       if (!isISO(rec.date)) { toast("날짜를 입력하세요.", true); return; }
       if (!rec.ref && !rec.agent) { toast("MAWB 또는 대리점을 입력하세요.", true); return; }
-      const dup = rec.ref && rec.status !== "cancel" && list().some(x => x !== c && x.ref === rec.ref && x.date === rec.date && stOf(x.status).id !== "cancel");
-      if (dup && !warned) { warned = true; toast("같은 날짜에 같은 MAWB 예약이 있습니다. 한 번 더 누르면 저장합니다.", true); return; }
+      const dup = live(rec) && list().some(x => x !== c && live(x) && sameCargo(x, rec));
+      if (dup && !warned) { warned = true; toast("같은 화물(MAWB 또는 날짜 · 편명 · 대리점)이 이미 있습니다. 한 번 더 누르면 저장합니다.", true); return; }
       if (!Array.isArray(D()[KEY])) D()[KEY] = [];
       if (c) Object.assign(c, rec); else D()[KEY].push(Object.assign({ id: uid() }, rec));
       SeMIS.save(); closeModal(); toast("저장했습니다."); SeMIS.renderView();
@@ -520,7 +535,7 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
   window.SemisDeep = window.SemisDeep || {};
   window.SemisDeep[MOD] = () => { stF = ""; monF = ""; q = ""; yearF = null; };
   window.SemisSpBook = {
-    STATUS, hm, mawb, flt, mins, dur, agg, qty, shipKey, period: periodOf, rowsIn: inPeriod, monthsIn, sheets: bookSheets, xlsx: xlsxBytes, parts: bookParts, reportHTML, stats,
+    STATUS, hm, mawb, flt, mins, dur, agg, qty, shipKey, sameCargo, dupIds, period: periodOf, rowsIn: inPeriod, monthsIn, sheets: bookSheets, xlsx: xlsxBytes, parts: bookParts, reportHTML, stats,
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
     setState(o) { o = o || {}; ["yearF", "monF", "stF", "q"].forEach(k => { if (o[k] !== undefined) { if (k === "yearF") yearF = o[k]; else if (k === "monF") monF = o[k]; else if (k === "stF") stF = o[k]; else q = o[k]; } }); }
   };

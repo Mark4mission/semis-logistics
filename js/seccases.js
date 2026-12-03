@@ -40,7 +40,21 @@
 
   let typeF = "", yearF = "", q = "";
   const years = () => Array.from(new Set(list().map(c => String(c.date || "").slice(0, 4)).filter(y => /^\d{4}$/.test(y)))).sort().reverse();
-  const hay = (c) => [c.ref, c.flight, c.agent, c.shipper, c.region, c.by, c.result, c.note, typeOf(c.type).label].join(" ").toLowerCase();
+  /* 같은 처리 기록 — 같은 유형에서 MAWB(숫자만)가 둘 다 있으면 그것만, 한쪽이라도 없으면 일자 · 편명(빗금 앞) · 대리점(Mark 기준) */
+  const mawbKey = (v) => { const d = String(v || "").replace(/\D/g, ""); return d.length >= 8 ? d : ""; };
+  const fltKey = (v) => String(v || "").split("/")[0].replace(/\s+/g, "").toUpperCase();
+  function sameCase(a, b) {
+    if (a.type !== b.type) return false;
+    const ma = mawbKey(a.ref), mb = mawbKey(b.ref);
+    if (ma && mb) return ma === mb;
+    return !!(a.date && a.date === b.date && fltKey(a.flight) && fltKey(a.flight) === fltKey(b.flight) && norm(a.agent).toUpperCase() === norm(b.agent).toUpperCase());
+  }
+  function dupIds() {
+    const rs = list(), out = new Set();
+    for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) if (sameCase(rs[i], rs[j])) { out.add(rs[i].id); out.add(rs[j].id); }
+    return out;
+  }
+  const hay = (c) => [c.ref, mawbKey(c.ref), c.flight, c.agent, c.shipper, c.region, c.by, c.result, c.note, typeOf(c.type).label].join(" ").toLowerCase();
   function rows() {
     return list().filter(c => (!typeF || c.type === typeF) && (!yearF || String(c.date || "").slice(0, 4) === yearF) && (!q || hay(c).indexOf(q.toLowerCase()) >= 0))
       .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.start || "").localeCompare(String(a.start || "")));
@@ -50,6 +64,7 @@
 
   function tableHTML() {
     const rs = rows();
+    const dups = dupIds();
     const y = yearF || "";
     const ys = years();
     const counts = {};
@@ -64,7 +79,7 @@
           <td class="mono" data-role="title">${esc(c.ref || "-")}</td><td class="mono">${esc(c.flight || "-")}</td><td>${esc(pcsTxt(c))}</td>
           <td>${esc(c.agent || "-")}${c.shipper ? `<div class="cell-sub">${esc(c.shipper)}${c.region ? " · " + esc(c.region) : ""}</div>` : ""}</td>
           <td class="mono">${esc(timeTxt(c))}</td>
-          <td>${esc(c.result || c.by || "")}${c.chk ? ` ${ui.chip("확인 필요", "amber")}` : ""}${c.note ? `<div class="cell-sub">${esc(c.note)}</div>` : ""}${!c.by && !c.result && !c.chk && !c.note ? '<span class="cell-sub">-</span>' : ""}</td>
+          <td>${esc(c.result || c.by || "")}${dups.has(c.id) ? ` ${ui.chip("중복 의심", "red")}` : ""}${c.chk ? ` ${ui.chip("확인 필요", "amber")}` : ""}${c.note ? `<div class="cell-sub">${esc(c.note)}</div>` : ""}${!c.by && !c.result && !c.chk && !c.note ? '<span class="cell-sub">-</span>' : ""}</td>
           <td>${f ? `<a class="nb-file sx-f" href="${esc(f.url)}" target="_blank" rel="noopener" data-name="${esc(f.name)}">${icon("doc", 14)}<span>${(c.files || []).length}</span></a>` : '<span class="cell-sub">없음</span>'}</td></tr>`; }).join("")}</tbody></table></div>`
         : ui.empty(q || typeF || yearF ? "조건에 맞는 기록이 없습니다." : "등록된 기록이 없습니다.")}</div>`;
   }
@@ -119,10 +134,12 @@
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     const del = $("#modal-box [data-act=del]");
     if (del) del.onclick = () => confirmModal("이 기록을 지울까요?", () => { D().secCases = list().filter(x => x !== c); SeMIS.save(); toast("지웠습니다."); SeMIS.renderView(); });
+    let warned = false;
     $("#modal-box [data-act=ok]").onclick = () => {
       const rec = { type: $("#sf-type").value, date: $("#sf-date").value || "", files: files.slice(), at: new Date().toISOString(), who: me() };
       ["ref", "flight", "pcs", "uld", "agent", "shipper", "region", "start", "end", "by", "result", "note", "chk"].forEach(k => { rec[k] = norm($("#sf-" + k).value); });
       if (!isISO(rec.date)) { toast("일자를 입력하세요.", true); return; }
+      if (!warned && list().some(x => x !== c && sameCase(x, rec))) { warned = true; toast("같은 화물의 같은 유형 기록이 이미 있습니다. 한 번 더 누르면 저장합니다.", true); return; }
       if (!Array.isArray(D().secCases)) D().secCases = [];
       if (c) Object.assign(c, rec); else D().secCases.push(Object.assign({ id: uid() }, rec));
       SeMIS.save(); closeModal(); toast("저장했습니다."); SeMIS.renderView();
@@ -189,5 +206,5 @@
   window.SemisEvidence[MOD] = evidence;
   window.SemisDeep = window.SemisDeep || {};
   window.SemisDeep[MOD] = (sub) => { typeF = TYPES.some(t => t.id === sub) ? sub : ""; yearF = ""; q = ""; };
-  window.SemisCases = { TYPES, stats, evidence, setToday(t) { fixedToday = isISO(t) ? t : ""; }, setState(o) { o = o || {}; if (o.typeF !== undefined) typeF = o.typeF; if (o.yearF !== undefined) yearF = o.yearF; if (o.q !== undefined) q = o.q; } };
+  window.SemisCases = { TYPES, stats, evidence, sameCase, dupIds, setToday(t) { fixedToday = isISO(t) ? t : ""; }, setState(o) { o = o || {}; if (o.typeF !== undefined) typeF = o.typeF; if (o.yearF !== undefined) yearF = o.yearF; if (o.q !== undefined) q = o.q; } };
 })();

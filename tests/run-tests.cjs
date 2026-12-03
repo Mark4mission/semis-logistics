@@ -10685,6 +10685,7 @@ function makeServer(opts = {}) {
       eq(B.dur(375), "6:15"); eq(B.dur(59.6), "1:00"); eq(B.dur(null), "");
       eq(B.qty({ loose: 4, rap: 1, rkn: 2 }), "4 PCS · RAP 1 · RKN 2");
       eq(B.shipKey("㈜가나바이오"), B.shipKey("가나바이오 "));
+      eq(B.shipKey("SK가나바이오"), B.shipKey("에스케이가나바이오㈜"), "SK = 에스케이"); ok(B.shipKey("가나바이오") !== B.shipKey("에스케이가나바이오"));
       const a = B.agg(e.S.data.spBook.filter(r => r.date >= "2026"));
       eq([a.n, a.done, a.cancel, a.plan, a.rap, a.rkn, a.uld, a.loose, a.minN].join(","), "6,3,1,2,1,3,4,4,3", "취소 · 예정의 ULD 는 빼고 셈");
       eq(B.dur(a.avg), B.dur((280 + 411 + 150) / 3));
@@ -10805,12 +10806,36 @@ function makeServer(opts = {}) {
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
+    t("SB07 같은 화물 기준(Mark): MAWB 숫자가 둘 다 있으면 그것만 · 없으면 날짜 · 편명(빗금 앞) · 대리점 / 취소는 빼고 '중복 의심' · 저장 전 한 번 경고 — 특별보안검색 · 보안 처리 대장(같은 유형)", () => {
+      const e = sbEnv(); const B = e.w.SemisSpBook;
+      ok(B.sameCargo({ ref: "000-0000 0003", date: "2026-01-01" }, { ref: "00000000003", date: "2026-05-05" }), "MAWB 같으면 날짜 달라도 같은 화물");
+      ok(!B.sameCargo({ ref: "000-00000003", date: "2026-03-20", flight: "KJ795/20MAR", agent: "DGF" }, { ref: "000-00000008", date: "2026-03-20", flight: "KJ795/20MAR", agent: "DGF" }), "MAWB 다르면 편명 · 날짜 같아도 다른 화물");
+      ok(B.sameCargo({ ref: "", date: "2026-03-20", flight: "kj795", agent: "dgf" }, { ref: "000-00000008", date: "2026-03-20", flight: "KJ795/20MAR", agent: "DGF" }), "MAWB 없으면 날짜 · 편명 · 대리점");
+      eq(B.dupIds().size, 0, "취소 r4 는 셈하지 않음");
+      e.S.data.spBook.push({ id: "r9", date: "2026-11-30", ref: "000 0000 0003", status: "done", agent: "CCC" });
+      eq(Array.from(B.dupIds()).sort().join(","), "r3,r9");
+      go(e, "sp-book"); q(e, '[data-spy=""]').click();
+      eq(qa(e, ".sp-tbl tbody tr").filter(tr => /중복 의심/.test(tr.textContent)).map(tr => tr.dataset.sp).sort().join(","), "r3,r9");
+      q(e, "#sp-add").click();
+      const set = (k, v) => { const el = q(e, "#sp-" + k); el.value = v; el.dispatchEvent(new e.w.Event("change", { bubbles: true })); };
+      set("date", "2026-12-20"); set("flight", "KJ248/5DEC"); set("agent", "AAA"); set("ref", "000-00000001");
+      const n0 = e.S.data.spBook.length; clickOk(e); eq(e.S.data.spBook.length, n0, "날짜가 달라도 같은 MAWB(완료 r1) = 경고"); clickOk(e); eq(e.S.data.spBook.length, n0 + 1);
+      const C = e.w.SemisCases;
+      e.S.data.secCases = [{ id: "a", type: "special", date: "2026-11-02", ref: "000-0000-0005", files: [] }, { id: "b", type: "special", date: "2026-11-02", ref: "000 00000005", files: [] },
+                           { id: "c", type: "dip", date: "2026-11-02", ref: "000-00000005", files: [] }];
+      eq(Array.from(C.dupIds()).sort().join(","), "a,b", "유형이 다르면 따로");
+      C.setState({ typeF: "", yearF: "", q: "" }); go(e, "sec-cases");
+      eq(qa(e, "[data-sc]").filter(tr => /중복 의심/.test(tr.textContent)).length, 2);
+      const sq = q(e, "#sx-q"); sq.value = "00000000005"; sq.dispatchEvent(new e.w.Event("input", { bubbles: true })); eq(qa(e, "[data-sc]").length, 3, "하이픈 · 띄어쓰기 없이 운송장 검색");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
     t("SB06 서버 · 범위 · 위생: 권한표 spBook(2,3) · 메뉴 범위 · 검색 · 코드에 운송장 · 화주 실데이터 없음", () => {
       eq(ACL.spBook.join(","), "2,3");
       eq(JSON.stringify(SCOPE.MAP["sp-book"].own), '["spBook","docs"]');
       const src = read("js/spbook.js");
       ok(!/\b\d{3}-\d{4}\s?\d{4}\b|\b\d{3}-\d{8}\b/.test(src), "운송장 번호");
-      ok(!/셀트리온|삼성바이오|대웅|유한|한미약품|SK바이오|에스케이/.test(src), "화주 이름");
+      ok(!/셀트리온|삼성바이오|대웅|유한|한미약품|SK바이오|에스케이바이오|에스케이플라즈마/.test(src), "화주 이름");
       const e = sbEnv();
       go(e, "sp-book"); ok(!q(e, "#view").textContent.includes("undefined"), "undefined 없음");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
