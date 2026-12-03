@@ -1346,10 +1346,12 @@
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "phone", module: MOD,
     items: () => {
-      const go = (t) => () => { tab = t; runSel = ""; if (routeNow() === MOD) setTimeout(() => SeMIS.renderView(), 0); };
-      return phones().map(p => ({ title: p.label || p.num, sub: "녹음 전화 · " + p.num, text: [p.label, p.num, p.note], route: MOD, pick: go("phones") }))
-        .concat(chain().map(c => ({ title: c.to, sub: "보고 순서" + (arr(c.phones)[0] && arr(c.phones)[0].num ? " · " + arr(c.phones)[0].num : ""), text: [c.to, c.how, c.basis].concat(arr(c.phones).map(p => p.label + " " + p.num)), route: MOD, pick: go("guide") })))
-        .concat(arr(P().sections).filter(s => s && s.id).map(s => ({ title: s.title, sub: "관리 절차 " + (s.no || ""), text: [s.no, s.title, s.body], route: MOD, pick: go("proc") })));
+      /* 결과 위치 안내 — 그 탭으로 옮겨 그 줄 · 절을 강조 */
+      const go = (t) => () => { tab = t; runSel = ""; };
+      const at = (attr, v) => SeMIS.seekSel(attr, v);
+      return phones().map(p => ({ title: p.label || p.num, sub: "녹음 전화 · " + p.num, text: [p.label, p.num, p.note], route: MOD, pick: go("phones"), focus: at("data-phone", p.id) }))
+        .concat(chain().map(c => ({ title: c.to, sub: "보고 순서" + (arr(c.phones)[0] && arr(c.phones)[0].num ? " · " + arr(c.phones)[0].num : ""), text: [c.to, c.how, c.basis].concat(arr(c.phones).map(p => p.label + " " + p.num)), route: MOD, pick: go("guide"), focus: at("data-chain", c.id) })))
+        .concat(arr(P().sections).filter(s => s && s.id).map(s => ({ title: s.title, sub: "관리 절차 " + (s.no || ""), text: [s.no, s.title, s.body], route: MOD, pick: go("proc"), focus: at("data-sec", s.id) })));
     }
   });
 

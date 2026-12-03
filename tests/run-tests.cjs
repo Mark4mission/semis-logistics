@@ -11558,7 +11558,8 @@ function makeServer(opts = {}) {
         h.pick(w);
         go(e, "audit");
         await tick(10);
-        eq(e.w.SemisDocs.getQuery("audit"), w, "목록 검색어 = " + w);
+        eq(e.w.SemisDocs.getQuery("audit"), "", "목록 검색어는 풀림(v1.97 결과 위치 안내) — " + w);
+        eq(h.focus, '[data-dk="dk-syn1"]', "그 문서 줄로 — " + w);
         ok(q(e, "#au-body").textContent.includes("감독관 서식 갑"), "결과를 누른 뒤 #au-body 에 문서 — " + w);
       }
       const guide = read("tools/edge/semis-logi-files.ts");
@@ -12811,23 +12812,31 @@ function makeServer(opts = {}) {
       e.w.close();
     });
 
-    await ta("DS03 검색 결과를 누르면 그 화면에서 같은 검색어로 걸러진 채 열린다(규정 화면 · 같은 화면 · 협력사 탭)", async () => {
+    await ta("DS03 검색 결과를 누르면 그 화면을 열어 그 항목 자리로(v1.97 — 결과 위치 안내: 화면 검색어 · 분류를 풀고, 게시판형은 그 쪽으로, 줄 강조 · 같은 화면 · 협력사 탭)", async () => {
       const e = setup("hq");
       go(e, "dashboard");
       const S2 = e.w.SemisSearch;
+      e.w.SemisRegs.setQuery("sec", "자체보안");          // 화면에 남아 있던 검색어는 풀린다
       S2.open();
       const inp = q(e, "#hdr-search"); inp.value = "att17.pdf";
       inp.dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       await tick(30); e.S.renderView(); await tick(10);
       eq(e.w.location.hash, "#/reg-sec");
-      eq(e.w.SemisRegs.getQuery("sec"), "att17.pdf", "규정 화면 검색어");
-      eq(q(e, "#rg-search").value, "att17.pdf", "검색칸에 표시");
-      eq(qa(e, "[data-dkb] tbody tr.dkb-row").length, 1, "문서 한 줄");
-      ok(q(e, "[data-dkb] .dk-hl"), "파일명 강조");
+      eq(e.w.SemisRegs.getQuery("sec"), "", "규정 화면 검색어 풀림");
+      eq(q(e, "#rg-search").value, "", "검색칸 비움");
+      eq(qa(e, "[data-rg-row]").length, 2, "규정 표 전체");
+      const row = q(e, '[data-dkb] tr[data-dk="rd17"]');
+      ok(row, "그 문서가 있는 쪽");
+      ok(row.classList.contains("is-found"), "그 줄 강조");
+      eq(qa(e, ".is-found").length, 1, "강조는 한 줄");
+      const rows = e.w.SemisDocs.list("reg-sec");
+      ok(qa(e, "[data-dkb] tbody tr.dkb-row").length > 1 && rows.length > 20, "목록은 거르지 않음(쪽 단위)");
       /* 이미 그 화면일 때도 다시 그린다 */
       S2.open(); inp.value = "항공보안법"; inp.dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       await tick(30);
-      eq(q(e, "#rg-search").value, "항공보안법"); eq(qa(e, "[data-rg-row]").length, 1);
+      eq(q(e, "#rg-search").value, ""); eq(qa(e, "[data-rg-row]").length, 2);
+      ok(q(e, '[data-rg-row="rg1"]').classList.contains("is-found"), "같은 화면 — 규정 줄 강조");
+      ok(!q(e, '[data-dk="rd17"].is-found'), "앞 강조는 지움");
       /* 협력사 — 문서가 있는 탭으로 */
       e.S.data.docs = e.S.data.docs.concat([{ id: "pd1", mod: "partners", grp: "inspect", title: "분기 점검 결과", date: "2026-09-30", files: [FU("psc_q3.pdf")] }]);
       e.w.SemisDeep.partners("staff");
@@ -12835,10 +12844,8 @@ function makeServer(opts = {}) {
       await tick(30); e.S.renderView(); await tick(10);
       eq(e.w.location.hash, "#/partners");
       ok(q(e, "[data-dk-card=partners]"), "업체 탭의 문서 카드");
-      ok(q(e, "[data-dk-card=partners] .dk-qbar"), "검색 띠(묶음형)");
-      eq(qa(e, "[data-dk-card=partners] .dk-row:not(.is-old)").length, 1);
-      q(e, "[data-dk-card=partners] [data-dk-qclear]").click();
-      ok(!q(e, "[data-dk-card=partners] .dk-qbar"), "검색 해제");
+      ok(!q(e, "[data-dk-card=partners] .dk-qbar"), "검색 띠 없음(거르지 않음)");
+      ok(q(e, '[data-dk-card=partners] [data-dk="pd1"]').classList.contains("is-found"), "그 문서 강조");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
@@ -13027,7 +13034,8 @@ function makeServer(opts = {}) {
       ok(hit, "통합 검색 관련 문서");
       hit.pick("출석부"); go(e, "training");
       eq(q(e, '[data-ttab="docs"]').getAttribute("aria-selected"), "true", "검색 결과 → 교육 자료 탭");
-      eq(SD.getQuery("training"), "출석부");
+      eq(SD.getQuery("training"), "", "목록 검색어는 풀고 그 줄로(v1.97)");
+      ok(q(e, '[data-dk="tr1"]'), "그 문서 줄");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
   }
@@ -17077,6 +17085,235 @@ function makeServer(opts = {}) {
       ok(!srv.calls.some(c => c.method === "GET" && /key=in\.\([^)]*vault/.test(decodeURIComponent(c.url))), "읽을 수 없는 행은 묻지도 않음");
       eq(e.errors.length, 0, e.errors.join(" | "));
       e.w.close();
+    });
+  }
+
+  /* ══════════ [SF] v1.97 결과 위치 안내(SeMIS.seek) · 이 허브에서 찾기 · 규정 화면 '다른 규정' 단추 ══════════ */
+  {
+    const FU = (n) => ({ name: n, size: 10, url: "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/public/semis-logi-files/docs/x_" + encodeURIComponent(n) });
+    const REG = [
+      { id: "fr1", scope: "sec", title: "항공보안법 시행규칙", date: "2026-01-02", ideas: [] },
+      { id: "fr2", scope: "safety", title: "지게차 운행 안전 절차", date: "2026-03-04", ideas: [] },
+      { id: "fr3", scope: "dg", title: "리튬 배터리 취급 기준", date: "2026-05-06", ideas: [] },
+      { id: "fr4", scope: "safety", title: "지게차 점검 기준", date: "2026-02-01", ideas: [] }
+    ];
+    const CONTACTS = { sections: [{ id: "cs1", type: "people", title: "본사", rows: [{ id: "cr1", name: "가나다", role: "파트장", mobile: "010-1111-2222" }, { id: "cr2", name: "라마바", role: "담당", office: "032-000-0000" }] }],
+      flows: [{ id: "f1", title: "보안 사고 보고 체계도", short: "보안", rows: [{ id: "fr-a", grp: "본사", role: "보안상황실", office: "02-000-1111" }] },
+              { id: "f2", title: "위험물 사고 보고 체계도", short: "위험물", rows: [{ id: "fr-b", grp: "공항", role: "소방대 상황실", office: "032-119-0000" }] }] };
+    const setup = (role) => {
+      const e = makeEnv(); loginAs(e, role || "hq"); e.S.renderNav();
+      e.S.data.regulations = REG.map(r => Object.assign({}, r));
+      e.S.data.contacts = JSON.parse(JSON.stringify(CONTACTS));
+      e.S.data.schedules = [{ id: "sc1", title: "분기 보안 회의", start: "2026-02-10", end: "2026-02-10", allDay: true, color: "blue" }];
+      e.S.saveSilent();
+      ["sec", "safety", "dg"].forEach(k => e.w.SemisRegs.setQuery(k, ""));
+      return e;
+    };
+    const setW = (e, w) => Object.defineProperty(e.w, "innerWidth", { value: w, configurable: true });
+    const open1 = (e, qq, pred) => { const it = e.w.SemisSearch.search(qq).find(pred || (() => true)); ok(it, "결과 " + qq); e.w.SemisSearch.openResult(it, qq); return it; };
+
+    await ta("SF01 SeMIS.seek — 다시 그린 뒤에만 찾음 · 찾으면 강조(is-found) → 시간이 지나면 빠짐 · 다른 화면이면 안 찾음 · 글자로 찾기", async () => {
+      const e = setup();
+      go(e, "contacts"); await tick(20);   // jsdom 은 hashchange 가 늦게 와 한 번 더 그린다 — 그 뒤에 시작
+      ok(e.S.seek({ route: "contacts", sel: '[data-ctr="cr2"]', ms: 30 }), "시작");
+      await tick(20);
+      ok(!q(e, ".is-found"), "다시 그리기 전에는 옛 화면을 잡지 않음");
+      e.S.renderView();
+      const el = q(e, '[data-ctr="cr2"]');
+      ok(el && el.classList.contains("is-found"), "다시 그리면 바로 강조");
+      await tick(60);
+      ok(!el.classList.contains("is-found") && el.classList.contains("is-found-out"), "시간이 지나면 빠지는 중");
+      await tick(760);
+      ok(!el.classList.contains("is-found-out"), "다 빠짐");
+      /* 강조 시간 안에 다시 그려지면 새 줄에 강조를 다시(늦게 온 자료 · 동기화) */
+      e.S.seek({ route: "contacts", sel: '[data-ctr="cr1"]', ms: 400 });
+      e.S.renderView();
+      ok(q(e, '[data-ctr="cr1"]').classList.contains("is-found"), "찾음");
+      e.S.renderView();
+      ok(q(e, '[data-ctr="cr1"]').classList.contains("is-found"), "다시 그려도 강조 유지");
+      await tick(450);
+      e.S.renderView();
+      ok(!q(e, '[data-ctr="cr1"]').classList.contains("is-found"), "강조 시간이 지나면 다시 그려도 강조 없음");
+      e.S.seek({ route: "phonebook", sel: '[data-ctr="cr1"]' });
+      e.S.renderView();
+      ok(!q(e, ".is-found"), "주소가 다르면 찾지 않음");
+      e.S.seekStop();
+      eq(e.S.seek({ route: "contacts" }), false, "찾을 것이 없으면 시작 안 함");
+      const t1 = e.S.findByText(q(e, "#view"), "라마바");
+      ok(t1 && t1.id !== "view" && /라마바/.test(t1.textContent), "글자로 찾기");
+      ok(!e.S.findByText(q(e, "#view"), "없는글자열"), "없으면 null");
+      ok(e.S.seekSel("data-x", 'a"b') === '[data-x="a\\"b"]', "선택자 따옴표 처리");
+      eq(e.errors.length, 0, e.errors.join(" | ")); e.w.close();
+    });
+
+    await ta("SF02 비상연락망 결과 → 화면 검색어를 풀고 그 줄 강조 · 체계도 줄은 그 탭으로 · 모바일 접힌 묶음은 펼침", async () => {
+      const e = setup();
+      setW(e, 390);
+      e.w.SemisContacts.setQuery("가나다");
+      go(e, "dashboard");
+      open1(e, "라마바", x => x.group === "비상연락망");
+      eq(e.w.location.hash, "#/contacts");
+      e.S.renderView();
+      eq(e.w.SemisContacts.getQuery(), "", "검색어 풀림");
+      ok(q(e, '[data-ctr="cr2"]').classList.contains("is-found"), "그 줄 강조");
+      ok(q(e, '[data-ct-sec="cs1"]').hasAttribute("data-mf-on"), "접힌 묶음 펼침");
+      open1(e, "소방대 상황실", x => x.group === "비상연락망");
+      eq(e.w.SemisContacts.getFlowTab(), "f2", "체계도 탭");
+      ok(!q(e, '[data-ctf-panel="f2"]').hidden && q(e, '[data-ctf-panel="f1"]').hidden, "그 탭 칸이 보임");
+      ok(q(e, '[data-ctr="fr-b"]').classList.contains("is-found"), "체계도 줄 강조");
+      open1(e, "위험물 사고 보고 체계도", x => x.group === "비상연락망" && /보고 체계도/.test(x.sub));
+      ok(q(e, '[data-ctf-panel="f2"] .ct-fmeta').classList.contains("is-found"), "체계도 자체 → 그 탭 머리");
+      setW(e, 1440);
+      eq(e.errors.length, 0, e.errors.join(" | ")); e.w.close();
+    });
+
+    await ta("SF03 규정 결과 → 그 규정 화면 · 검색어 풀고 그 줄 강조 · 규정 화면 '다른 규정' 단추(같은 검색어로 이동) · 허브 홈 최근 등록 → 그 줄", async () => {
+      const e = setup();
+      e.w.SemisRegs.setQuery("safety", "없는말");
+      go(e, "dashboard");
+      open1(e, "지게차 운행", x => x.group === "규정");
+      eq(e.w.location.hash, "#/reg-safety");
+      e.S.renderView();
+      eq(e.w.SemisRegs.getQuery("safety"), "", "검색어 풀림");
+      eq(qa(e, "[data-rg-row]").length, 2, "그 규정 화면 전체");
+      ok(q(e, '[data-rg-row="fr2"]').classList.contains("is-found"), "그 줄 강조");
+      /* 항공보안 화면에서 '지게차' — 다른 규정 단추 */
+      go(e, "reg-sec"); await tick(20);
+      const si = q(e, "#rg-search"); si.value = "지게차"; si.dispatchEvent(new e.w.Event("input"));
+      ok(/검색 결과 규정 <b>0<\/b>건/.test(q(e, "#rg-fnote").innerHTML), "이 화면 0건");
+      const jb = qa(e, "#rg-fnote [data-rg-jump]");
+      eq(jb.map(b => b.dataset.rgJump + ":" + b.textContent.replace(/\s+/g, "")).join(), "safety:안전관리2", "다른 규정 — 안전관리 2건만(0건 화면은 단추 없음)");
+      jb[0].click();
+      eq(e.w.location.hash, "#/reg-safety");
+      e.S.renderView();
+      eq(q(e, "#rg-search").value, "지게차", "같은 검색어로");
+      eq(qa(e, "[data-rg-row]").length, 2);
+      e.w.SemisRegs.setQuery("safety", "");
+      /* user 는 규정 화면 권한 밖 — 단추 없음(권한 판정 그대로) */
+      /* 허브 홈 최근 등록 · 개정 → 그 줄 강조 */
+      e.w.SemisRegs.setQuery("dg", "다른말");
+      go(e, "hub/hub-doc"); await tick(20);
+      q(e, '#view [data-hc="doc-recent"] .hh-row[data-hh-rid="fr3"]').click();
+      eq(e.w.location.hash, "#/reg-dg");
+      e.S.renderView();
+      eq(e.w.SemisRegs.getQuery("dg"), "", "검색어 풀림");
+      ok(q(e, '[data-rg-row="fr3"]').classList.contains("is-found"), "최근 등록 → 그 줄");
+      eq(e.errors.length, 0, e.errors.join(" | ")); e.w.close();
+    });
+
+    await ta("SF04 문서함(게시판형) 결과 → 분류 · 검색어 풀고 그 문서가 있는 쪽으로 · 이전 판은 판 묶음을 펼쳐 그 줄", async () => {
+      const e = setup();
+      const docs = [];
+      for (let i = 1; i <= 44; i++) docs.push({ id: "sd" + i, mod: "reg-safety", grp: "", title: "안전 문서 " + i, date: "2026-" + String(1 + Math.floor(i / 5)).padStart(2, "0") + "-" + String(1 + (i % 28)).padStart(2, "0"), ser: "s" + i, files: [FU("sf" + i + ".pdf")] });
+      docs.push({ id: "sd-old", mod: "reg-safety", grp: "", title: "안전 문서 3 옛 판", date: "2025-01-01", ser: "s3", files: [FU("sf3-old.pdf")] });
+      e.S.data.docs = docs; e.S.saveSilent();
+      e.w.SemisDocs.setQuery("reg-safety", "문서 1");
+      const rows = e.w.SemisDocs.list("reg-safety");
+      ok(rows.length >= 20 && e.w.SemisDocs.isBoard("reg-safety"), "게시판형");
+      /* 날짜 순 맨 뒤쪽(오래된) 문서 → 마지막 쪽 */
+      go(e, "dashboard");
+      open1(e, "sf2.pdf", x => x.group === "관련 문서");
+      e.S.renderView();
+      eq(e.w.SemisDocs.getQuery("reg-safety"), "", "문서 검색어 풀림");
+      const row = q(e, '[data-dk="sd2"]');
+      ok(row && row.classList.contains("is-found"), "그 쪽의 그 줄 강조");
+      const cur = q(e, '[data-dk-card="reg-safety"] .bb-pager [aria-current="page"]');
+      ok(cur && Number(cur.textContent) >= 2, "첫 쪽이 아닌 그 쪽 — " + (cur && cur.textContent));
+      open1(e, "sf3-old.pdf", x => x.group === "관련 문서");
+      const old = q(e, '[data-dk="sd-old"]');
+      ok(old && old.classList.contains("is-old") && old.classList.contains("is-found"), "이전 판 펼쳐 강조");
+      eq(e.errors.length, 0, e.errors.join(" | ")); e.w.close();
+    });
+
+    await ta("SF05 일정 · 업무 연락처 · 위기대응 결과 → 그 날로 달력 이동 · 그 칩(가리면 +n개) / 조건 풀고 그 줄", async () => {
+      const e = setup();
+      e.w.SemisCalendar.setAnchor("2026-12-03");
+      go(e, "dashboard");
+      open1(e, "분기 보안 회의", x => x.group === "일정관리");
+      eq(e.w.SemisCalendar.getAnchor(), "2026-02-10", "그 날로");
+      e.S.renderView();
+      const f = q(e, ".is-found");
+      ok(f && (f.getAttribute("data-ev") === "sc1" || f.getAttribute("data-more") === "2026-02-10"), "그 일정 칩 강조");
+      e.S.data.phonebook = { groups: [{ id: "g1", name: "본사", color: "#2563eb" }], rows: [{ id: "pb1", group: "g1", name: "홍길순", dept: "보안팀", office: "02-111-2222" }, { id: "pb2", group: "g1", name: "김영수", dept: "운영팀" }] };
+      e.S.saveSilent();
+      e.w.SemisPhonebook.setState({ query: "김영수", grp: "g1", onlyCheck: true });
+      open1(e, "홍길순", x => x.route === "phonebook");
+      e.S.renderView();
+      eq(e.w.SemisPhonebook.getState().query, "", "검색어 풀림");
+      ok(q(e, '[data-row="pb1"]').classList.contains("is-found"), "업무 연락처 줄 강조");
+      ["quick", "table"].forEach(v => {
+        e.w.SemisPhonebook.setState({ view: v });
+        open1(e, "홍길순", x => x.route === "phonebook");
+        ok(q(e, '[data-row="pb1"]') && q(e, '[data-row="pb1"]').classList.contains("is-found"), v + " 보기에서도 그 줄");
+      });
+      e.w.SemisPhonebook.setState({ view: "group" });
+      eq(e.errors.length, 0, e.errors.join(" | ")); e.w.close();
+    });
+
+    await ta("SF06 허브 홈 '이 허브에서 찾기' — 그 허브 화면 결과만 · 화면 이름별 묶음 · 누르면 그 화면 그 줄 · Enter = 첫 결과 · 전체에서 찾기 · 검색어 유지 · 권한", async () => {
+      const e = setup();
+      go(e, "hub/hub-doc"); await tick(20);
+      const qi = q(e, "#hh-q");
+      ok(qi && q(e, "#view .hh-find"), "검색칸");
+      ok(/규정 · 문서 전체에서 찾기/.test(qi.placeholder), "자리 표시: 허브 이름");
+      qi.value = "지게차"; qi.dispatchEvent(new e.w.Event("input"));
+      await tick(160);
+      const gs = qa(e, "#view .hh-fg");
+      eq(gs.length, 1, "묶음 하나(안전관리)");
+      eq(gs[0].querySelector(".hh-fgn b").textContent, e.S.menuForModule("reg-safety").label, "화면 이름");
+      eq(gs[0].querySelectorAll("[data-hf]").length, 2, "두 줄");
+      ok(/2<\/b>건/.test(q(e, "#view .hh-fsum").innerHTML), "건수");
+      ok(q(e, "#view .hh-find").classList.contains("has-q"));
+      /* 다른 허브 자료(연락처)는 안 나옴 · 메뉴 결과도 안 나옴 */
+      qi.value = "라마바"; qi.dispatchEvent(new e.w.Event("input")); await tick(160);
+      eq(qa(e, "#view [data-hf]").length, 0, "비상 · 연락 자료는 규정 · 문서 허브에서 안 나옴");
+      ok(/딱 맞는 결과가 없습니다/.test(q(e, "#view .hh-fsum").textContent));
+      qi.value = "안전관리"; qi.dispatchEvent(new e.w.Event("input")); await tick(160);
+      ok(!qa(e, "#view [data-hf]").some(b => /화면/.test(b.querySelector(".sp-kind").textContent)), "메뉴(화면) 결과는 빼고");
+      /* 누르면 그 화면 그 줄 */
+      qi.value = "지게차 운행"; qi.dispatchEvent(new e.w.Event("input")); await tick(160);
+      q(e, '#view [data-hf="0"]').click();
+      eq(e.w.location.hash, "#/reg-safety");
+      e.S.renderView();
+      ok(q(e, '[data-rg-row="fr2"]').classList.contains("is-found"), "그 줄 강조");
+      ok(e.w.SemisSearch.recentQ()[0] === "지게차 운행", "최근 검색어에 남음");
+      /* 돌아오면 검색어 · 결과 그대로 */
+      go(e, "hub/hub-doc"); await tick(20);
+      eq(q(e, "#hh-q").value, "지게차 운행", "검색어 유지");
+      eq(qa(e, "#view [data-hf]").length, 1, "결과 그대로");
+      /* Enter = 첫 결과 */
+      q(e, "#hh-q").dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      eq(e.w.location.hash, "#/reg-safety", "Enter → 첫 결과");
+      /* 전체 메뉴에서 찾기 → 검색 패널을 같은 말로 */
+      go(e, "hub/hub-doc"); await tick(20);
+      q(e, "#view [data-hh-all]").click();
+      ok(e.w.SemisSearch.isOpen(), "검색 패널");
+      eq(q(e, "#hdr-search").value, "지게차 운행", "같은 검색어");
+      e.w.SemisSearch.close();
+      /* 비상 · 연락 허브 — 연락처 · 체계도 */
+      go(e, "hub/hub-ops"); await tick(20);
+      const qo = q(e, "#hh-q"); qo.value = "상황실"; qo.dispatchEvent(new e.w.Event("input")); await tick(160);
+      ok(qa(e, "#view .hh-fg .hh-fgn b").some(b => b.textContent === e.S.menuForModule("contacts").label), "비상연락망 묶음");
+      /* user — 규정 화면 권한 밖이면 결과 없음 */
+      loginAs(e, "user"); e.S.renderNav();
+      e.w.SemisHub.setQuery("hub-doc", "지게차");
+      go(e, "hub/hub-doc"); await tick(20);
+      eq(qa(e, "#view [data-hf]").length, 0, "user — 권한 밖 규정은 안 나옴");
+      ok(qa(e, "#view .page-head ~ *").length <= 4, "블록 4개 이하");
+      eq(e.errors.length, 0, e.errors.join(" | ")); e.w.close();
+    });
+
+    t("SF07 검색 프로바이더 — 목록이 긴 화면은 결과 위치(focus)를 준다 · 행 마크업에 id · 강조 CSS(인쇄 제외)", () => {
+      const has = (f, re) => ok(re.test(read(f)), f + " " + re);
+      [["js/contacts.js", /data-ctr=/], ["js/phonebook.js", /focus: SeMIS\.seekSel\("data-row"/], ["js/crisis.js", /data-pcard/], ["js/serp.js", /data-ti=/],
+       ["js/threat.js", /focus: at\("data-phone"/], ["js/dissem.js", /seekSel\("data-dv"/], ["js/roster.js", /data-rp=/], ["js/contracts.js", /seekSel\("data-ct"/],
+       ["js/equipment.js", /seekSel\("data-eq"/], ["js/kcra.js", /seekSel\("data-kc"/], ["js/partners.js", /seekSel\("data-ps"/], ["js/seccases.js", /seekSel\("data-sc"/],
+       ["js/seclog.js", /seekSel\("data-slid"/], ["js/audit.js", /seekSel\("data-fnd"/], ["js/flightops.js", /seekSel\("data-fo-row"/], ["js/docshelf.js", /reveal\(d\.mod, d\.id\)/],
+       ["js/regulations.js", /focus: '\[data-rg-row=/], ["js/search.js", /sel\("data-mn-row"/], ["js/spbook.js", /seekSel\("data-sp"/]].forEach(([f, re]) => has(f, re));
+      const c = read("css/main.css");
+      ok(/\.is-found \{[^}]*background-image: linear-gradient\(rgba\(245,158,11,\.2\)/.test(c) && /tr\.is-found > td/.test(c) && /@media print \{ \.is-found/.test(c), "강조 CSS(바탕색 위 덧칠 — 칩 글자 대비 유지)");
+      ok(/\.hh-find/.test(c) && /\.rg-others/.test(c), "허브 찾기 · 다른 규정 CSS");
+      ok(/\.hh-tile \{[^}]*min-width: 0;/.test(c) && /\.hh-tile \.hh-t \{ flex: none; max-width: 100%; \}/.test(c), "허브 홈 바로가기 칸 — 2열 격자에서 넘치지 않게(긴 주소 글자)");
     });
   }
 

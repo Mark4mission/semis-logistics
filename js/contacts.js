@@ -98,7 +98,7 @@
 
   /* ── 섹션 렌더 ── */
   function peopleRow(r, q) {
-    return `<div class="ct-row">
+    return `<div class="ct-row"${r.id ? ` data-ctr="${esc(r.id)}"` : ""}>
       <div class="ct-who">
         ${r.role ? `<span class="ct-role">${hl(r.role, q)}</span>` : ""}
         ${r.name ? `<b class="ct-name">${hl(r.name, q)}</b>` : ""}
@@ -113,7 +113,7 @@
     </div>`;
   }
   function emailRow(r, q) {
-    return `<div class="ct-row ct-row-mail">
+    return `<div class="ct-row ct-row-mail"${r.id ? ` data-ctr="${esc(r.id)}"` : ""}>
       <div class="ct-who"><b class="ct-name">${hl(r.name || "", q)}</b></div>
       <div class="ct-nums"><span class="ct-num is-mail">${mailA(r.email, q)}${copyBtn(r.email || "", "주소 복사")}</span></div>
     </div>`;
@@ -121,7 +121,7 @@
   function incidentCard(r, q) {
     // 시트 원본 색 단계: ① 노랑 → ② 호박 → ③ 주황 → ④ 짙은 빨강 (중대)
     const lvl = { "①": 1, "②": 2, "③": 3, "④": 4 }[String(r.no || "").trim()] || 0;
-    return `<div class="ct-inc${lvl ? " ct-lv" + lvl : ""}">
+    return `<div class="ct-inc${lvl ? " ct-lv" + lvl : ""}"${r.id ? ` data-ctr="${esc(r.id)}"` : ""}>
       <div class="ct-inc-head">
         <span class="ct-inc-no">${esc(r.no || "•")}</span>
         <div class="ct-inc-to"><span class="ct-inc-tolabel">보고처 (SMS)</span>${nl2br(r.to || "", q)}</div>
@@ -130,7 +130,7 @@
     </div>`;
   }
   function procedureCard(r, q, open) {
-    return `<details class="ct-acc"${open ? " open" : ""}>
+    return `<details class="ct-acc"${open ? " open" : ""}${r.id ? ` data-ctr="${esc(r.id)}"` : ""}>
       <summary>${hl(r.title || "", q)}</summary>
       <div class="ct-acc-body">${nl2br(r.body || "", q)}</div>
     </details>`;
@@ -369,7 +369,7 @@
     return out;
   }
   function flowRowHTML(r, q) {
-    return `<div class="ct-row ct-frow">
+    return `<div class="ct-row ct-frow"${r.id ? ` data-ctr="${esc(r.id)}"` : ""}>
       <div class="ct-who"><b class="ct-name">${hl(r.role || "", q)}</b>${r.note ? `<span class="ct-dutytxt">${hl(r.note, q)}</span>` : ""}</div>
       <div class="ct-nums">${numHTML(r.office, "office", q)}${numHTML(r.mobile, "mobile", q)}</div>
     </div>`;
@@ -911,6 +911,7 @@
     sections: secs, editSection,
     flows, editFlow, openViewer, closeViewer, selectFlowTab, groupRows,
     getFlowTab: () => flowTab, FLOW_DEFS,
-    getQuery: () => query, setQuery: (q) => { query = String(q || ""); }
+    getQuery: () => query, setQuery: (q) => { query = String(q || ""); },
+    setFlowTab: (id) => { flowTab = String(id || ""); }
   };
 })();

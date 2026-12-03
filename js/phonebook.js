@@ -119,7 +119,7 @@
   function quickView(list) {
     const tile = (r) => {
       const call = r.mobile || r.office;
-      return `<article class="pb-tile" style="--gc:${esc(colorOf(r.group))}">
+      return `<article class="pb-tile" style="--gc:${esc(colorOf(r.group))}" data-row="${esc(r.id)}">
         <div class="pb-tt"><b>${hl(label(r), query)}</b>${r.title ? `<span class="pb-title">${hl(r.title, query)}</span>` : ""}${flag(r)}</div>
         <div class="pb-ts">${hl([sub(r), r.duty].filter(Boolean).join(" · ") || (groupOf(r.group) || {}).name || "", query)}</div>
         <div class="pb-big">
@@ -141,7 +141,7 @@
       <thead><tr><th>이름 · 직책</th><th>소속 · 부서</th><th>담당 · 관계</th><th>내선</th><th>유선</th><th>휴대폰</th><th>이메일</th><th>비고</th>${canWrite ? "<th></th>" : ""}</tr></thead>
       ${byGroup(list).map(({ g, rs }) => `<tbody style="--gc:${esc(g.color || "#646b73")}">
         <tr class="pb-tgrp"><th colspan="${cols}" scope="colgroup">${dot(g.color)}${esc(g.name)}<span class="mono">${rs.length}</span></th></tr>
-        ${rs.map(r => `<tr class="${r.check ? "is-check" : ""}">
+        ${rs.map(r => `<tr class="${r.check ? "is-check" : ""}" data-row="${esc(r.id)}">
         <td class="pb-tn"><b>${hl(r.name || r.dept || r.org || "", query)}</b>${r.title ? ` <span class="pb-title">${hl(r.title, query)}</span>` : ""}${flag(r)}</td>
         <td>${hl([r.org, r.dept].filter(Boolean).filter(v => v !== (r.name || r.dept || r.org)).join(" · "), query)}</td>
         <td>${hl(r.duty || "", query)}</td>
@@ -392,7 +392,9 @@
       sub: [sub(r), r.mobile || r.office || (r.ext ? "내선 " + r.ext : "") || r.email].filter(Boolean).join(" · "),
       text: FIELDS.map(k => r[k]).filter(Boolean),
       route: MOD,
-      pick: () => { view = "group"; grp = ""; onlyCheck = false; query = label(r); if (/^#\/phonebook$/.test(location.hash)) SeMIS.renderView(); }
+      /* 결과 위치 안내 — 조건을 풀고 지금 보기(구역 · 빠른 · 표)에서 그 줄을 강조 */
+      pick: () => { grp = ""; onlyCheck = false; query = ""; },
+      focus: SeMIS.seekSel("data-row", r.id)
     }))
   });
 

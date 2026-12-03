@@ -179,16 +179,19 @@ const SemisSearch = (() => {
 
   const GROUP_MAX = 30, TOTAL_MAX = 300, PARTIAL_MAX = 8;
   /* 모든 낱말이 맞는 결과(full)와 일부만 맞는 결과(partial) */
-  function searchAll(q) {
+  /* opts.only(row) — 결과 줄을 거르는 조건(허브 홈의 '이 허브에서 찾기'가 그 허브 화면만 남길 때) */
+  function searchAll(q, opts) {
     const ts = terms(q);
     const u = S().user;
     const out = { full: [], partial: [] };
     if (!ts.length || !u || u.role === "signer") return out;
+    const only = opts && typeof opts.only === "function" ? opts.only : null;
     const take = (list, group, hits, part, extra) => list.forEach(it => {
       if (!it || !it.title) return;
       const r = scoreOf(it, ts);
       if (!r) return;
       const row = Object.assign({ group, score: r.sc }, extra ? extra(it) : {}, it);
+      if (only && !only(row)) return;
       if (r.full) hits.push(row); else if (ts.length > 1) part.push(row);
     });
     const part = [];
@@ -246,12 +249,19 @@ const SemisSearch = (() => {
       title: "[" + e.level + "] " + (e.date || ""), sub: e.note || "",
       text: [e.level, e.note, e.date], route: "dashboard" })) });
 
+  const sel = (attr, v) => S().seekSel(attr, v);
   register({ id: "schedules", group: "일정관리", icon: "📅", module: "schedule",
-    // 다른 계정의 "나에게만 보이기" 일정 제외
+    // 다른 계정의 "나에게만 보이기" 일정 제외. 결과를 누르면 그 날(반복 일정은 다가오는 회차)로 달력을 옮겨 일정 칩을 강조 — 칩이 '+n개'에 가려 있으면 그 단추를
     items: () => A(D().schedules).filter(s =>
-      !window.SemisCalendar || SemisCalendar.canSeePriv(s)).map(s => ({
-      title: s.title, sub: [s.start + (s.end && s.end !== s.start ? "~" + s.end : ""), s.assignee, s.memo].filter(Boolean).join(" · "),
-      text: [s.title, s.memo, s.assignee] })) });
+      !window.SemisCalendar || SemisCalendar.canSeePriv(s)).map(s => {
+      const day = () => (window.SemisCalendar && SemisCalendar.reveal ? SemisCalendar.reveal(s) : s.start);
+      return {
+        title: s.title, sub: [s.start + (s.end && s.end !== s.start ? "~" + s.end : ""), s.assignee, s.memo].filter(Boolean).join(" · "),
+        text: [s.title, s.memo, s.assignee],
+        pick: () => { day(); },
+        focus: () => { const d = window.SemisCalendar && SemisCalendar.getAnchor ? SemisCalendar.getAnchor() : s.start; return { sel: [sel("data-ev", s.id), sel("data-more", d)] }; }
+      };
+    }) });
 
   /* 열람 제한 우회 방지: 모듈의 열람 판정(visibleAll)을 그대로 쓴다 */
   register({ id: "minutes", group: "회의록", icon: "🗒️", module: "minutes",
@@ -264,9 +274,14 @@ const SemisSearch = (() => {
           A(x.tags).join(" "),
           A(x.attendees).map(a => [a.name, a.org, a.role].join(" ")).join(" "),
           A(x.decisions).map(d => [d.task, d.owner].join(" ")).join(" ")],
-        route: "minutes" };
+        route: "minutes",
+        pick: () => { if (window.SemisMinutes && SemisMinutes.reveal) SemisMinutes.reveal(x.id); },
+        focus: sel("data-mn-row", x.id) };
     }) });
 
+  /* 비상연락망 — 결과를 누르면 화면 검색어를 풀고(체계도 줄은 그 탭으로) 그 줄을 강조. 줄 id 가 없던 옛 자료는 글자로 찾는다 */
+  const ctPick = (flow) => () => { const C = window.SemisContacts; if (!C) return; C.setQuery(""); if (flow && C.setFlowTab) C.setFlowTab(flow); };
+  const ctFocus = (r, text) => ({ sel: r && r.id ? sel("data-ctr", r.id) : "", text: text || "" });
   register({ id: "contacts", group: "비상연락망", icon: "☎️", module: "contacts",
     items: () => {
       const outc = [];
@@ -275,22 +290,22 @@ const SemisSearch = (() => {
         if (sec.type === "people") outc.push({
           title: (r.name || "") + (r.role ? " · " + r.role : ""),
           sub: [r.mobile, r.office, r.duty].filter(Boolean).join(" · "),
-          text: [r.name, r.role, r.mobile, r.office, r.duty, r.note, sec.title] });
+          text: [r.name, r.role, r.mobile, r.office, r.duty, r.note, sec.title], pick: ctPick(), focus: ctFocus(r, r.name || r.role) });
         else if (sec.type === "emails") outc.push({
-          title: r.name || r.email || "", sub: r.email || "", text: [r.name, r.email, sec.title] });
+          title: r.name || r.email || "", sub: r.email || "", text: [r.name, r.email, sec.title], pick: ctPick(), focus: ctFocus(r, r.email || r.name) });
         else if (sec.type === "procedure") outc.push({
-          title: r.title || sec.title || "", sub: r.body || "", text: [r.title, r.body, sec.title] });
+          title: r.title || sec.title || "", sub: r.body || "", text: [r.title, r.body, sec.title], pick: ctPick(), focus: ctFocus(r, r.title) });
         else outc.push({
-          title: r.items || sec.title || "", sub: r.to || "", text: [r.no, r.items, r.to, sec.title] });
+          title: r.items || sec.title || "", sub: r.to || "", text: [r.no, r.items, r.to, sec.title], pick: ctPick(), focus: ctFocus(r, "") });
       }));
       // 보고 체계도(사고 유형별) — 체계도 자체 + 연락처 행
       A(D().contacts && D().contacts.flows).forEach(f => {
         outc.push({ title: f.title || "보고 체계도", sub: "보고 체계도" + (f.ver ? " · Ver." + f.ver : ""),
-          text: [f.title, f.short, "보고 체계도", f.steps] });
+          text: [f.title, f.short, "보고 체계도", f.steps], pick: ctPick(f.id), focus: { sel: sel("data-ctf-panel", f.id) + " .ct-fmeta" } });
         A(f.rows).forEach(r => outc.push({
           title: (r.role || "") + (f.short ? " · " + f.short : ""),
           sub: [r.office, r.mobile, r.note].filter(Boolean).join(" · "),
-          text: [r.role, r.grp, r.office, r.mobile, r.note, f.title, f.short] }));
+          text: [r.role, r.grp, r.office, r.mobile, r.note, f.title, f.short], pick: ctPick(f.id), focus: ctFocus(r, "") }));
       });
       return outc;
     } });
@@ -359,9 +374,28 @@ const SemisSearch = (() => {
   function goItem(it) {
     if (lastQ && terms(lastQ).length) rememberQ(lastQ);
     closePalette();
+    openResult(it, lastQ || "");
+  }
+  /* 결과 열기 — pick(화면 상태: 탭 · 쪽 · 거르기 해제) → 화면 이동 → focus 가 있으면 그 항목까지 스크롤 · 잠깐 강조(SeMIS.seek).
+     focus = CSS 선택자 문자열 | { sel(문자열 또는 차례로 해 볼 배열), text } | 그것을 돌려주는 함수(pick 뒤 화면 상태로 정할 때).
+     지금 보는 화면이면 다시 그린다(주소가 같아 이동이 일어나지 않으므로) */
+  function focusOf(it) {
+    let f = it && it.focus;
+    if (typeof f === "function") { try { f = f(); } catch (e) { f = null; } }
+    if (!f) return null;
+    if (typeof f === "string" || Array.isArray(f)) return { sel: f, text: "" };
+    const has = Array.isArray(f.sel) ? f.sel.some(Boolean) : !!f.sel;
+    return has || f.text ? { sel: has ? f.sel : "", text: f.text || "" } : null;
+  }
+  function openResult(it, q) {
+    if (!it) return;
     if (it.url) { window.open(it.url, "_blank", "noopener"); return; }
-    if (typeof it.pick === "function") { try { it.pick(lastQ || ""); } catch (e) { /* 화면 상태 지정 실패는 이동만 */ } }
-    if (it.route) S().navigate(it.route);
+    if (typeof it.pick === "function") { try { it.pick(q || ""); } catch (e) { /* 화면 상태 지정 실패는 이동만 */ } }
+    if (!it.route) return;
+    const f = focusOf(it);
+    if (f && S().seek) S().seek({ route: it.route, sel: f.sel, text: f.text });
+    if (f && S().currentRoute && S().currentRoute() === it.route) S().renderView();
+    else S().navigate(it.route);
   }
   /* 결과 없음 → 아르고에게 같은 말로 묻기 */
   function askArgo(q) {
@@ -565,8 +599,8 @@ const SemisSearch = (() => {
     if (S().registerSupport) S().registerSupport("search", { open: openPalette });
   }
 
-  return { init, search, searchAll, register, terms, open: openPalette, close: closePalette, isOpen, homeItems, ask: askArgo,
-    rememberOpen, recentOpen, recentQ, rememberQ, forgetQ, kindOf, choOf, altsOf, SYN };
+  return { init, search, searchAll, register, terms, open: openPalette, close: closePalette, isOpen, homeItems, ask: askArgo, openResult, focusOf,
+    rememberOpen, recentOpen, recentQ, rememberQ, forgetQ, kindOf, choOf, altsOf, SYN, KIND_TONE, hl, snip };
 })();
 
 if (typeof window !== "undefined") {

@@ -171,7 +171,7 @@
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "scan", module: MOD,
     items: () => list().map(c => ({ title: (c.ref || typeOf(c.type).label), sub: [typeOf(c.type).label, dot(c.date), c.flight, c.shipper].filter(Boolean).join(" · "),
-      text: [c.ref, c.flight, c.agent, c.shipper, c.note], route: MOD, pick: () => { q = c.ref || ""; typeF = ""; yearF = ""; } }))
+      text: [c.ref, c.flight, c.agent, c.shipper, c.note], route: MOD, pick: () => { q = ""; typeF = ""; yearF = ""; }, focus: SeMIS.seekSel("data-sc", c.id) }))
   });
 
   /* 증빙 — 유형별 기록(1년) · 보고서 첨부 */

@@ -785,7 +785,9 @@
       title: p.name, sub: p.teams.join(" · ") + " · 정 " + p.main.length + " · 부 " + p.sub.length,
       text: [p.name].concat(p.teams, p.main.map(r => r.task), p.sub.map(r => r.task)),
       route: MOD,
-      pick: () => { view = "person"; org = ""; query = p.name; if (/^#\/crisis$/.test(location.hash)) SeMIS.renderView(); }
+      /* 결과 위치 안내 — 사람별 보기에서 조건을 풀고 그 사람 카드를 강조 */
+      pick: () => { view = "person"; org = ""; query = ""; noNum = false; },
+      focus: SeMIS.seekSel("data-pcard", p.name)
     }))
   });
 

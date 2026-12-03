@@ -1006,7 +1006,7 @@
     id: MOD, group: TITLE, ico: "clipboard", module: MOD,
     items: () => logs().slice(-300).map(r => { const t = tplOf(r.tid); return {
       title: (t ? t.name : "기록") + " " + dot(r.date), sub: [r.by, r.flight && r.flight.no, isNG(r) ? "이상" : ""].filter(Boolean).join(" · "),
-      text: [t && t.name, r.by, r.note, r.action, r.flight && r.flight.no], route: MOD, pick: () => { tab = "list"; q = ""; fTid = r.tid; fMonth = r.date.slice(0, 7); } }; })
+      text: [t && t.name, r.by, r.note, r.action, r.flight && r.flight.no], route: MOD, pick: () => { tab = "list"; q = ""; fTid = r.tid; fMonth = r.date.slice(0, 7); fNG = false; }, focus: SeMIS.seekSel("data-slid", r.id) }; })
   });
 
   window.SemisSeclog = {

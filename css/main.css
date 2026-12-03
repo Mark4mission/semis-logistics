@@ -2683,6 +2683,11 @@ a.nb-file, .nb-file > a, .nb-editor img, .notice-html img, .ag-memo img, .cn-ric
 .rg-fnote { font-size: max(var(--fs-min), .82rem); color: var(--text-2); white-space: nowrap; }
 .rg-fnote b { font-weight: 700; color: var(--primary-dark); }
 .rg-fnote[hidden] { display: none; }
+.rg-others { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--border); }
+.rg-others > span { color: var(--text-3); }
+.rg-jump { font-size: inherit; font-weight: 600; }
+.rg-jump b { color: inherit; }
+@media screen and (max-width: 767px) { .rg-fnote { white-space: normal; } .rg-others { margin: 4px 0 0; padding: 0; border: 0; width: 100%; } }
 .empty [data-rg-clear] { display: inline-flex; }
 
 /* ── 위기대응 담당자 (crisis) ── */
@@ -6938,7 +6943,7 @@ table.bb-tbl { table-layout: fixed; }
 
 /* 허브 홈(#/hub/…) — 바로가기 칸 + 현황 카드 */
 .hh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
-.hh-tile { display: flex; align-items: center; gap: 12px; min-height: 66px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px;
+.hh-tile { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 66px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--surface); color: var(--text); text-align: left; text-decoration: none; font: inherit;
   transition: border-color .15s ease, background-color .15s ease, transform .16s var(--ease-out); }
 .hh-tile:active { transform: scale(.98); }
@@ -6969,9 +6974,34 @@ table.bb-tbl { table-layout: fixed; }
 .hh-x.is-unread { font-weight: 700; }
 .hh-m { color: var(--text-3); font-size: .88rem; white-space: nowrap; }
 .hh-wait { display: flex; align-items: center; gap: 8px; padding: 18px 4px; color: var(--text-3); }
+/* 이 허브에서 찾기(v1.97) — 결과는 화면 이름 아래 묶음, 줄 모양은 검색 패널(.sp-item)과 같게 */
+.hh-find { padding-top: 14px; padding-bottom: 14px; }
+.hh-fbar .search-field { height: 46px; padding: 0 14px; background: var(--surface); border-color: var(--border-strong); }
+.hh-fbar .search-field input { font-size: 1rem; }
+.hh-fres:empty { display: none; }
+.hh-fsum { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 2px 2px; color: var(--text-2); font-size: .92rem; }
+.hh-fsum b { color: var(--text); }
+.hh-fall { display: inline-flex; align-items: center; gap: 4px; font-size: .9rem; }
+.hh-fg { margin-top: 12px; }
+.hh-fgh { display: flex; align-items: center; gap: 8px; padding: 6px 2px 6px; border-bottom: 1px solid var(--hair, #e1e7e5); margin-bottom: 6px; }
+.hh-fgn { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.hh-fgn i { font-style: normal; color: var(--text-3); font-size: .86rem; }
+.hh-fgn b { font-size: .98rem; }
+.hh-fgc { color: var(--text-3); font-size: .86rem; font-weight: 600; }
+.hh-fgh .link-btn { font-size: .88rem; }
+.hh-fit { margin-bottom: 4px; min-height: 50px; }
+.hh-fmore { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 4px; background: none; color: var(--primary-dark); font-size: .9rem; font-weight: 600; }
+@media (hover: hover) and (pointer: fine) { .hh-fmore:hover { background: var(--primary-soft); } }
+.hh-fit:focus-visible, .hh-fmore:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+@media screen and (max-width: 767px) {
+  .hh-fit .sp-act { display: none; }
+  .hh-fit .sp-kind { min-width: 44px; }
+}
+@media print { .hh-find:not(.has-q) { display: none; } .hh-fbar, .hh-fall, .hh-fgh .link-btn, .hh-fmore { display: none !important; } .hh-fit { break-inside: avoid; } }
 @media screen and (max-width: 767px) {
   .hh-grid { grid-template-columns: 1fr 1fr; gap: 6px; }
   .hh-tile { flex-direction: column; align-items: flex-start; gap: 8px; min-height: 96px; }
+  .hh-tile .hh-t { flex: none; max-width: 100%; }
   .hh-go { display: none; }
   .hh-row { grid-template-columns: 70px auto minmax(0, 1fr); gap: 8px; }
   .hh-row .hh-m:empty { display: none; }
@@ -7339,3 +7369,15 @@ button.chip-title:focus-visible, button.calm-body:focus-visible { outline: 2px s
   .sc-hub { flex-wrap: wrap; }
   .sc-row { padding: 8px 10px; }
 }
+
+/* ── 결과 위치 안내(v1.97) — 검색 결과로 연 화면에서 그 항목을 잠깐 강조(SeMIS.seek · flashEl).
+   바탕색은 그대로 두고 앰버를 엷게 덧칠(background-image)한다 — 색이 있는 칩(일정 · 배지)도 글자 대비가 그대로.
+   강조는 고정(움직임 줄이기에서도 보임), 처음 고리 번짐과 빠질 때 전환만 움직임 ── */
+.is-found { background-image: linear-gradient(rgba(245,158,11,.2), rgba(245,158,11,.2)) !important; box-shadow: 0 0 0 2px var(--accent) !important;
+  scroll-margin: calc(var(--header-h) + 24px) 0 96px; animation: found-ring 1.1s var(--ease-out) 2; }
+tr.is-found { background-image: none !important; box-shadow: none !important; animation: none; }
+tr.is-found > td, tr.is-found > th { background-image: linear-gradient(rgba(245,158,11,.2), rgba(245,158,11,.2)) !important; }
+tr.is-found > :first-child { box-shadow: inset 3px 0 0 var(--accent) !important; }
+.is-found-out, tr.is-found-out > td, tr.is-found-out > th { transition: box-shadow .6s var(--ease-out); }
+@keyframes found-ring { 0% { box-shadow: 0 0 0 2px var(--accent), 0 0 0 2px rgba(245,158,11,.5); } 100% { box-shadow: 0 0 0 2px var(--accent), 0 0 0 12px rgba(245,158,11,0); } }
+@media print { .is-found, tr.is-found > td, tr.is-found > th { background-image: none !important; box-shadow: none !important; } }

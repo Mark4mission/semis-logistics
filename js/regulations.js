@@ -19,6 +19,7 @@
            desc: "위험물 교범 · 취급 기준",
            orgPh: "예: CYA002 / 화물서비스팀" }
   };
+  const SHORT = { sec: "항공보안", safety: "안전관리", dg: "위험물" };
   const PDF_MAX = 25 * 1024 * 1024;
   const LANGS = ["", "국문", "영문", "국·영문"];
   const IDEA_KINDS = ["신규", "변경", "삭제"];
@@ -353,8 +354,20 @@
       const q = query[scope], note = $("#rg-fnote"), btn = $("#rg-clear");
       if (!note || !btn) return;
       note.hidden = !q; btn.hidden = !q;
-      if (q) note.innerHTML = '검색 결과 규정 <b>' + filtered(scope).length + '</b>건 / 전체 ' + byScope(scope).length + '건' +
-        (docsOn(scope) ? ' · 문서 <b>' + SemisDocs.count(sc.route, q) + '</b>건' : "");
+      if (!q) return;
+      /* 다른 규정 화면에도 맞는 것이 있으면 그 화면으로 가는 단추(같은 검색어로) — 어느 규정에 있는지 몰라 화면마다 다시 찾지 않게 */
+      const others = Object.keys(SCOPES).filter(k => k !== scope && modOk(SCOPES[k].route)).map(k => {
+        const n = byScope(k).filter(r => matchQ(r, q)).length + (window.SemisDocs ? SemisDocs.count(SCOPES[k].route, q) : 0);
+        return n ? `<button type="button" class="link-btn rg-jump" data-rg-jump="${esc(k)}">${esc(SHORT[k])} <b class="mono">${n}</b></button>` : "";
+      }).filter(Boolean);
+      note.innerHTML = '검색 결과 규정 <b>' + filtered(scope).length + '</b>건 / 전체 ' + byScope(scope).length + '건' +
+        (docsOn(scope) ? ' · 문서 <b>' + SemisDocs.count(sc.route, q) + '</b>건' : "") +
+        (others.length ? '<span class="rg-others"><span>다른 규정</span>' + others.join("") + "</span>" : "");
+      $$("[data-rg-jump]", note).forEach(b => b.onclick = () => {
+        const k = b.dataset.rgJump;
+        query[k] = q;
+        SeMIS.navigate(SCOPES[k].route);
+      });
     };
     /* 검색칸 하나로 규정표와 아래 문서 목록을 함께 거른다(검색칸은 다시 그리지 않음 — 한글 조합 보호) */
     const repaint = () => {
@@ -379,6 +392,8 @@
     { id: "ssop", label: "팀 보안표준업무절차(SSOP) · 첨부", short: "SSOP · 첨부" }, { id: "tsa", label: "TSA · 해외 당국 규정", short: "TSA · 해외" },
     { id: "gov", label: "국토부 보안조치 · 지침", short: "국토부 지침" }, { id: "notice", label: "개정 통보" }, { id: "misc", label: "기타" }
   ], { pick: (q) => { query.sec = q; } });
+  /* 안전관리 · 위험물 화면의 문서도 결과 위치 안내 때 화면 검색어를 풀 수 있게(분류 정의 없음 — 기존 표시 그대로) */
+  if (window.SemisDocs) { SemisDocs.define("reg-safety", [], { pick: (q) => { query.safety = q; } }); SemisDocs.define("reg-dg", [], { pick: (q) => { query.dg = q; } }); }
   Object.keys(SCOPES).forEach(scope => {
     SeMIS.registerModule(SCOPES[scope].route, {
       title: SCOPES[scope].title,
@@ -399,7 +414,8 @@
       return {
         title: r.title, sub: [sc.title, r.rev, r.date, r.org, r.fileName].filter(Boolean).join(" · "),
         text: [r.title, r.rev, r.org, r.note, r.lang, r.fileName, r.diffName, r.date, sc.title], route: sc.route,
-        pick: (q) => { query[r.scope] = SeMIS.ui.searchValue(q); if (typeof location !== "undefined" && location.hash === "#/" + sc.route) setTimeout(() => SeMIS.renderView(), 0); } };
+        /* 결과 위치 안내 — 화면 검색어를 풀고 전체 표에서 그 규정 줄을 강조 */
+        pick: () => { query[r.scope] = ""; }, focus: '[data-rg-row="' + String(r.id).replace(/["\\]/g, "\\$&") + '"]' };
     })
   };
   if (window.SemisSearch) SemisSearch.register(searchProvider);

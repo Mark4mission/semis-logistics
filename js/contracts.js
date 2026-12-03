@@ -180,7 +180,7 @@
   SeMIS.registerModule(MOD, { title: TITLE, navBadge() { const t = stats(); return t.soon + t.exp || ""; }, render });
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "doc", module: MOD,
-    items: () => list().map(c => ({ title: c.title, sub: [c.party, periodTxt(c)].filter(Boolean).join(" · "), text: [c.title, c.party, c.owner, c.scope], route: MOD, pick: () => { q = c.party || ""; } }))
+    items: () => list().map(c => ({ title: c.title, sub: [c.party, periodTxt(c)].filter(Boolean).join(" · "), text: [c.title, c.party, c.owner, c.scope], route: MOD, pick: () => { q = ""; kindF = ""; }, focus: SeMIS.seekSel("data-ct", c.id) }))
   });
 
   /* 증빙: 3.1 · 3.2 = 보안 협력업체 계약서 / 6.5 = 상용화주 협약 */

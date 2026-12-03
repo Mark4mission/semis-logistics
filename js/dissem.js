@@ -269,7 +269,7 @@
   SeMIS.registerModule(MOD, { title: TITLE, render });
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "megaphone", module: MOD,
-    items: () => events().map(e => ({ title: e.title, sub: [dot(e.date), e.kind].filter(Boolean).join(" · "), text: [e.title, e.kind, e.src], route: MOD, pick: () => { q = ""; yearF = ""; kindF = ""; } }))
+    items: () => events().map(e => ({ title: e.title, sub: [dot(e.date), e.kind].filter(Boolean).join(" · "), text: [e.title, e.kind, e.src], route: MOD, pick: () => { q = ""; yearF = ""; kindF = ""; }, focus: SeMIS.seekSel("data-dv", e.id) }))
   });
 
   function evidence(mid) {

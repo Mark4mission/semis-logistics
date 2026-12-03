@@ -1390,7 +1390,7 @@
         text: [a.org, a.kind, a.scope, a.place, a.lead, a.memo], route: MOD, pick: goTo(a.id) }))
         .concat(allFindings().map(({ a, f }) => ({ title: norm(f.text).slice(0, 60) || "지적사항",
           sub: [(FTYPES[f.type] || FTYPES.obs).label, f.ref, auditTitle(a)].filter(Boolean).join(" · "),
-          text: [f.text, f.ref, f.action, f.owner], route: MOD, pick: goTo(a.id) })));
+          text: [f.text, f.ref, f.action, f.owner], route: MOD, pick: goTo(a.id), focus: SeMIS.seekSel("data-fnd", f.id) })));
     }
   });
 

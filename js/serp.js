@@ -183,7 +183,7 @@
       const xs = items.filter(x => x.min === min && (!roleF || arr(x.roles).indexOf(roleF) >= 0));
       if (!xs.length) return "";
       return `<div class="sp-ph"><div class="sp-ph-h"><b>${esc(phaseLabel(min))}</b><span class="mono">${xs.length}</span></div>
-        <ol class="sp-tl">${xs.map(x => `<li class="sp-ti"><span class="sp-box" aria-hidden="true"></span>
+        <ol class="sp-tl">${xs.map(x => `<li class="sp-ti" data-ti="${esc(x.id)}"><span class="sp-box" aria-hidden="true"></span>
           <span class="sp-tt"><b>${esc(x.text)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span>
           <span class="sp-who">${arr(x.roles).map(r => rchip(r)).join("")}</span></li>`).join("")}</ol></div>`;
     }).join("");
@@ -313,7 +313,7 @@
     if (!gs.length) return ui.empty(cq ? "검색 결과가 없습니다." : "등록된 연락처가 없습니다.");
     const ed = canW();
     return `<div class="sp-cgrid">${gs.map(g => `<section class="sp-cg" data-cg="${esc(g.id)}"${ui.mf("cg:" + g.id, !!cq)}><h3 class="mf-h">${esc(g.title)}<span class="mono">${g.rows.length}</span></h3>
-      <ul>${g.rows.map(r => `<li class="sp-cr${r.conf ? " is-conf" : ""}"><div class="sp-cr-t"><b>${esc(r.org)}</b>${r.conf ? ui.chip("대외비", "red") : ""}
+      <ul>${g.rows.map(r => `<li class="sp-cr${r.conf ? " is-conf" : ""}" data-cr="${esc(r.src)}:${esc(r.id)}"><div class="sp-cr-t"><b>${esc(r.org)}</b>${r.conf ? ui.chip("대외비", "red") : ""}
         ${r.note ? `<small>${esc(r.note)}</small>` : ""}</div>${telA(r.phone)}
         ${ed && r.src !== "occ" ? `<button type="button" class="sp-ed m-ed" data-c-edit="${esc(r.src)}:${esc(r.id)}" aria-label="${esc(r.org)} 편집">${icon("edit", 14)}</button>` : ""}</li>`).join("")}</ul>
 </section>`).join("")}</div>`;
@@ -1299,11 +1299,13 @@
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: "팀위기대응계획", ico: "alert", module: MOD,
     items: () => {
-      const go = (t) => () => { tab = t; runSel = ""; if (routeNow() === MOD) setTimeout(() => SeMIS.renderView(), 0); };
-      return people().map(p => ({ title: p.name, sub: roleName(p.role) + (p.mobile ? " · " + p.mobile : ""), text: [p.name, p.mobile, p.office, p.email, roleName(p.role)], route: MOD, pick: go("org") }))
-        .concat(arr(P().agencies).map(a => ({ title: a.org, sub: [a.grp, a.phone].filter(Boolean).join(" · "), text: [a.org, a.grp, a.phone, a.note], route: MOD, pick: go("contacts") })))
-        .concat(arr(P().facilities).map(f => ({ title: f.name, sub: [f.kind, f.phone].filter(Boolean).join(" · "), text: [f.name, f.kind, f.phone], route: MOD, pick: go("contacts") })))
-        .concat(timeline().map(x => ({ title: x.text, sub: "초동조치 " + phaseLabel(x.min) + " · " + (x.who || ""), text: [x.text, x.sub, x.who], route: MOD, pick: go("init") })));
+      /* 결과 위치 안내 — 그 탭으로 옮기고 역할 · 검색 조건을 풀어 그 줄을 강조 */
+      const go = (t) => () => { tab = t; runSel = ""; roleF = ""; cq = ""; };
+      const at = (attr, v) => SeMIS.seekSel(attr, v);
+      return people().map(p => ({ title: p.name, sub: roleName(p.role) + (p.mobile ? " · " + p.mobile : ""), text: [p.name, p.mobile, p.office, p.email, roleName(p.role)], route: MOD, pick: go("org"), focus: at("data-person", p.id) }))
+        .concat(arr(P().agencies).map(a => ({ title: a.org, sub: [a.grp, a.phone].filter(Boolean).join(" · "), text: [a.org, a.grp, a.phone, a.note], route: MOD, pick: go("contacts"), focus: at("data-cr", "ag:" + a.id) })))
+        .concat(arr(P().facilities).map(f => ({ title: f.name, sub: [f.kind, f.phone].filter(Boolean).join(" · "), text: [f.name, f.kind, f.phone], route: MOD, pick: go("contacts"), focus: at("data-cr", "fac:" + f.id) })))
+        .concat(timeline().map(x => ({ title: x.text, sub: "초동조치 " + phaseLabel(x.min) + " · " + (x.who || ""), text: [x.text, x.sub, x.who], route: MOD, pick: go("init"), focus: { sel: [at("data-ti", x.id), at("data-item", x.id)], text: x.text } })));
     }
   });
 

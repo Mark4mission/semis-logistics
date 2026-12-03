@@ -483,6 +483,14 @@
 
   function setView(v) { if (VIEWS.some(x => x.id === v)) { view = v; setUi({ calView: v }); } }
   function setAnchor(iso) { if (/^\d{4}-\d{2}-\d{2}$/.test(String(iso))) anchor = iso; }
+  /* 검색 결과로 갈 때 — 그 일정의 날(반복 일정은 오늘부터 다가오는 회차, 없으면 첫 회차)로 달력을 옮기고 모바일 목록도 그 날로 */
+  function reveal(e) {
+    if (!e || !/^\d{4}-\d{2}-\d{2}$/.test(String(e.start))) return anchor;
+    const nx = isRepeat(e) ? nextOccurrence(e, todayISO()) : null;
+    const day = nx && nx.start ? nx.start : e.start;
+    anchor = day; mSel = day;
+    return day;
+  }
   function setFilter(assignee, hideDone) {
     if (assignee !== undefined && assignee !== null) fAssignee = assignee;
     if (hideDone !== undefined && hideDone !== null) fHideDone = !!hideDone;
@@ -1660,7 +1668,7 @@
   /* ── 외부·테스트용 공개 API ── */
   window.SemisCalendar = {
     setView, getView: () => view,
-    setAnchor, getAnchor: () => anchor,
+    setAnchor, getAnchor: () => anchor, reveal,
     setFilter, getFilter: () => ({ assignee: fAssignee, hideDone: fHideDone }),
     moveEvent, resizeEvent, toggleDone, backSyncInsp, isInspEvent,
     inspOnDay, inspReset, goOf, inspDetail,

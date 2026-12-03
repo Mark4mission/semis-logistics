@@ -553,6 +553,24 @@
     if (typeof o.pick === "function") { try { o.pick(stOf(mod).q); } catch (e) { /* 화면 검색어 지정 실패는 이동만 */ } }
     if (typeof location !== "undefined" && location.hash === "#/" + mod) setTimeout(() => SeMIS.renderView(), 0);
   }
+  /* 검색 결과에서 그 문서 자리로(v1.97) — 문서가 있는 탭으로 바꾸고, 검색어 · 분류를 풀어 전체 목록에서 그 문서가 있는 쪽으로.
+     이전 판이면 판 묶음을 펼친다. 화면은 그 줄([data-dk])을 강조한다(SeMIS.seek) */
+  function reveal(mod, id) {
+    const d = all().find(x => x && x.id === id && x.mod === mod);
+    const o = OPTS[mod] || {};
+    if (o.tab && window.SemisDeep && typeof SemisDeep[mod] === "function") { try { SemisDeep[mod](o.tab); } catch (e) { /* 탭만 영향 */ } }
+    const s = stOf(mod);
+    s.q = ""; s.cat = ""; s.page = 1;
+    if (typeof o.pick === "function") { try { o.pick(""); } catch (e) { /* 화면 검색어 풀기 실패는 그대로 */ } }
+    if (!d) return false;
+    const rows = rowsOf(mod);
+    const i = rows.findIndex(r => r.cur.id === id || r.old.some(x => x.id === id));
+    if (i < 0) return false;
+    const r = rows[i];
+    if (r.cur.id !== id) { open[(r.cur.grp || "") + "|" + serOf(r.cur)] = true; open[serOf(r.cur)] = true; }
+    s.page = Math.floor(i / s.size) + 1;
+    return true;
+  }
   /* 이 파일은 search.js 보다 먼저 읽힌다 → search.js 가 읽힐 때 대기열(__semisSearchQ)을 등록한다 */
   const searchProvider = {
     id: "docs", group: "관련 문서", ico: "folder", minRank: 2,
@@ -561,12 +579,12 @@
       return {
         title: d.title, sub: [labelOf(d.mod, d.grp), dot(d.date), d.org].concat(fn).filter(Boolean).join(" · "),
         text: [d.title, d.org, d.note, d.ser, labelOf(d.mod, d.grp), akaOf(d.mod, d.grp), d.date, dot(d.date), d.ssi ? "" : d.sum].concat(fn), route: d.mod,
-        pick: (q) => pickTo(d.mod, q) };
+        pick: () => reveal(d.mod, d.id), focus: '[data-dk="' + String(d.id).replace(/["\\]/g, "\\$&") + '"]' };
     })
   };
   if (window.SemisSearch) SemisSearch.register(searchProvider);
   else (window.__semisSearchQ = window.__semisSearchQ || []).push(searchProvider);
 
-  window.SemisDocs = { define, groupsOf, labelOf, shortOf, list, series, latest, forMid, midsOf, evid, shelf, groupsHTML, card, refresh, count, wire, form, daysAgo,
+  window.SemisDocs = { define, groupsOf, labelOf, shortOf, list, series, latest, forMid, midsOf, evid, shelf, groupsHTML, card, refresh, count, wire, form, daysAgo, reveal,
     setQuery, getQuery: (mod) => stOf(mod).q, isBoard, BOARD_MIN, hits: (d, q) => hits(d, termsOf(q)), pickTo, verKey, periodOf, olderOf, dropOld, askOld };
 })();

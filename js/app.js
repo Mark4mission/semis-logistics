@@ -3,7 +3,7 @@
 
 const SeMIS = (() => {
 
-  const VERSION = "1.97.0";
+  const VERSION = "1.98.0";
   const APP_NAME = "H:drive";
   const APP_ALIAS = "ARGOS (Air-cargo Risk & Guard Operations System)";
   /* 데이터 캐시는 탭 sessionStorage 에만(탭 닫기·로그아웃 시 소멸). 화면 설정(LS_UI)만 localStorage */
@@ -1227,6 +1227,104 @@ const SeMIS = (() => {
   }
   function navigate(id) { location.hash = "#/" + id; }
 
+  /* ── 결과 위치 안내(v1.97) — 검색 결과로 화면을 연 뒤 그 항목까지 스크롤하고 잠깐 강조한다.
+     o = { route(그 화면 주소), sel(CSS 선택자 — 여러 개는 쉼표), text(선택자로 못 찾을 때 글자로), ms(강조 시간) }.
+     seek 다음에 화면이 한 번 이상 다시 그려진 뒤에만 찾는다(옛 화면의 같은 글자를 잡지 않게). 자료를 늦게 그리는 화면을 위해
+     몇 번 다시 보고(3.6초까지), 다른 화면으로 옮기면 그만둔다. 접힌 묶음(ui.mf) · <details> 는 펼친다 */
+  const SEEK_AT = [0, 60, 140, 260, 450, 750, 1200, 1800, 2600, 3600];
+  let seekJob = null, seekKeep = null, viewSeq = 0, flashT = 0, flashNow = null;
+  const routeBase = (r) => { const s = String(r || ""); const b = /^board\/B\d{3}/.exec(s); return b ? b[0] : s; };
+  const seekSel = (attr, v) => "[" + attr + '="' + String(v == null ? "" : v).replace(/["\\]/g, "\\$&") + '"]';
+  function seek(o) {
+    seekStop(); seekKeep = null;
+    o = o || {};
+    const sels = (Array.isArray(o.sel) ? o.sel : [o.sel]).filter(x => typeof x === "string" && x);
+    if (!sels.length && !o.text) return false;
+    const job = seekJob = { route: String(o.route != null ? o.route : currentRoute()), sels, text: String(o.text || ""),
+      ms: Number(o.ms) > 0 ? Number(o.ms) : 2600, t0: Date.now(), seq: viewSeq, timers: [] };
+    SEEK_AT.forEach(d => job.timers.push(setTimeout(() => seekTry(job), d)));
+    return true;
+  }
+  function seekStop() { if (seekJob) { seekJob.timers.forEach(clearTimeout); seekJob = null; } }
+  function seekEnd() { seekStop(); seekKeep = null; }
+  function seekTry(job) {
+    if (job !== seekJob) return;
+    const last = Date.now() - job.t0 >= SEEK_AT[SEEK_AT.length - 1] - 20;
+    const cur = currentRoute();
+    if (cur !== job.route && routeBase(cur) !== routeBase(job.route)) { if (Date.now() - job.t0 > 600) seekStop(); return; }
+    const view = $("#view");
+    const el = viewSeq > job.seq && view ? seekFind(view, job) : null;
+    if (!el) { if (last) seekStop(); return; }
+    seekStop();
+    seekKeep = { route: job.route, sels: job.sels, text: job.text, t0: Date.now(), until: Date.now() + job.ms };
+    flashEl(el, job.ms);
+  }
+  /* 찾은 뒤 강조 시간 안에 화면이 다시 그려지면(늦게 온 자료 · 동기화) 새 줄에 강조를 다시 — 스크롤은 처음 1.2초 안에만 */
+  function seekReapply() {
+    const k = seekKeep;
+    if (!k) return;
+    const left = k.until - Date.now(), cur = currentRoute();
+    if (left <= 60 || (cur !== k.route && routeBase(cur) !== routeBase(k.route))) { seekKeep = null; return; }
+    const view = $("#view"), el = view ? seekFind(view, k) : null;
+    if (el && el !== flashNow) flashEl(el, left, Date.now() - k.t0 < 1200);
+  }
+  const isJsdom = () => typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent || "");
+  const hasBox = (el) => { if (isJsdom()) return true; try { return el.getClientRects().length > 0; } catch (e) { return true; } };
+  const inFold = (el) => !!(el.closest("[data-mf]:not([data-mf-on])") || el.closest("details:not([open])"));
+  /* 선택자는 차례로(앞 선택자가 맞으면 뒤는 안 봄) — 같은 항목이 PC 표 · 모바일 카드로 둘 다 있으면 보이는 쪽 */
+  function seekFind(view, job) {
+    for (const sel of job.sels) {
+      let list = [];
+      try { list = Array.prototype.slice.call(view.querySelectorAll(sel)); } catch (e) { list = []; }
+      list = list.filter(el => !el.closest("[hidden], .hidden"));
+      const el = list.find(x => !inFold(x) && hasBox(x)) || list.find(inFold) || null;
+      if (el) return el;
+    }
+    return job.text ? findByText(view, job.text) : null;
+  }
+  /* 글자로 찾기 — 그 글자를 품은 가장 안쪽 요소(첫 번째)를 고르고, 짧은 줄(표 줄 · 목록 줄)이면 줄 전체 */
+  const normTx = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const SKIP_TX = ".page-head, .stat-row, .sr-only, [aria-hidden=\"true\"], script, style, template, select, option, input, textarea";
+  function findByText(view, text) {
+    const nd = normTx(text);
+    if (nd.length < 2) return null;
+    const has = (el) => normTx(el.textContent).indexOf(nd) >= 0;
+    if (!has(view)) return null;
+    let cur = view;
+    for (;;) {
+      const kid = Array.prototype.find.call(cur.children, c => !c.matches(SKIP_TX) && !c.hasAttribute("hidden") && has(c));
+      if (!kid) break;
+      cur = kid;
+    }
+    if (cur === view) return null;
+    const row = cur.closest("tr, li, article, [role=\"row\"], [role=\"listitem\"]");
+    return row && view.contains(row) && normTx(row.textContent).length <= 400 ? row : cur;
+  }
+  function revealEl(el) {
+    if (el.tagName === "DETAILS" && !el.open) el.open = true;
+    for (let p = el.parentElement; p && p.id !== "view"; p = p.parentElement) {
+      if (p.tagName === "DETAILS" && !p.open) p.open = true;
+      if (p.hasAttribute("data-mf") && !p.hasAttribute("data-mf-on")) mfToggle(p, true);
+    }
+  }
+  function flashEl(el, ms, scroll) {
+    revealEl(el);
+    clearTimeout(flashT);
+    if (flashNow && flashNow !== el) flashNow.classList.remove("is-found", "is-found-out");
+    flashNow = el;
+    el.classList.remove("is-found-out");
+    el.classList.add("is-found");
+    const reduce = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (scroll !== false && typeof el.scrollIntoView === "function") {
+      try { el.scrollIntoView({ block: "center", inline: "nearest", behavior: reduce ? "auto" : "smooth" }); } catch (e) { try { el.scrollIntoView(); } catch (e2) { /* 스크롤 못 함 */ } }
+    }
+    flashT = setTimeout(() => {
+      el.classList.add("is-found-out"); el.classList.remove("is-found");
+      flashT = setTimeout(() => { el.classList.remove("is-found-out"); if (flashNow === el) flashNow = null; }, 700);
+    }, ms || 2600);
+    return el;
+  }
+
   function menuForModule(moduleId) {
     return DATA.menus.find(x => x.type === "module" && x.module === moduleId);
   }
@@ -1327,7 +1425,10 @@ const SeMIS = (() => {
   function renderView() {
     hideTT();   // 다시 그리면 이름표의 대상이 사라진다
     renderViewNow();
+    viewSeq++;
     viewHooks.forEach(fn => { try { fn(); } catch (e) { /* 패널 다시 그리기 실패는 화면을 막지 않는다 */ } });
+    if (seekJob) seekTry(seekJob);   // 결과 위치 안내 — 바로 그려진 항목은 기다리지 않고
+    else if (seekKeep) seekReapply();
   }
   function renderViewNow() {
     let route = currentRoute();
@@ -2842,7 +2943,7 @@ const SeMIS = (() => {
 
   /* ── 공개 API ── */
   return {
-    boot, registerModule, hasModule, navigate,
+    boot, registerModule, hasModule, navigate, currentRoute, seek, seekStop: seekEnd, seekSel, flashEl, findByText,
     get data() { return DATA; },
     save, load, onSave, saveSilent, normalizeData, defaultMenus,
     assignees, seedAssignees,

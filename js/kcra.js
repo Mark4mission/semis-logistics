@@ -147,7 +147,7 @@
   SeMIS.registerModule(MOD, { title: TITLE, render });
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "doc", module: MOD,
-    items: () => list().map(k => ({ title: k.name, sub: [k.kind, k.code].filter(Boolean).join(" · "), text: [k.name, k.code, k.site], route: MOD }))
+    items: () => list().map(k => ({ title: k.name, sub: [k.kind, k.code].filter(Boolean).join(" · "), text: [k.name, k.code, k.site], route: MOD, focus: SeMIS.seekSel("data-kc", k.id) }))
   });
 
   function evidence(mid) {

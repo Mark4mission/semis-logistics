@@ -339,8 +339,8 @@
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "users", module: MOD,
     items: () => staff().map(s => ({ title: s.name, sub: [roleOf(s), s.job === "screen" ? s.team : s.unit, s.pos].filter(Boolean).join(" · "),
-      text: [s.name, roleOf(s), s.unit, s.team], route: MOD, pick: () => { tab = "edu"; q = s.name; } }))
-      .concat(vendors().map(v => ({ title: v.name, sub: v.svc || "협력사", route: MOD, pick: () => { tab = "vendor"; } })))
+      text: [s.name, roleOf(s), s.unit, s.team], route: MOD, pick: () => { tab = "edu"; q = ""; jobF = ""; onlyAct = false; }, focus: SeMIS.seekSel("data-ps", s.id) }))
+      .concat(vendors().map(v => ({ title: v.name, sub: v.svc || "협력사", route: MOD, pick: () => { tab = "vendor"; }, focus: SeMIS.seekSel("data-pv", v.id) })))
   });
 
   /* 수검 체크리스트 증빙 */

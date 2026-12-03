@@ -1440,7 +1440,7 @@
 
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "plane", module: MOD,
-    items: () => fleet().map(f => ({ title: f.reg, sub: (F.AC_TYPES[f.type] || f.type) + " · " + (f.model || ""), route: MOD }))
+    items: () => fleet().map(f => ({ title: f.reg, sub: (F.AC_TYPES[f.type] || f.type) + " · " + (f.model || ""), route: MOD, focus: SeMIS.seekSel("data-fo-row", f.hex) }))
   });
 
   window.SemisFlight = { dashHTML, mountDash, paintDash, load, model, state, refresh, fleet, aptPopHTML, gndState, maps, MAX_Z, fieldUrl, goStand, standOf,

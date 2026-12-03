@@ -515,7 +515,7 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
     id: MOD, group: TITLE, ico: "etd", module: MOD,
     items: () => list().map(r => ({ title: r.ref || TITLE, sub: [dot(r.date), stOf(r.status).label, r.agent, r.shipper].filter(Boolean).join(" · "),
       text: [r.ref, r.flight, r.agent, r.shipper, r.region, r.note], route: MOD,
-      pick: () => { q = r.ref || ""; stF = ""; yearF = String(r.date || "").slice(0, 4); monF = ""; } }))
+      pick: () => { q = ""; stF = ""; yearF = String(r.date || "").slice(0, 4); monF = ""; }, focus: SeMIS.seekSel("data-sp", r.id) }))
   });
   window.SemisDeep = window.SemisDeep || {};
   window.SemisDeep[MOD] = () => { stF = ""; monF = ""; q = ""; yearF = null; };

@@ -54,7 +54,7 @@
     let last = "";
     return `<div class="table-wrap"><table class="tbl ln-ros tbl-keep"><thead><tr><th>이름</th><th>파트 · 소속</th><th>사번</th><th>직급</th><th>성별</th><th>담당 업무</th><th>구내</th><th>휴대전화</th><th>비고</th></tr></thead><tbody>
       ${rs.map(p => { const g = p.left ? "퇴직 · 전출" : groupOf(p), head = g !== last ? `<tr class="ln-gh"><th colspan="9">${esc(g)}</th></tr>` : ""; last = g;
-        return head + `<tr${w ? ` class="is-click" data-lp="${esc(p.id)}"` : ""}><td data-role="title"><b>${esc(p.name)}</b></td><td>${esc(orgLabel(p))}</td><td class="mono">${esc(p.emp || "-")}</td><td>${esc(p.title || "")}</td>
+        return head + `<tr data-rp="${esc(p.id)}"${w ? ` class="is-click" data-lp="${esc(p.id)}"` : ""}><td data-role="title"><b>${esc(p.name)}</b></td><td>${esc(orgLabel(p))}</td><td class="mono">${esc(p.emp || "-")}</td><td>${esc(p.title || "")}</td>
           <td>${w && !p.left ? `<select class="ln-gsel" data-gp="${esc(p.id)}" aria-label="${esc(p.name)} 성별"><option value=""${p.gender ? "" : " selected"}>-</option><option value="M"${p.gender === "M" ? " selected" : ""}>남</option><option value="F"${p.gender === "F" ? " selected" : ""}>여</option></select>` : esc(GENDER[p.gender] || "-")}</td>
           <td class="ln-duty">${esc(p.duty || "")}</td><td class="mono">${esc(p.office || "")}</td><td class="mono">${p.mobile ? `<a href="tel:${esc(String(p.mobile).replace(/[^0-9+]/g, ""))}" data-tel>${esc(p.mobile)}</a>` : ""}</td>
           <td class="ln-dim">${esc(p.left ? dot(p.left) + " " : "")}${esc(p.note || "")}</td></tr>`; }).join("")}
@@ -309,7 +309,7 @@
   SeMIS.registerModule(MOD, { title: TITLE, render: rosterView });
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "users", module: MOD,
-    items: () => active().map(p => ({ title: p.name, sub: [groupOf(p), p.emp, p.title].filter(Boolean).join(" · "), text: [p.name, p.emp, groupOf(p)], route: MOD, pick: () => { rq = p.name; rgrp = ""; rnog = false; } }))
+    items: () => active().map(p => ({ title: p.name, sub: [groupOf(p), p.emp, p.title].filter(Boolean).join(" · "), text: [p.name, p.emp, groupOf(p)], route: MOD, pick: () => { rq = ""; rgrp = ""; rnog = false; }, focus: SeMIS.seekSel("data-rp", p.id) }))
   });
   window.SemisRoster = {
     SELF, TEAM, TITLE, SAME, canon, data: P, people, active, groupOf, orgLabel, groups,

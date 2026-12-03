@@ -624,7 +624,8 @@
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "scan", module: MOD,
     items: () => list().map(x => ({ title: x.name, sub: [x.type, x.serial, x.vendor].filter(Boolean).join(" · "),
-      text: [x.name, x.type, x.serial, x.vendor, x.location, x.cert, x.note], route: MOD }))
+      text: [x.name, x.type, x.serial, x.vendor, x.location, x.cert, x.note], route: MOD,
+      pick: () => { tab = "list"; query = ""; kindF = "all"; stF = "all"; }, focus: SeMIS.seekSel("data-eq", x.id) }))
   });
 
   window.SemisEquip = {

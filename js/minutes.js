@@ -254,6 +254,11 @@
       matches(x, view.q)));
   }
   const years = () => Array.from(new Set(visibleAll().map(x => String(x.date || "").slice(0, 4)).filter(Boolean))).sort().reverse();
+  /* 검색 결과로 갈 때 — 목록 탭으로, 그 회의록이 지금 조건에 걸려 안 보이면 조건을 푼다 */
+  function reveal(id) {
+    view.tab = "list";
+    if (!filtered().some(x => x.id === id)) { view.folder = ""; view.year = ""; view.status = ""; view.q = ""; }
+  }
 
   /* ── 목록 ── */
   function listHTML() {
@@ -1652,7 +1657,7 @@
   }
 
   window.SemisMinutes = { seedFolders, all, sorted, folders, folderOf, folderName, stats,
-    nextNo, prevMeeting, draftFrom, matches, knownPeople, signCode, signUrl, view, filtered,
+    nextNo, prevMeeting, draftFrom, matches, knownPeople, signCode, signUrl, view, filtered, reveal,
     syncCalendar, syncDecisions, normalizeDecisions, removeCalendar, SID, DID, detail, form, newMinute, folderModal,
     printMinute, printQrSheet, renderSigning, saveSignEntry, orgPresets, qrSvg, signBoxHTML,
     signModal, canWrite, listHTML, visibleAll, canSeeRec, myNames, signedNames, rememberSigner,
