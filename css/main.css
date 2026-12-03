@@ -6142,6 +6142,42 @@ a.dkb-t:hover, a.dkb-t:focus-visible { color: var(--primary-dark); text-decorati
 .sx-type.on { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-dark); }
 .sx-type.on b { color: var(--primary-dark); }
 
+/* 특별보안검색 — 월별 완료 막대 · 요약 줄 · 예정 목록 */
+.sp-months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; margin: 0 0 12px; }
+.sp-m { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 6px 2px 5px; border: 1px solid var(--border); border-radius: var(--radius-xs);
+  background: var(--surface); color: var(--text-2); font-size: max(var(--fs-min), .8rem); font-weight: 600; cursor: pointer; }
+.sp-m-bar { display: flex; align-items: flex-end; width: 14px; height: 34px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.sp-m-bar i { display: block; width: 100%; background: var(--primary); opacity: .8; }
+.sp-m b { font-size: .95rem; color: var(--text); }
+.sp-m em { font-style: normal; font-weight: 600; color: var(--primary-dark); font-size: max(var(--fs-min), .74rem); white-space: nowrap; }
+.sp-m.is-fut { color: var(--text-3); }
+.sp-m.on { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-dark); }
+@media (hover: hover) and (pointer: fine) { .sp-m:not(.on):hover { border-color: var(--border-strong); } }
+.sp-sum { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: -2px 0 12px; color: var(--text-2); font-size: max(var(--fs-min), .86rem); }
+.sp-sum b { color: var(--text); font-weight: 700; }
+.sp-tbl tr.is-click { cursor: pointer; }
+.sp-tbl td.mono, .sp-tbl td.sp-qty { white-space: nowrap; }
+.sp-tbl tr.is-cancel td { color: var(--text-3); }
+.sp-wd { color: var(--text-3); }
+.sp-up-list { list-style: none; margin: 0; padding: 0; }
+.sp-up-row { display: grid; grid-template-columns: 11em 9.5em minmax(0, 1fr) auto 3.6em; align-items: center; gap: 12px; width: 100%; padding: 9px 6px;
+  border: 0; border-top: 1px solid var(--hair); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sp-up-list li:first-child .sp-up-row { border-top: 0; }
+@media (hover: hover) and (pointer: fine) { .sp-up-row:hover { background: var(--surface-2); } }
+.sp-up-row.is-late .sp-up-d { color: #8a4b06; }
+.sp-up-a { min-width: 0; overflow-wrap: break-word; }
+.sp-up-q { color: var(--text-2); white-space: nowrap; }
+.sp-up-s { text-align: right; }
+.form-grid.sp-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sp-pk { margin: 0 0 12px; }
+.sp-pinfo { margin: 2px 0 0; color: var(--text-2); font-size: max(var(--fs-min), .86rem); }
+@media (max-width: 640px) {
+  .sp-months { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .sp-up-row { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; }
+  .sp-up-d { grid-column: 1; } .sp-up-s { grid-column: 2; grid-row: 1; }
+  .sp-up-m, .sp-up-a, .sp-up-q { grid-column: 1 / -1; }
+}
+
 /* 보안 전파교육 — 건 × 파트 */
 .dv-tbl { font-size: .86rem; }
 .dv-tbl th.dv-dh { text-align: center; font-size: max(var(--fs-min), .8rem); padding: 10px 6px; }

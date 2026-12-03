@@ -12,7 +12,7 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 
 const ROOT = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js"];
+const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js"];
 const ALL_JS = FILES.map(f => read(f)).join("\n;\n");
 const HTML = read("index.html").replace(/<script[\s\S]*?<\/script>/g, "");
 
@@ -826,7 +826,7 @@ function makeServer(opts = {}) {
       ok(rows.length >= 6, "허브 6 + 관리");
       const n = (r) => r.live + "/" + r.total;
       const sec = rows.find(r => r.id === "hub-sec");
-      eq(n(sec), "6/7", "화물보안 대시보드 · 보안검색 현황 · 검색장비 · 보안 처리 대장 · 상용화주 · 협력사 운영 / 출입 예정");
+      eq(n(sec), "7/8", "화물보안 대시보드 · 보안검색 현황 · 특별보안검색 · 검색장비 · 보안 처리 대장 · 상용화주 · 협력사 운영 / 출입 예정");
       const home = rows.find(r => r.id === "hub-home");
       eq(n(home), "6/6", "대시보드 · 일정 · Task 관리 · 회의록 · 운항 현황 · 바로가기 (메인 데스크는 v1.48 부터 지원 카드 · 패널)");
       const aud = rows.find(r => r.id === "hub-aud");
@@ -1387,7 +1387,7 @@ function makeServer(opts = {}) {
       eq(mn("inspection").tab, "보안 기록부");
       eq(mn("dashboard").mv, 2);
       const order = eM.S.sortedMenus().filter(x => x.parent === "hub-sec" && x.type === "module" && !x.planned).map(x => x.module).join(",");
-      eq(order, "sec-dash,scr-status,us-rescreen,scr-equip,sec-cases,kc-ra,partners", "시드 순서");
+      eq(order, "sec-dash,scr-status,us-rescreen,sp-book,scr-equip,sec-cases,kc-ra,partners", "시드 순서");
       eq(eM.S.normalizeData(), false, "멱등");
       /* 옛 화면이 묶음 소속을 풀어 저장해도 다음 정규화가 제자리로 */
       ["phonebook", "contacts", "inspection"].forEach(k => { mn(k).parent = null; });
@@ -1461,7 +1461,7 @@ function makeServer(opts = {}) {
       ok(q(e, '#nav-menu .hub[data-hub="hub-sec"] .hub-items [data-route="access"]'), "운영 목록");
       ok(!q(e, '#nav-menu .hub[data-hub="hub-sec"] .planned-list [data-route="access"]'), "준비 중에서 제거");
       const sec = e.w.SemisDashFx.buildStatus().find(r => r.id === "hub-sec");
-      eq(sec.live + "/" + sec.total, "8/8");
+      eq(sec.live + "/" + sec.total, "9/9");
       go(e, "access");
       ok(q(e, "#view .page-head [data-print-btn]"), "키트 머리말에 인쇄 버튼 자동 부착");
     });
@@ -1669,7 +1669,7 @@ function makeServer(opts = {}) {
     const e = makeEnv({ fetch: server.fetch });
     const { Sync } = e;
     t("Y01 SYNC_KEYS 구성(계정 자료 제외)", () =>
-      eq(Sync.SYNC_KEYS.join(","), "menus,notices,schedules,assignees,assigneesSeeded,minutes,minuteFolders,levelHistory,safetyBoard,contacts,gcal,vault,regulations,equipment,crisis,fleet,audits,phonebook,training,seclog,seclogCfg,serp,serpRuns,threat,threatRuns,threatChecks,patrol,patrolCfg,patrolPeople,secPost,secPostImg,selfChecks,selfCheckCfg,docs,partners,contracts,kcra,secCases,dissem,scrStats,desk,boards,usRescreen,learn,roster,tasks,taskCfg"));
+      eq(Sync.SYNC_KEYS.join(","), "menus,notices,schedules,assignees,assigneesSeeded,minutes,minuteFolders,levelHistory,safetyBoard,contacts,gcal,vault,regulations,equipment,crisis,fleet,audits,phonebook,training,seclog,seclogCfg,serp,serpRuns,threat,threatRuns,threatChecks,patrol,patrolCfg,patrolPeople,secPost,secPostImg,selfChecks,selfCheckCfg,docs,partners,contracts,kcra,secCases,spBook,dissem,scrStats,desk,boards,usRescreen,learn,roster,tasks,taskCfg"));
     t("Y02 SYNC_KEYS는 모두 freshData 컬렉션에 존재", () => Sync.SYNC_KEYS.forEach(k => ok(e.S.data[k] !== undefined, k)));
     await ta("Y03 로그인 전에는 서버를 부르지 않음 · 로그인 후 초기 pull + 쓰기 권한 있는 컬렉션만 시드", async () => {
       await Sync.start();
@@ -10661,6 +10661,159 @@ function makeServer(opts = {}) {
       ok(!/"docs-ssi"|contracts:/.test(rr), "읽기 등급표에 없음 = 기본 3");
       ok(/docs: 2, cases: 2, dissem: 2/.test(rr));
       ["docs", "partners", "contracts", "kcra", "secCases", "dissem", "scrStats"].forEach(k => ok(ACL[k] && ACL[k][0] === 2 && ACL[k][1] === 3, k));
+    });
+  }
+
+  /* ══════════ [SB] 특별보안검색 — 대리점 예약 · 실시 내역 · 월별 · 엑셀 · PDF 보고서 ══════════ */
+  {
+    const SB_ROWS = () => [
+      { id: "r1", date: "2025-12-05", ref: "000-00000001", flight: "KJ248/5DEC", rkn: 2, agent: "AAA", shipper: "㈜가나바이오", region: "인천 연수구", dep: "08:30", arr: "14:40", status: "done" },
+      { id: "r2", date: "2026-02-23", ref: "000-00000002", flight: "KJ182/24FEB", rkn: 2, agent: "BBB", shipper: "가나바이오", region: "인천 연수구", dep: "09:00", arr: "13:40", status: "done" },
+      { id: "r3", date: "2026-03-18", ref: "000-00000003", flight: "KJ284/18MAR", rap: 1, rkn: 1, agent: "CCC", shipper: "다라제약", region: "화성 향남", dep: "08:20", arr: "15:11", status: "done", note: "확인" },
+      { id: "r4", date: "2026-10-22", ref: "000-00000004", flight: "KJ242/23", rap: 1, agent: "BBB", region: "인천 송도", dep: "12:30", status: "cancel" },
+      { id: "r5", date: "2026-12-01", ref: "000-00000005", flight: "KJ244", rap: 1, agent: "BBB", region: "인천 송도", dep: "08:30", status: "plan" },
+      { id: "r6", date: "2026-12-07", ref: "000-00000006", flight: "KJ244", rkn: 2, agent: "BBB", region: "인천 송도", dep: "12:30", status: "plan" },
+      { id: "r7", date: "2026-03-20", ref: "000-00000007", flight: "KJ795/20MAR", loose: 4, agent: "AAA", shipper: "가나바이오", region: "송도", dep: "23:00", arr: "01:30", status: "done" }];
+    const sbEnv = (role) => { const e = makeEnv(); loginAs(e, role || "hq"); e.w.SemisSpBook.setToday("2026-12-03"); e.w.SemisSpBook.setState({ yearF: null, monF: "", stF: "", q: "" }); e.S.data.spBook = SB_ROWS(); return e; };
+
+    t("SB01 정리 규칙: 시각(825 · 0.52 같은 값은 들여올 때 처리) · 운송장 11자리 · 편명 띄어쓰기 · 소요(자정 넘김) · 집계는 완료만", () => {
+      const e = sbEnv(); const B = e.w.SemisSpBook;
+      eq([B.hm("825"), B.hm("1440"), B.hm("08:20:00"), B.hm("9:05"), B.hm("2460"), B.hm("")].join(","), "08:25,14:40,08:20,09:05,,");
+      eq(B.mawb(" 000 00000009 "), "000-00000009"); eq(B.mawb("\t\n000-0000-0009"), "000-00000009"); eq(B.mawb("abc12"), "ABC12");
+      eq(B.flt(" kj192 / 14"), "KJ192/14");
+      eq(B.mins({ dep: "08:25", arr: "14:40" }), 375); eq(B.mins({ dep: "23:00", arr: "01:30" }), 150); eq(B.mins({ dep: "08:00" }), null);
+      eq(B.dur(375), "6:15"); eq(B.dur(59.6), "1:00"); eq(B.dur(null), "");
+      eq(B.qty({ loose: 4, rap: 1, rkn: 2 }), "4 PCS · RAP 1 · RKN 2");
+      eq(B.shipKey("㈜가나바이오"), B.shipKey("가나바이오 "));
+      const a = B.agg(e.S.data.spBook.filter(r => r.date >= "2026"));
+      eq([a.n, a.done, a.cancel, a.plan, a.rap, a.rkn, a.uld, a.loose, a.minN].join(","), "6,3,1,2,1,3,4,4,3", "취소 · 예정의 ULD 는 빼고 셈");
+      eq(B.dur(a.avg), B.dur((280 + 411 + 150) / 3));
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("SB02 화면: 화물 보안 허브 · 주 단추 하나 · 지표 · 예정(지남 · 날짜순) · 올해 월별 막대 · 상태 · 월 거르기 · 검색칸 유지 · manager 는 보기만", () => {
+      const e = sbEnv();
+      const mn = e.S.menuForModule("sp-book"); ok(mn && mn.parent === "hub-sec" && mn.vis === "mgr", "메뉴");
+      go(e, "sp-book");
+      eq(qa(e, ".page-head .btn-primary").length, 1, "주 단추 하나"); ok(q(e, "#sp-add") && q(e, "#sp-out"), "등록 · 보고서");
+      ok(q(e, ".page-head [data-print-btn]"), "인쇄 단추");
+      const sv = qa(e, ".stat-row .stat-value").map(x => x.textContent);
+      eq(sv.join("|"), "0|3|4|4:40", "이번 달 완료 · 올해 완료 · 올해 ULD · 평균 소요(완료 3건)");
+      eq(qa(e, ".sp-up-row").map(b => b.dataset.sp).join(","), "r5,r6", "예정 = 날짜순"); ok(q(e, '.sp-up-row.is-late[data-sp="r5"]'), "지난 예정");
+      eq(qa(e, ".sp-m").length, 12); eq(q(e, '.sp-m[data-spm="03"] b').textContent, "2", "3월 완료 2"); ok(q(e, '.sp-m[data-spm="12"] em'), "12월 예정 표시");
+      eq(qa(e, ".sp-tbl tbody tr").length, 6, "기본 = 올해"); eq(qa(e, ".sp-tbl tbody tr")[0].dataset.sp, "r6", "최근 먼저");
+      ok(/0:00|2:30/.test(q(e, '.sp-tbl tr[data-sp="r7"]').textContent) && q(e, '.sp-tbl tr[data-sp="r7"]').textContent.includes("2:30"), "자정 넘김 소요");
+      ok(q(e, '.sp-tbl tr[data-sp="r4"]').classList.contains("is-cancel"));
+      q(e, '[data-sps="cancel"]').click(); eq(qa(e, ".sp-tbl tbody tr").length, 1, "취소만");
+      q(e, '[data-sps=""]').click(); q(e, '.sp-m[data-spm="03"]').click(); eq(qa(e, ".sp-tbl tbody tr").length, 2, "3월");
+      ok(/2026년 3월 완료 기준/.test(q(e, ".sp-sum").textContent) && /RAP 1 · RKN 1/.test(q(e, ".sp-sum").textContent));
+      q(e, '[data-spy=""]').click(); eq(qa(e, ".sp-m").length, 0, "전체 = 월 막대 없음"); eq(qa(e, ".sp-tbl tbody tr").length, 7);
+      const qi = q(e, "#sp-q"); qi.value = "00000003"; qi.dispatchEvent(new e.w.Event("input", { bubbles: true }));
+      ok(q(e, "#sp-q") === qi, "검색칸 그대로"); eq(qa(e, ".sp-tbl tbody tr").length, 1, "하이픈 없이 운송장");
+      qi.value = "다라"; qi.dispatchEvent(new e.w.Event("input", { bubbles: true })); eq(qa(e, ".sp-tbl tbody tr").length, 1, "화주");
+      q(e, '.sp-tbl tr[data-sp="r3"]').click(); ok(/000-00000003/.test(q(e, "#modal-box").textContent) && q(e, '#modal-box [data-act="edit"]'), "보기 · 수정");
+      q(e, '#modal-box [data-act="cancel"]').click();
+      eq(e.w.SemisSpBook.stats().up, 1, "메뉴 숫자 = 오늘 이후 예정");
+      const m = sbEnv("manager"); go(m, "sp-book");
+      ok(!q(m, "#sp-add") && q(m, "#sp-out"), "manager: 등록 없음 · 보고서는 있음");
+      q(m, '[data-sp="r5"]').click(); ok(!q(m, '#modal-box [data-act="edit"]') && !q(m, '#modal-box [data-act="done"]'), "manager 보기만");
+      eq(e.errors.length + m.errors.length, 0, e.errors.concat(m.errors).join("|")); e.w.close(); m.w.close();
+    });
+
+    t("SB03 입력: 정리 저장(운송장 · 편명 · 대리점 대문자 · 시각) · 도착 넣으면 완료 · 같은 날 같은 운송장은 한 번 더 · 예정 → 완료 입력 · 삭제", () => {
+      const e = sbEnv(); go(e, "sp-book");
+      q(e, "#sp-add").click();
+      const set = (k, v) => { const el = q(e, "#sp-" + k); el.value = v; el.dispatchEvent(new e.w.Event("change", { bubbles: true })); };
+      set("date", "2026-12-10"); set("ref", "000 0000 0010"); set("flight", " kj182 / 10dec"); set("rkn", "2"); set("agent", "ddd"); set("shipper", "마바"); set("dep", "09:00");
+      eq(q(e, "#sp-status").value, "plan", "새 예약 = 예정");
+      clickOk(e);
+      const r = e.S.data.spBook.find(x => x.ref === "000-00000010");
+      ok(r && r.flight === "KJ182/10DEC" && r.agent === "DDD" && r.rkn === 2 && r.rap === 0 && r.dep === "09:00" && r.status === "plan" && r.at && r.id, JSON.stringify(r));
+      q(e, '.sp-up-row[data-sp="' + r.id + '"]').click(); q(e, '#modal-box [data-act="done"]').click();
+      eq(q(e, "#sp-status").value, "done", "완료 입력 = 완료로 열림"); set("arr", "13:30"); clickOk(e);
+      eq(r.status + "|" + r.arr, "done|13:30");
+      q(e, '.sp-tbl tr[data-sp="r6"]').click(); q(e, '#modal-box [data-act="edit"]').click();
+      set("arr", "16:00"); eq(q(e, "#sp-status").value, "done", "도착 넣으면 완료"); q(e, '#modal-box [data-act="cancel"]').click();
+      eq(e.S.data.spBook.find(x => x.id === "r6").status, "plan", "취소하면 그대로");
+      q(e, "#sp-add").click(); set("date", "2026-12-07"); set("ref", "000-00000006"); set("agent", "BBB");
+      const n0 = e.S.data.spBook.length;
+      clickOk(e); eq(e.S.data.spBook.length, n0, "중복 경고"); ok(q(e, "#modal-box #sp-ref"), "창 그대로");
+      clickOk(e); eq(e.S.data.spBook.length, n0 + 1, "한 번 더 누르면 저장");
+      q(e, "#sp-add").click(); set("date", ""); clickOk(e); eq(e.S.data.spBook.length, n0 + 1, "날짜 없음");
+      set("date", "2026-12-11"); clickOk(e); eq(e.S.data.spBook.length, n0 + 1, "운송장 · 대리점 둘 다 없음");
+      q(e, '#modal-box [data-act="cancel"]').click();
+      q(e, '.sp-tbl tr[data-sp="r4"]').click(); q(e, '#modal-box [data-act="edit"]').click(); q(e, '#modal-box [data-act="del"]').click();
+      const yes = q(e, "#modal-box [data-act=ok]"); ok(yes && /지울까요/.test(q(e, "#modal-box").textContent), "확인 창"); yes.click();
+      ok(!e.S.data.spBook.some(x => x.id === "r4"), "삭제");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("SB04 기간 · PDF 보고서: 월 · 분기 · 연 · 기간(거꾸로 넣으면 바로) · A4 가로 · 요약은 완료 기준 · 월별 · 대리점 · 화주(㈜ 묶음) · 내역(취소 흐리게) · 기간 창", () => {
+      const e = sbEnv(); const B = e.w.SemisSpBook;
+      const pm = B.period("m", "2026-02"); eq([pm.from, pm.to, pm.label, pm.slug].join("|"), "2026-02-01|2026-02-28|2026년 2월|2026-02");
+      const pq = B.period("q", "2026", 1); eq([pq.from, pq.to, pq.label].join("|"), "2026-01-01|2026-03-31|2026년 1분기");
+      const pr = B.period("r", "2026-12-31", "2025-12-01"); eq([pr.from, pr.to].join("|"), "2025-12-01|2026-12-31");
+      eq(B.monthsIn(pr).length, 13); eq(B.rowsIn(pq).map(r => r.id).join(","), "r2,r3,r7");
+      const html = B.reportHTML(B.period("y", "2026"));
+      ok(/@page\{size:A4 landscape/.test(html), "A4 가로");
+      const doc = new e.w.DOMParser().parseFromString(html, "text/html");
+      eq(doc.querySelector(".kpi b").textContent, "3건", "완료 3");
+      eq(doc.querySelectorAll(".two table")[0].querySelectorAll("tbody tr").length, 12, "월 12줄");
+      const ag = Array.from(doc.querySelectorAll(".stack table")[0].querySelectorAll("tbody tr")).map(tr => tr.textContent.replace(/\s+/g, ""));
+      ok(ag[0].startsWith("AAA1") || ag[0].startsWith("BBB1") || ag[0].startsWith("CCC1"), ag.join(","));
+      const sh = Array.from(doc.querySelectorAll(".stack table")[1].querySelectorAll("tbody tr")).map(tr => tr.textContent.replace(/\s+/g, ""));
+      eq(sh[0], "가나바이오266.7%", "㈜ 묶음");
+      eq(doc.querySelectorAll(".detail tbody tr").length, 6); eq(doc.querySelectorAll(".detail tr.cx").length, 1, "취소 흐리게");
+      ok(!/<script/i.test(html), "스크립트 없음");
+      go(e, "sp-book"); q(e, "#sp-out").click();
+      ok(/2026년 · 6건 \(완료 3 · 취소 1 · 예정 2\)/.test(q(e, "#sp-pinfo").textContent), q(e, "#sp-pinfo").textContent);
+      q(e, '#modal-box [data-pk="m"]').click(); const sm = q(e, "#sp-pm"); sm.value = "01"; sm.dispatchEvent(new e.w.Event("change"));
+      ok(/내역 없음/.test(q(e, "#sp-pinfo").textContent) && q(e, '#modal-box [data-act="pdf"]').disabled && q(e, '#modal-box [data-act="xlsx"]').disabled, "없으면 못 누름");
+      q(e, '#modal-box [data-pk="q"]').click(); eq(q(e, "#sp-py").value, "2026", "연도 유지");
+      ok(/1분기|4분기/.test(q(e, "#sp-pinfo").textContent));
+      q(e, '#modal-box [data-pk="r"]').click(); ok(q(e, "#sp-pf") && q(e, "#sp-pt"), "기간 입력");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    await ta("SB05 엑셀: 연도 시트(원래 2줄 머리 · 병합 + 소요 · 상태 · 완료 합계 수식) · 월별 집계 · 대리점 · 화주 — 날짜 · 시각 서식 · XML", async () => {
+      const e = sbEnv(); const B = e.w.SemisSpBook;
+      const sh = B.sheets(B.period("r", "2025-12-01", "2026-12-31"));
+      eq(sh.map(s => s.name).join("|"), "25년|26년|월별 집계|대리점 · 화주");
+      const y = sh[1];
+      eq(y.rows[0].map(c => c.v).join("|"), "구 분|날 짜|MAWB|편 명|LOOSE|ULD||대리점|화 주||ICN 터미널||소 요|상 태|비 고");
+      eq(y.rows[1].map(c => c.v).join("|"), "|||||RAP|RKN||社 名|지 역|출 발|도 착|||");
+      ok(y.merges.indexOf("F1:G1") >= 0 && y.merges.indexOf("I1:J1") >= 0 && y.merges.indexOf("K1:L1") >= 0, "머리 병합");
+      eq(y.rows.length, 2 + 6 + 1);
+      eq(y.rows[2][1].v, 46076, "2026-02-23 날짜 일련번호"); eq(y.rows[2][10].v, 540 / 1440, "출발 시각");
+      eq(y.rows[2][12].v, 280 / 1440, "소요"); eq(y.rows[2][13].v, "완료");
+      const tr = y.rows[8];
+      eq(tr[0].f, '"완료 "&COUNTIF(N3:N8,"완료")&"건"'); eq(tr[0].v, "완료 3건"); eq(tr[6].f, 'SUMIFS(G3:G8,N3:N8,"완료")'); eq(tr[6].v, 3);
+      const ms = sh[2].rows; eq(ms[3].map(c => c.v).join("|"), "월|완료|취소|예정|RAP|RKN|ULD 계|LOOSE|총 소요|평균 소요");
+      eq(ms[4][0].v, "2025.12"); eq(ms[4][6].f, "E5+F5"); eq(ms[ms.length - 1][1].f, "SUM(B5:B17)"); eq(ms[ms.length - 1][1].v, 4);
+      const ts = sh[3].rows; eq(ts[4][4].v, "가나바이오"); eq(ts[4][5].v, 3);
+      const u8 = await B.xlsx(sh);
+      const files = await e.w.SemisHwpx.unzip(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength));
+      const fm = {}; files.forEach(f => { fm[f.name] = f.data; });
+      ok(fm["xl/worksheets/sheet4.xml"] && fm["xl/styles.xml"], Object.keys(fm).join(","));
+      const td = new e.w.TextDecoder();
+      Object.keys(fm).filter(n => /\.xml$|\.rels$/.test(n)).forEach(n => {
+        const d = new e.w.DOMParser().parseFromString(td.decode(fm[n]), "application/xml");
+        ok(!d.getElementsByTagName("parsererror").length, "XML " + n);
+      });
+      const st = td.decode(fm["xl/styles.xml"]);
+      ok(st.includes('formatCode="[h]:mm"') && st.includes("formatCode=\"m&quot;월&quot; d&quot;일&quot;\""), "서식");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("SB06 서버 · 범위 · 위생: 권한표 spBook(2,3) · 메뉴 범위 · 검색 · 코드에 운송장 · 화주 실데이터 없음", () => {
+      eq(ACL.spBook.join(","), "2,3");
+      eq(JSON.stringify(SCOPE.MAP["sp-book"].own), '["spBook","docs"]');
+      const src = read("js/spbook.js");
+      ok(!/\b\d{3}-\d{4}\s?\d{4}\b|\b\d{3}-\d{8}\b/.test(src), "운송장 번호");
+      ok(!/셀트리온|삼성바이오|대웅|유한|한미약품|SK바이오|에스케이/.test(src), "화주 이름");
+      const e = sbEnv();
+      go(e, "sp-book"); ok(!q(e, "#view").textContent.includes("undefined"), "undefined 없음");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
   }
 
