@@ -73,6 +73,7 @@ const DESK_SYSTEM = `당신은 항공화물터미널 안전보안 부서의 문�
 - audit: 점검 · 심사 결과 통보, 지적사항
 - special: 특별보안검색 · 의심화물 등 보안 처리 활동 보고서
 - hardcopy: 손으로 쓴 점검 기록부 · 관리대장(월별 위해물품 관리대장 등)의 스캔본
+- contacts: 연락처 · 연락망 · 이메일 · 내선번호 명단처럼 사람(또는 부서 공용 메일)마다 연락처가 적힌 표
 - other: 그 밖
 형식:
 {"type": "", "title": "문서 제목", "summary": "핵심 2~3문장", "date": "문서 일자 또는 null", "org": "발신 · 작성 기관", "conf": 0~1,
@@ -82,7 +83,8 @@ const DESK_SYSTEM = `당신은 항공화물터미널 안전보안 부서의 문�
  "audit": {"auditId": "수검 id 또는 null", "body": "gov|foreign|internal", "org": "점검 기관", "kind": "점검 유형", "start": "", "end": "또는 null", "findings": [{"type": "car|rec|onsite|obs", "ref": "근거 조항", "text": "지적 내용", "due": "조치 기한 또는 null"}]} 또는 null,
  "case": {"type": "처리 유형 id", "date": "", "ref": "운송장(MAWB)", "flight": "편명", "pcs": "", "uld": "", "agent": "대리점", "shipper": "화주", "region": "지역", "start": "HH:MM", "end": "HH:MM", "by": "확인자", "result": "처리 결과", "note": ""} 또는 null,
  "hardcopy": {"tid": "기록부 양식 id 또는 null", "date": "기록한 기간 중 하루(월별 대장은 그 달 1일)", "result": "ok|ng", "count": 건수 또는 null, "note": "이상 · 특이사항"} 또는 null,
- "shelf": {"mod": "서가 화면 id", "grp": "묶음 id", "title": "보관 문서 이름", "date": ""} 또는 null}
+ "shelf": {"mod": "서가 화면 id", "grp": "묶음 id", "title": "보관 문서 이름", "date": ""} 또는 null,
+ "contacts": [{"unit": "소속(여러 단계면 ' > ' 로)", "name": "성명(부서 공용 메일 줄은 빈 문자열)", "rank": "직급", "role": "직책", "email": "", "ext": "내선", "office": "전화", "mobile": "휴대전화", "emp": "사번", "note": ""}]}
 규칙:
 - 문서에 적힌 사실만. 없는 값은 null 또는 "". 추측 금지. 날짜는 서기 YYYY-MM-DD, 연도가 없으면 기준일에 가까운 연도.
 - 해당 없는 항목은 빈 배열 또는 null. 한 문서에 여러 항목이 있으면 모두 채운다(예: 전파 통보에 회신 기한 → dissem 과 events 의 deadline).
@@ -92,6 +94,7 @@ const DESK_SYSTEM = `당신은 항공화물터미널 안전보안 부서의 문�
 - shelf 는 문서를 원본째 보관할 곳(점검 기록부 스캔 · 보고서 · 절차서 등). cert · notice 는 보통 null.
 - 점검표 · 체크리스트 · 심사 양식(빈 양식 포함)은 수검 · 점검 활동에 쓰는 문서다: type 은 보통 other, 묶음은 분명한 말로만 고르고 먼저 맞는 것을 쓴다 — AEO 인증 · 심사(수출입 안전관리 우수업체)는 audit · aeo, TSA · EU(ACC3) · 해외 당국 평가(자체 점검 아님)는 audit · foreign, 자체 '보안' 점검 · Self Audit 은 보안 기록부(분기 · Self Audit 은 화면 inspection · 묶음 quarterly, 월간은 inspection · monthly, 주기가 없으면 audit · misc — TSA · EU(ACC3) 자체 점검도 보안 기록부), 국토부 · 지방항공청(서울지방항공청 = 서항청 · 서지항) 항공보안 점검(자체보안계획 이행점검 포함)은 audit · gov, 항공안전 점검 · 심사 · 감독(항공안전감독관 · 운항 · 정비 감독)과 본부 정기 안전심사라고 분명히 적힌 것만 audit · checklist(평가표 · 교육 · 훈련 양식과 산업안전 · 소방 안전 점검은 checklist 아님), 그 밖(산업안전 · 소방 · 시설 안전 · '보안'이 없는 자체 점검 등)과 애매한 것은 audit · misc. 점검 · 심사 시행 계획(일정 · 대상 · 방법)은 audit · plan. 손으로 채운 기록부 스캔(hardcopy)은 기록부 쪽 서가를 고른다.
 - audit.findings.type: 시정조치 car, 개선권고 rec, 현장시정 onsite, 관찰사항 obs.
+- contacts 는 type 이 contacts 일 때만 채운다(다른 문서는 빈 배열). 표의 줄마다 하나, 적힌 그대로(번호 · 메일을 고치거나 만들지 않는다). 병합된 소속 칸은 아래 줄에도 같은 소속을 적는다.
 - summary · memo 에 전화번호 · 주민번호를 옮기지 않는다.`;
 
 /* fol = 범위 계정(시스템 설정 › 사용자 › 메뉴 범위)의 폴더별 [열람 등급, 올리기 등급] — 있으면 rank(0) 대신 이것으로 판정 */
@@ -363,7 +366,7 @@ async function deskRead(w: Who, body: Record<string, unknown>, origin: string): 
     } else return json({ ok: false, error: "unsupported" }, 200, origin);
   }
   blocks.push({ type: "text", text: deskCatalog(body.cat as Record<string, unknown>) + `\n\n파일 이름: ${name || "-"}\n첨부 문서를 판독해 JSON 으로만 답하세요.` });
-  const r = await askJSON("desk-read", apiKey, { max_tokens: 4000, system: DESK_SYSTEM, messages: [{ role: "user", content: blocks }] }, lowConf);
+  const r = await askJSON("desk-read", apiKey, { max_tokens: 8000, system: DESK_SYSTEM, messages: [{ role: "user", content: blocks }] }, lowConf);
   if (!r.ok) return r.res ? await aiFail("desk-read", r.res, r.model, origin) : json({ ok: false, error: r.parse ? "parse" : "ai" }, 200, origin);
   if (JSON.stringify(r.o).length > 120000) return json({ ok: false, error: "parse" }, 200, origin);
   return json({ ok: true, model: r.model, data: r.o }, 200, origin);

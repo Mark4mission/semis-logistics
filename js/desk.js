@@ -2,6 +2,8 @@
    화면은 공통 패널(지원 카드 · 상단바 · 시작 바 · 모바일 탭 · 어디서나 끌어다 놓기 · #/desk): 안전보안파트 [올리기 · 확인] [올린 문서 기록(A4 인쇄)] / 직원 [올리기] [내가 올린 문서].
    교육 이수증 → 이수 기록 + 다음 이수 기간 일정 / 공문 · 회의 · 행사 → 일정 / 전파 통보 → 보안 전파교육 / 점검 결과 → 수검 지적사항 /
    보안 처리 보고서 → 보안 처리 대장 / 기록부 · 대장 스캔 → 하드카피 집계 + 문서함 / 그 밖 → 문서함.
+   연락처 · 명단(엑셀 · CSV · 한글 · 워드 표)은 AI 없이 표를 읽어 업무 연락처 · 인원 관리와 대조한다(SemisContactIn) — 새로 · 빈 칸 채움만이면 바로 저장(되돌리기),
+   바뀜 · 파일에 없음이 있거나 직원 접수 · AI 판독(PDF · 사진)이면 확인 뒤 저장.
    DATA.desk = { cfg{ areas{ security, safety, industrial, dg } — 분야별 일정 담당(이름은 공용 DB 에만) },
      log[{ id, at, by, inbox?(직원 접수 id), file{ name, size, url, type }, status(reading|wait|done|kept), err, type, title, summary, ai(대기 중 판독 결과),
            acts[{ k, label, route }], doneAt, doneBy }] }
@@ -40,7 +42,7 @@
 
   const TYPES = {
     cert: ["교육 이수증", "green"], notice: ["공문 · 회의 · 행사", "blue"], dissem: ["전파 통보", "amber"], audit: ["점검 결과", "red"],
-    special: ["보안 처리 보고서", "blue"], hardcopy: ["기록부 · 대장 스캔", "gray"], other: ["기타 문서", "gray"]
+    special: ["보안 처리 보고서", "blue"], hardcopy: ["기록부 · 대장 스캔", "gray"], contact: ["연락처 · 명단", "blue"], other: ["기타 문서", "gray"]
   };
   const AREAS = [["security", "보안"], ["safety", "안전"], ["industrial", "산업안전"], ["dg", "위험물"]];
   /* 일정 색 — 회의 파랑 · 교육 초록 · 점검 · 심사 빨강 · 규정 · 절차 갈색 · 견학 · 참고 회색(일정관리 운영 기준) */
@@ -54,7 +56,8 @@
     case: { label: "보안 처리 대장", save: "보안 처리 대장에 저장", folder: "cases", route: "sec-cases" },
     hc: { label: "기록부 하드카피 확인", save: "하드카피 집계에 저장", folder: "", route: "inspection" },
     shelf: { label: "문서함", save: "문서함에 저장", folder: "docs", route: "" },
-    task: { label: "할 일", save: "Task 관리에 할 일로 저장", folder: "tasks", route: "tasks" }
+    task: { label: "할 일", save: "Task 관리에 할 일로 저장", folder: "tasks", route: "tasks" },
+    cx: { label: "연락처 · 명단", save: "연락처에 저장", folder: "", route: "phonebook" }
   };
   const ST = { reading: ["내용 확인 중", "amber"], wait: ["확인 대기", "blue"], done: ["저장됨", "green"], kept: ["보관", "gray"] };
   const FTYPES = { car: "시정조치", rec: "개선권고", onsite: "현장시정", obs: "관찰사항" };
@@ -119,7 +122,7 @@
     const ids = (xs) => xs.map(x => x.id);
     const cIds = ids(courses()), aIds = ids(audits()), tIds = ids(templates()), kIds = ids(caseTypes());
     const out = {
-      type: TYPES[o.type] ? o.type : "other", title: str(o.title, 120), summary: str(o.summary, 600), date: d(o.date), org: str(o.org, 60),
+      type: o.type === "contacts" ? "contact" : TYPES[o.type] ? o.type : "other", title: str(o.title, 120), summary: str(o.summary, 600), date: d(o.date), org: str(o.org, 60),
       conf: Math.max(0, Math.min(1, Number(o.conf) || 0)),
       certs: arr(o.certs, 60).map(c => {
         const h = Number(c.hours);
@@ -129,6 +132,8 @@
       }),
       events: arr(o.events, 20).map(e => ({ title: str(e.title, 120), start: d(e.start), end: d(e.end), time: hm(e.time), timeEnd: hm(e.timeEnd),
         place: str(e.place, 80), cat: CATS[e.cat] ? e.cat : "other", area: AREAS.some(a => a[0] === e.area) ? e.area : "", memo: str(e.memo, 200) })).filter(e => e.title && e.start),
+      contacts: arr(o.contacts, 600).map(c => ({ unit: str(c.unit, 80), name: str(c.name, 30), rank: str(c.rank, 30), role: str(c.role, 30), email: str(c.email, 120),
+        ext: str(c.ext, 30), office: str(c.office, 40), mobile: str(c.mobile, 30), emp: str(c.emp, 20), note: str(c.note, 80) })).filter(c => c.name || c.email || c.office || c.ext || c.mobile),
       dissem: null, audit: null, case: null, hardcopy: null, shelf: null
     };
     if (isObj(o.dissem) && str(o.dissem.title)) out.dissem = { kind: dissemKinds().indexOf(o.dissem.kind) >= 0 ? o.dissem.kind : "", title: str(o.dissem.title, 160), due: d(o.dissem.due) };
@@ -222,6 +227,11 @@
     if (!shelfOk(mod, grp)) return null;
     return { mod, grp, title: (ai && ai.title) || "", date: (ai && ai.date) || "" };
   }
+  /* 연락처 · 명단 — 대조안(SemisContactIn.plan)을 줄 하나로. 저장할 곳을 바꾸면 다시 대조한다 */
+  function cxAct(parsed, on, target) {
+    const pl = SemisContactIn.plan(parsed, target ? { target } : {});
+    return { id: aid(), k: "cx", on, parsed, target: pl.target, pl };
+  }
   function plan(ai, name) {
     ai = ai || clean({});
     const T = ai.type, out = [];
@@ -248,6 +258,10 @@
     }
     if (ai.case) out.push(Object.assign({ id: aid(), k: "case", on: T === "special" }, ai.case, { date: ai.case.date || ai.date }));
     if (ai.hardcopy) out.push(Object.assign({ id: aid(), k: "hc", on: T === "hardcopy" && !!ai.hardcopy.tid }, ai.hardcopy, { date: ai.hardcopy.date || ai.date }));
+    if (ai.contacts && ai.contacts.length && window.SemisContactIn) {
+      const px = SemisContactIn.fromRows(ai.contacts, { title: ai.title, name });
+      if (px) out.push(cxAct(px, T === "contact"));
+    }
     const sh = ai.shelf || (T === "other" ? guessShelf(ai, name) : null);
     if (sh || T === "hardcopy" || T === "other") out.push(shelfAct(sh, (T === "hardcopy" || T === "other") && !!sh, ai));
     return out;
@@ -275,6 +289,9 @@
         return "";
       }
       case "shelf": return !shelfOk(a.mod, a.grp) ? "문서함 위치(화면 · 묶음)를 고르세요." : !norm(a.title) ? "문서 이름을 입력하세요." : "";
+      case "cx":
+        if (!a.pl || !a.pl.items.some(i => i.on)) return a.pl && !a.pl.items.length ? "바뀐 것이 없습니다. '보관만 하기'를 누르세요." : "저장할 항목을 하나 이상 고르세요.";
+        return a.pl.isNew && !norm(a.pl.newName) ? "새 구역 이름을 입력하세요." : "";
       case "task":
         if (!norm(a.t)) return "할 일 내용을 입력하세요.";
         if (a.due && !realDay(a.due)) return "날짜를 바르게 입력하세요.";
@@ -286,6 +303,11 @@
   /* 형식만 맞는 날(2026-13-01 · 02-30)은 할 일 칸 정리(SemisTasks.norm)가 말없이 비우므로 저장 전에 막는다 */
   const realDay = (s) => { const n = Date.parse(s + "T00:00:00Z"); return isISO(s) && !isNaN(n) && new Date(n).toISOString().slice(0, 10) === s; };
   const folderFor = (a) => (a.k === "shelf" ? (a.ssi ? "docs-ssi" : "docs") : (a.k === "event" || a.k === "task") && !a.file ? "" : KINDS[a.k].folder);
+  /* 되돌리기 기록은 30일까지만(이전 값 · 지운 줄이 들어 있으므로) */
+  function pruneUndo() {
+    const lim = Date.now() - 30 * 864e5;
+    logs().forEach(x => { if (x.undo && Date.parse(x.doneAt || x.at || 0) < lim) delete x.undo; });
+  }
   const pickColor = (cat) => (CATS[cat] || CATS.other)[1];
   function schedRec(o) {
     return Object.assign({ memo: "", memoHtml: "", end: o.start, allDay: true, time: "", timeEnd: "", color: "blue", assignee: "", vehicle: false, room: false,
@@ -407,6 +429,10 @@
           ssi: !!a.ssi, mids: [], files: fileArr(a), src: "desk", at: nowS, by }, sum ? { sum } : {}));
         const m = shelfMods().find(x => x.mod === a.mod);
         out.push({ k: "shelf", label: "문서함 · " + (m ? m.label : a.mod) + " › " + (window.SemisDocs ? SemisDocs.labelOf(a.mod, a.grp) : a.grp), route: a.mod });
+      } else if (a.k === "cx") {
+        const r = SemisContactIn.commit(a.pl);
+        if (e) e.undo = (Array.isArray(e.undo) ? e.undo : []).concat(r.ops);
+        out.push({ k: "cx", label: r.label, route: r.route });
       } else if (a.k === "task") {
         const f = files[folderFor(a)];
         const tk = SemisTasks.make({ t: a.t, due: a.due, time: a.time, place: a.place, who: csv(a.who), teams: csv(a.teams), memo: a.memo,
@@ -489,6 +515,14 @@
   async function read(id, x) {
     const e0 = findLog(id);
     if (!e0) return;
+    /* 연락처 · 명단 표 — AI 를 부르지 않고 표를 직접 읽는다. 연락처 표가 아니면 아래 판독으로 */
+    if (window.SemisContactIn && x.file && SemisContactIn.can(e0.file && e0.file.name)) {
+      busy[id] = "read"; repaint();
+      let cx = null;
+      try { cx = await SemisContactIn.readFile(x.file); } catch (er) { cx = null; }
+      delete busy[id];
+      if (cx) { contactRead(id, e0, cx); return; }
+    }
     if (x.mode === "none") {
       e0.status = "wait"; e0.ai = null;
       e0.err = SemisDocRead.whyText ? SemisDocRead.whyText(x) : "내용을 읽지 못했습니다.";
@@ -518,6 +552,44 @@
     else { e.ai = null; e.err = err; setMood("alert"); }
     delete drafts[id]; delete fixOpen[id]; delete busy[id];
     SeMIS.save(); repaint();
+  }
+  const cxWho = (cx) => {
+    const ps = cx.src === "rosterxls" ? (cx.rx && cx.rx.people || []).length : cx.rows.filter(x => x.kind === "person").length;
+    const sh = cx.rows.filter(x => x.kind === "shared").length;
+    return ps + "명" + (sh ? " · 공용 " + sh : "");
+  };
+  /* 연락처 표를 읽은 뒤 — 새로 · 빈 칸 채움만이면 바로 저장(안전보안파트가 직접 올린 표만), 아니면 확인 대기 */
+  function contactRead(id, e0, cx) {
+    const e = findLog(id) || (V().log.unshift(e0), e0);
+    const pl = SemisContactIn.plan(cx);
+    Object.assign(e, { status: "wait", type: "contact", title: (cx.title ? cx.title + " " : "") + (cx.src === "rosterxls" ? "인원 현황" : "연락처"),
+      summary: cxWho(cx) + " — " + SemisContactIn.summary(pl), cx });
+    delete e.ai; delete e.err; delete e.info;
+    delete drafts[id]; delete fixOpen[id];
+    if (pl.auto && !e.inbox && canW()) {
+      const r = SemisContactIn.commit(pl);
+      pruneUndo();
+      Object.assign(e, { status: "done", acts: [{ k: "cx", label: r.label, route: r.route }], undo: r.ops, doneAt: new Date().toISOString(), doneBy: me() });
+      delete e.cx;
+      setMood("happy");
+      SeMIS.save(); repaint();
+      try { SeMIS.renderView(); } catch (er) { /* 뒤 화면만 영향 */ }
+      toast("연락처를 저장했습니다 — " + r.label, false, { label: "되돌리기", run: () => undoLog(id) });
+      return;
+    }
+    SeMIS.save(); repaint();
+  }
+  /* 연락처 저장 되돌리기 — 그 사이 다른 사람이 고친 칸은 그대로 */
+  function undoLog(id) {
+    const e = findLog(id);
+    if (!e || !Array.isArray(e.undo) || !e.undo.length || !window.SemisContactIn) { toast("되돌릴 기록이 없습니다.", true); return; }
+    const r = SemisContactIn.undo(e.undo);
+    delete e.undo;
+    e.undone = new Date().toISOString();
+    e.acts = (e.acts || []).map(a => (a.k === "cx" ? Object.assign({}, a, { label: a.label + " — 되돌림" }) : a));
+    SeMIS.save(); repaint();
+    try { SeMIS.renderView(); } catch (er) { /* 뒤 화면만 영향 */ }
+    toast(r.miss ? "되돌렸습니다 — 그 사이 바뀐 " + r.miss + "곳은 건너뛰었습니다." : "되돌렸습니다.");
   }
   /* 다시 읽기 — 저장된 원본을 받아 글을 다시 뽑는다(직원 접수를 가져올 때도 이 길) */
   async function reread(id) {
@@ -572,7 +644,8 @@
     const fresh = (Array.isArray(D().docs) ? D().docs : []).filter(d => d && d.id && !had.has(d.id)).map(d => d.id);
     const cur = findLog(id) || e;
     Object.assign(cur, { status: "done", acts: done, doneAt: new Date().toISOString(), doneBy: me() });
-    delete cur.ai; delete cur.err; delete cur.info;
+    delete cur.ai; delete cur.err; delete cur.info; delete cur.cx;
+    if (done.some(x => x.k === "cx")) pruneUndo();
     delete drafts[id]; delete fixOpen[id]; delete busy[id];
     setMood("happy");
     SeMIS.save(); repaint();
@@ -580,8 +653,10 @@
     closeInbox(cur, "done");
     const go = done.find(x => x.route && goOk(x.route));
     const where = Array.from(new Set(done.map(x => (KINDS[x.k] || {}).label).filter(Boolean)));
-    toast("저장했습니다 — " + (where.length > 2 ? where.slice(0, 2).join(" · ") + " 외 " + (where.length - 2) + "곳" : where.join(" · ")), false,
-      go ? { label: "바로 가기", run: () => { close(); SeMIS.navigate(go.route); } } : null);
+    const cxDone = done.find(x => x.k === "cx");
+    toast("저장했습니다 — " + (cxDone ? cxDone.label : where.length > 2 ? where.slice(0, 2).join(" · ") + " 외 " + (where.length - 2) + "곳" : where.join(" · ")), false,
+      cxDone && Array.isArray(cur.undo) && cur.undo.length ? { label: "되돌리기", run: () => undoLog(id) } : go ? { label: "바로 가기", run: () => { close(); SeMIS.navigate(go.route); } } : null);
+    if (cxDone) { try { SeMIS.renderView(); } catch (er) { /* 뒤 화면만 영향 */ } }
     if (fresh.length && window.SemisDocs && SemisDocs.askOld) SemisDocs.askOld(fresh);
   }
   const goOk = (route) => { const mn = SeMIS.menuForModule && SeMIS.menuForModule(route); return !!(mn && SeMIS.navVisible(mn) && SeMIS.hasModule(route)); };
@@ -606,7 +681,7 @@
       SeMIS.save(); repaint();
     });
   }
-  const draftOf = (e) => drafts[e.id] || (drafts[e.id] = plan(e.ai || null, e.file && e.file.name));
+  const draftOf = (e) => drafts[e.id] || (drafts[e.id] = e.cx && window.SemisContactIn ? [cxAct(e.cx, true)] : plan(e.ai || null, e.file && e.file.name));
   const stale = (e) => e.status === "reading" && !busy[e.id] && Date.now() - Date.parse(e.at || 0) > STALE_MS;
 
   /* ── 직원 접수(안전보안파트 미만) — desk-in/ 에 올리고 비공개 접수함에 한 줄. 안전보안파트 화면이 가져가 판독한다 ── */
@@ -750,6 +825,7 @@
           + sel(a, "grp", "묶음", opt("", "선택", a.grp) + (m ? m.groups.map(g => opt(g.id, g.label, a.grp)).join("") : ""))
           + inp(a, "title", "문서 이름", "", true) + inp(a, "date", "문서 일자", "date") + inp(a, "org", "기관") + ck(a, "ssi", "민감보안정보");
       }
+      case "cx": return cxBody(a);
       case "task":
         return fld("내용", `<textarea data-f="t" rows="2" maxlength="300">${esc(a.t)}</textarea>`, true) + inp(a, "due", "날짜", "date") + inp(a, "time", "시각", "time")
           + inp(a, "place", "장소", "", true) + fld("담당", `<input data-f="who" value="${esc(a.who)}" list="dk-dl-as" autocomplete="off">`) + inp(a, "teams", "관련 팀")
@@ -781,24 +857,67 @@
         return [(m ? m.label : "화면 미정") + (a.grp && window.SemisDocs ? " › " + SemisDocs.labelOf(a.mod, a.grp) : ""), norm(a.title)].filter(Boolean).join(" · ") + (a.ssi ? " · 민감보안정보" : "");
       }
       case "task": return [d(a.due) + (isISO(a.due) && isHM(a.time) ? " " + a.time : ""), norm(a.t), norm(a.who) ? "담당 " + norm(a.who) : ""].filter(Boolean).join(" · ");
+      case "cx": {
+        const pl = a.pl, on = pl.items.filter(i => i.on);
+        const lb = pl.isNew ? "업무 연락처 › 새 구역 " + (norm(pl.newName) || "") : pl.targetLabel;
+        return lb + " · " + (on.length ? on.length + "건 — " + SemisContactIn.summary({ items: on }) : "고른 항목 없음");
+      }
       default: return "";
     }
+  }
+  /* 연락처 대조 — 묶음(바뀜 · 파일에 없음 · 다른 화면 · 새로 · 빈 칸 채움)마다 체크. 새로 · 채움이 많으면 접어 둔다 */
+  const CX_ORDER = ["chg", "del", "also", "add", "fill"];
+  const CX_HINT = { del: "체크한 줄은 목록에서 지웁니다", also: "같은 사람의 옛 번호 · 메일" };
+  function cxBody(a) {
+    const pl = a.pl, ts = SemisContactIn.targets(a.parsed);
+    const head = sel(a, "target", "저장할 곳", ts.map(t => opt(t.id, t.label, pl.isNew ? "_new" : pl.target)).join(""), true, true)
+      + (pl.isNew ? fld("새 구역 이름", `<input data-f="newName" value="${esc(pl.newName || "")}" maxlength="40">`, true) : "")
+      + (pl.partial && pl.items.some(i => i.sec === "del") ? `<p class="dk-note">${pl.kind === "roster" ? "파일이 이 파트 · 소속의 일부만 담고 있어" : "파일이 이 구역의 일부만 담고 있어"} '파일에 없음'은 체크하지 않았습니다.</p>` : "");
+    if (!pl.items.length) return head + `<p class="dk-note">지금 자료와 같습니다. 바뀐 것이 없습니다.</p>`;
+    const li = (i) => `<li><label class="dkx-i${i.warn ? " is-warn" : ""}"><input type="checkbox" data-ci="${esc(i.id)}"${i.on ? " checked" : ""}>
+      <span class="dkx-w"><b>${esc(i.who)}</b><span class="dkx-f">${esc(i.what)}</span></span>
+      <span class="dkx-v">${i.from ? `<s>${esc(i.from)}</s>` : ""}${i.from && i.to ? `<span aria-hidden="true">→</span><span class="sr-only">에서</span>` : ""}${i.to ? `<span>${esc(i.to)}</span>` : ""}${i.warn ? ui.chip(i.warn, "amber") : ""}</span></label></li>`;
+    return head + CX_ORDER.map(k => {
+      const xs = pl.items.filter(i => i.sec === k);
+      if (!xs.length) return "";
+      const n = xs.filter(i => i.on).length, fold = (k === "add" || k === "fill") && xs.length > 6;
+      const list = `<ul class="dkx-l">${xs.map(li).join("")}</ul>`;
+      return `<section class="dkx-sec" data-sec="${k}"><div class="dkx-h"><label class="dkx-all"><input type="checkbox" data-cs="${k}"${n === xs.length ? " checked" : ""}${n && n < xs.length ? ' data-mixed="1"' : ""}>
+        <b>${esc(SemisContactIn.SEC[k])}</b><span class="mono">${n === xs.length ? xs.length : n + " / " + xs.length}</span></label>${CX_HINT[k] ? `<small>${esc(CX_HINT[k])}</small>` : ""}</div>
+        ${fold ? `<details class="dkx-d"><summary>${xs.length}건 보기</summary>${list}</details>` : list}</section>`;
+    }).join("");
   }
   function actHTML(e, a) {
     const msg = a.on ? check(a) : "";
     const dup = a.k === "cert" && a.pid !== "_new" && dupRec(a.pid, a.cid, a.date);
     const olds = a.k === "shelf" && a.on && shelfOk(a.mod, a.grp) ? olderOf(a, e) : 0;
-    const open = !!((fixOpen[e.id] || {})[a.id]) || !!msg;
+    const fx = (fixOpen[e.id] || {})[a.id];
+    const open = !!fx || !!msg || (fx === undefined && a.k === "cx" && a.pl.items.some(i => i.sec === "chg" || i.sec === "del" || i.sec === "also" || i.warn));
     return `<div class="dkc-row${a.on ? " on" : ""}" data-aid="${esc(a.id)}">
       <div class="dkc-rh"><label class="dkc-ck"><input type="checkbox" data-f="on"${a.on ? " checked" : ""}>
         <span class="dkc-rt"><b>${esc(KINDS[a.k].save)}</b><small>${esc(rowSub(a))}</small></span></label>
         ${dup ? ui.chip("이미 등록된 기록", "amber") : ""}${olds ? ui.chip("이전 판 " + olds + "건", "amber") : ""}${msg ? `<span class="dkc-need">${icon("alert", 14)}${esc(msg)}</span>` : ""}
         <button type="button" class="btn btn-ghost dkc-fix" data-fix aria-expanded="${open}">${icon(open ? "chevup" : "edit", 16)}<span>${open ? "접기" : "고치기"}</span></button></div>
-      <div class="dk-ab"${open ? "" : " hidden"}>${actBody(a)}</div></div>`;
+      <div class="dk-ab${a.k === "cx" ? " dkx" : ""}"${open ? "" : " hidden"}>${actBody(a)}</div></div>`;
   }
   /* 한 문장 확인 — 판독 결과에서 핵심 값만 강조 */
+  function cxSay(a, title, k) {
+    const c = SemisContactIn.summary({ items: a.pl.items }), cnt = a.pl.counts || {};
+    const ps = a.parsed.src === "rosterxls" ? (a.parsed.rx && a.parsed.rx.people || []).length : a.parsed.rows.filter(x => x.kind === "person").length;
+    const sh = a.parsed.rows.filter(x => x.kind === "shared").length;
+    return (title ? k(title) + " " : "") + (a.parsed.src === "rosterxls" ? "인원 현황" : "연락처") + " 명단입니다. " + k(ps + "명") + (sh ? " · 공용 " + k(sh + "곳") : "") + "을 읽었습니다."
+      + (a.pl.items.length ? " " + k(a.pl.isNew ? "업무 연락처 › 새 구역" : a.pl.targetLabel) + " 자료와 대조하니 " + c + "입니다." : " 지금 자료와 같습니다.")
+      + (cnt.chg || cnt.del || cnt.also ? " 바뀌는 값과 지울 줄을 확인해 주세요." : "");
+  }
   function sayHTML(e, acts) {
-    const ai = e.ai, k = (s) => `<mark class="dkc-k">${esc(s)}</mark>`;
+    const cxa = acts.find(a => a.k === "cx");
+    const k = (s) => `<mark class="dkc-k">${esc(s)}</mark>`;
+    if (e.cx && cxa) {
+      const n = acts.filter(a => a.on).length;
+      return `<div class="dkc-say"><span class="dkc-owl" aria-hidden="true">${window.SemisOwl ? SemisOwl.svg("idle", 36) : ""}</span><div><p class="dkc-s">${cxSay(cxa, e.cx.title, k)}${n ? " 아래 " + k(n + "곳") + "에 저장할까요?" : ""}</p>
+        <p class="dkc-sum">표를 바로 읽었습니다(AI 사용 안 함).</p></div></div>`;
+    }
+    const ai = e.ai;
     if (!ai) return "";
     let s = "";
     const T = ai.type;
@@ -815,6 +934,7 @@
       s = k([ai.audit.org || ai.org, ai.audit.kind].filter(Boolean).join(" ") || "점검") + " 결과입니다." + (n ? " 지적사항 " + k(n + "건") + "이 있습니다." : "");
     } else if (T === "special" && ai.case) { const t = caseTypes().find(x => x.id === ai.case.type); s = k(t ? t.label : "보안 처리") + " 보고서입니다." + (ai.case.date ? " 처리일은 " + k(dot(ai.case.date)) + "입니다." : ""); }
     else if (T === "hardcopy" && ai.hardcopy) { const t = tplOf(ai.hardcopy.tid); s = k(t ? t.name : "기록부") + " 스캔입니다."; }
+    else if (T === "contact" && cxa) s = cxSay(cxa, ai.title, k);
     else s = ai.title ? k(ai.title) + " 문서입니다." : "";
     const n = acts.filter(a => a.on).length;
     s += n ? " 아래 " + k(n + "곳") + "에 저장할까요?" : " 저장할 곳을 고르거나 '보관만 하기'를 누르세요.";
@@ -893,7 +1013,7 @@
         <td class="mono">${esc(dot(String(e.at || "").slice(0, 10)))}<div class="cell-sub">${esc(e.by || "")}${e.inbox ? " · 직원 접수" : ""}</div></td>
         <td><a class="nb-file" href="${esc(e.file.url)}" target="_blank" rel="noopener" data-name="${esc(e.file.name)}">${esc(e.file.name)}</a></td>
         <td>${ty ? ui.chip(ty[0], ty[1]) : "-"}</td><td data-role="title">${esc(e.title || "-")}</td>
-        <td>${(e.acts || []).length ? (e.acts || []).map(a => `<button type="button" class="dk-go" data-go="${esc(a.route || "")}">${esc(a.label)}</button>`).join("") : '<span class="cell-sub">보관</span>'}</td>
+        <td>${(e.acts || []).length ? (e.acts || []).map(a => `<button type="button" class="dk-go" data-go="${esc(a.route || "")}">${esc(a.label)}</button>`).join("") : '<span class="cell-sub">보관</span>'}${Array.isArray(e.undo) && e.undo.length && canW() ? `<button type="button" class="link-btn dk-undo no-print" data-undo="${esc(e.id)}">되돌리기</button>` : ""}</td>
         <td class="mono">${esc(dot(String(e.doneAt || "").slice(0, 10)))}<div class="cell-sub">${esc(e.doneBy || "")}</div></td></tr>`; }).join("")}</tbody></table></div>`
         : ui.empty("올린 문서 기록이 없습니다.")}`;
   }
@@ -936,7 +1056,8 @@
         <ul class="dkc-ex no-print" aria-label="올리면 이렇게 정리됩니다">
           <li><b>교육 이수증</b><span>교육 기록 + 다음 교육 일정</span></li>
           <li><b>공문 · 회의 통보</b><span>일정</span></li>
-          <li><b>점검 결과</b><span>수검 · 지적사항</span></li></ul>`
+          <li><b>점검 결과</b><span>수검 · 지적사항</span></li>
+          <li><b>연락처 · 명단 엑셀</b><span>업무 연락처 · 인원 관리</span></li></ul>`
       + (temp.length || pd.length ? `<section class="dk-queue" aria-label="확인 대기">
           ${temp.map(t => `<article class="dk-item is-up"><header class="dk-ih">${icon("doc", 18)}<span class="dk-fn">${esc(t.name)}</span><small class="mono">${esc(fmtSize(t.size))}</small>${ui.chip("올리는 중", "amber")}</header></article>`).join("")}
           ${pd.map(itemHTML).join("")}</section>`
@@ -962,6 +1083,8 @@
     if (f === "place" && ROOM(v)) a.room = true;
     if (f === "mod") a.grp = "";
     if (f === "cid") { const c = courseOf(v); a.sched = !!(c && Number(c.cycle) > 0); }
+    if (a.k === "cx" && f === "target") { const nm = a.pl.newName; a.pl = SemisContactIn.plan(a.parsed, { target: v, newName: nm }); }
+    if (a.k === "cx" && f === "newName") { a.pl.newName = String(v).slice(0, 40); return; }
     a[f] = v;
   }
   function wire(root) {
@@ -979,6 +1102,7 @@
     const ar = $("#dk-areas", root); if (ar) ar.onclick = areasForm;
     $$("[data-dks]", root).forEach(b => b.onclick = () => { filterS = b.dataset.dks; if (isOpen()) SemisPanel.refresh(PID); });
     $$("[data-go]", root).forEach(b => b.onclick = () => { if (!b.dataset.go) return; close(); SeMIS.navigate(b.dataset.go); });
+    $$("[data-undo]", root).forEach(b => b.onclick = () => confirmModal("이 문서로 저장한 연락처를 저장 전으로 되돌립니다. 그 사이 다른 사람이 고친 칸은 그대로 둡니다.", () => undoLog(b.dataset.undo)));
     $$("[data-cancel]", root).forEach(b => b.onclick = () => cancelMine(b.dataset.cancel));
     $$("[data-tab-mine]", root).forEach(b => b.onclick = () => SemisPanel.setTab(PID, "mine"));
     $$(".dk-item[data-dk]", root).forEach(wireItem);
@@ -1004,6 +1128,13 @@
         if (f) f[el.dataset.ff] = el.type === "checkbox" ? el.checked : el.value;
         return;
       }
+      if ((el.dataset.ci || el.dataset.cs) && a.k === "cx") {
+        if (ev.type !== "change") return;
+        if (el.dataset.ci) { const it = a.pl.items.find(i => i.id === el.dataset.ci); if (it) it.on = el.checked; }
+        else a.pl.items.forEach(i => { if (i.sec === el.dataset.cs) i.on = el.checked; });
+        repaintCard('[data-aid="' + a.id + '"] [data-' + (el.dataset.ci ? 'ci="' + el.dataset.ci : 'cs="' + el.dataset.cs) + '"]');
+        return;
+      }
       if (!el.dataset.f) return;
       setField(a, el);
       if (ev.type === "change" && (el.hasAttribute("data-re") || el.dataset.f === "on" || el.dataset.f === "area"))
@@ -1015,6 +1146,7 @@
     };
     card.addEventListener("input", onEdit);
     card.addEventListener("change", onEdit);
+    $$("[data-mixed]", card).forEach(i => { i.indeterminate = true; });
     $$("[data-fix]", card).forEach(b => b.onclick = () => {
       const aid = b.closest("[data-aid]").dataset.aid;
       const m = fixOpen[id] = fixOpen[id] || {};
@@ -1172,7 +1304,7 @@
         text: [e.title, e.summary, e.file.name], route: "", pick: () => open(e.status === "wait" || e.status === "reading" ? "up" : "log") })) : [])
   });
 
-  window.SemisDesk = { TYPES, KINDS, CATS, AREAS, clean, plan, guessShelf, check, commit, catalog, matchPerson, nextTraining, intake, read, reread, apply, keep, drop, folderFor, pathOf, shelfMods,
+  window.SemisDesk = { TYPES, KINDS, CATS, AREAS, clean, plan, guessShelf, check, commit, catalog, matchPerson, nextTraining, intake, read, reread, apply, keep, drop, folderFor, pathOf, shelfMods, undoLog, cxAct,
     drafts, busy, fixOpen, open, close, isOpen, pending, sayHTML, rowSub, itemHTML, pullInbox, remoteInbox, loadMine, submit, sendDropped, resultText,
     TITLE, SUB, canUse, canW, get mine() { return mine; }, set mine(v) { mine = v; },
     get tab() { return tab; }, setToday(t) { fixedToday = isISO(t) ? t : ""; } };

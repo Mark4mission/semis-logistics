@@ -6361,7 +6361,7 @@ body.desk-drag #main { outline: 2px dashed var(--primary); outline-offset: -6px;
 .dkc-drop .dk-dt b { font-size: 1.2rem; }
 .dkc-drop .dk-dt small { font-size: .92rem; color: var(--text-2); }
 .dkc-drop .btn { min-height: 48px; padding: 0 18px; font-size: 1rem; }
-.dkc-ex { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; padding: 0; }
+.dkc-ex { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 0 0 18px; padding: 0; }
 .dkc-ex li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--hair); border-radius: 4px; background: var(--surface); font-size: .92rem; }
 .dkc-ex b { font-weight: 700; }
 .dkc-ex span { color: var(--primary-dark); font-weight: 600; }
@@ -6392,6 +6392,30 @@ body.desk-drag #main { outline: 2px dashed var(--primary); outline-offset: -6px;
 .dkc-fix { flex: none; min-height: 40px; padding: 0 12px; }
 .dkc-row .dk-ab { border-top: 1px dashed var(--line); }
 .dkc-row .dk-ab[hidden] { display: none; }
+/* 연락처 · 명단 대조 — 묶음별 체크 목록 */
+.dk-ab.dkx { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dkx-sec { grid-column: 1 / -1; border-top: 1px solid var(--hair); padding-top: 8px; }
+.dkx-h { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.dkx-all { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: .98rem; }
+.dkx-all input, .dkx-i input { flex: none; width: 20px; height: 20px; accent-color: var(--primary); }
+.dkx-all .mono { color: var(--text-2); font-size: max(var(--fs-min), .86rem); }
+.dkx-h small { color: var(--text-3); font-size: max(var(--fs-min), .86rem); }
+.dkx-sec[data-sec="del"] .dkx-all b { color: var(--danger); }
+.dkx-l { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dkx-i { display: grid; grid-template-columns: auto minmax(120px, 220px) minmax(0, 1fr); align-items: center; gap: 4px 10px; padding: 5px 6px; border-radius: 4px; cursor: pointer; }
+.dkx-i:hover { background: var(--surface-2, var(--head-bg)); }
+.dkx-w { display: flex; flex-direction: column; min-width: 0; }
+.dkx-w b { font-weight: 700; overflow-wrap: anywhere; }
+.dkx-f { color: var(--text-3); font-size: max(var(--fs-min), .86rem); }
+.dkx-v { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; overflow-wrap: anywhere; font-size: .92rem; }
+.dkx-v s { color: var(--text-3); }
+.dkx-d summary { margin-top: 6px; cursor: pointer; color: var(--primary-dark); font-weight: 600; font-size: .92rem; }
+.dk-undo { margin-left: 6px; }
+@media screen and (max-width: 767px) {
+  .dk-ab.dkx { grid-template-columns: minmax(0, 1fr); }
+  .dkx-i { grid-template-columns: auto minmax(0, 1fr); }
+  .dkx-v { grid-column: 2; }
+}
 .dkc-add { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: .88rem; color: var(--text-2); }
 .dkc-add .link-btn { min-height: 36px; }
 .dkc-foot { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--hair); }

@@ -812,6 +812,41 @@
           result: { done: out.map(o => o.label), oldRemoved: old.removed || 0 }, log: "doc_shelve " + p.a.mod + "/" + p.a.grp + " '" + p.a.title + "'" + (old.removed ? " · 이전 판 " + old.removed + "건 지움" : "") };
       }
     },
+    /* 한 사람의 연락처 — 업무 연락처 · 인원 관리 · 비상연락망에서 이름(+소속)으로 찾아 함께 고친다. 되돌리기는 keys 비교(다른 쓰기 도구와 같음) */
+    contact_update: {
+      label: "연락처 수정", verb: "바꾸기", keys: ["phonebook", "roster", "contacts"],
+      confirm: () => true,
+      preview: (inp, p) => (p && p.pl ? p.pl.items.map(i => i.who + " · " + i.what + ": " + (i.from || "(빈 칸)") + " → " + (i.to || "(지움)")) : []),
+      prep(inp) {
+        const CI = window.SemisContactIn;
+        if (!CI) return { error: "연락처 모듈을 쓸 수 없습니다." };
+        const name = str(inp.name, 30), org = str(inp.org, 40);
+        if (!name) return { error: "고칠 사람 이름이 필요합니다." };
+        const vals = {};
+        ["email", "office", "ext", "mobile", "title"].forEach(k => { if (typeof inp[k] === "string") vals[k] = str(inp[k], 80); });
+        if (!Object.keys(vals).length) return { error: "바꿀 칸(이메일 · 전화 · 내선 · 휴대전화 · 직급)이 없습니다." };
+        const hits = CI.findPerson(name, org);
+        if (!hits.length) return { error: name + " — 업무 연락처 · 인원 관리 · 비상연락망에서 찾지 못했습니다." + (org ? " 소속을 빼고 다시 찾아 보세요." : "") };
+        /* 같은 이름이 여러 곳이면 같은 번호 · 메일로 이어진 경우만 한 사람으로 본다(다른 회사 동명이인 보호) */
+        if (hits.length > 1 && !org) {
+          const vs = (h) => [h.rec.email, h.rec.mobile, h.rec.office].map(v => String(v || "").replace(/[^0-9a-z@.]/gi, "").toLowerCase()).filter(v => v.length > 4);
+          const base = vs(hits[0]);
+          if (!hits.slice(1).every(h => vs(h).some(v => base.indexOf(v) >= 0)))
+            return { error: "같은 이름이 여러 곳에 있습니다 — 소속(org)을 함께 알려 주세요: " + hits.map(h => h.where).join(", ") };
+        }
+        const pl = CI.editPlan(hits, vals);
+        if (!pl.items.length) return { error: "이미 같은 값입니다. 바꿀 것이 없습니다." };
+        return { pl };
+      },
+      run(inp, ctx, p) {
+        const r = window.SemisContactIn.commit(p.pl);
+        if (!r.n) return { error: "고칠 줄을 찾지 못했습니다(그 사이 지워졌을 수 있음)." };
+        const GO = { phonebook: ["업무 연락처", "phonebook"], roster: ["인원 관리", "roster"], contacts: ["비상연락망", "contacts"] };
+        return { lines: p.pl.items.map(i => i.who + " · " + i.what + " → " + (i.to || "(지움)")),
+          go: uniqGo(p.pl.items.map(i => ({ label: GO[i.op.s][0], route: GO[i.op.s][1] }))), result: { changed: r.n },
+          log: "contact_update " + p.pl.items.map(i => i.op.s + ":" + i.op.f).join(", ") };
+      }
+    },
     audit_findings_add: {
       label: "수검 지적사항 추가", verb: "추가하기", keys: ["audits", "schedules"],
       confirm: (inp) => arr(inp.findings).length >= 2,

@@ -12,7 +12,7 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 
 const ROOT = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js"];
+const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/contactin.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js"];
 const ALL_JS = FILES.map(f => read(f)).join("\n;\n");
 const HTML = read("index.html").replace(/<script[\s\S]*?<\/script>/g, "");
 
@@ -17339,6 +17339,286 @@ function makeServer(opts = {}) {
       ok(/\.is-found \{[^}]*background-image: linear-gradient\(rgba\(245,158,11,\.2\)/.test(c) && /tr\.is-found > td/.test(c) && /@media print \{ \.is-found/.test(c), "강조 CSS(바탕색 위 덧칠 — 칩 글자 대비 유지)");
       ok(/\.hh-find/.test(c) && /\.rg-others/.test(c), "허브 찾기 · 다른 규정 CSS");
       ok(/\.hh-tile \{[^}]*min-width: 0;/.test(c) && /\.hh-tile \.hh-t \{ flex: none; max-width: 100%; \}/.test(c), "허브 홈 바로가기 칸 — 2열 격자에서 넘치지 않게(긴 주소 글자)");
+    });
+  }
+
+  /* ══════════ [CI] 연락처 · 명단 반영 — 표 읽기(AI 없음) · 대조 · 접수 카운터 자동 저장 · 되돌리기 · 인원 관리 이메일 · 아르고 연락처 수정 ══════════ */
+  {
+    const PUB = "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/public/semis-logi-files/";
+    const FXC = (n) => new Uint8Array(require("fs").readFileSync(path.join(ROOT, "tests/fixtures/contacts", n)));
+    const ciEnv = (role) => {
+      const e = makeEnv();
+      for (const k of ["TextEncoder", "TextDecoder", "CompressionStream", "DecompressionStream"]) if (!e.w[k]) e.w[k] = globalThis[k];
+      loginAs(e, role || "hq");
+      e.w.SemisDesk.setToday("2026-12-03"); e.w.SemisContactIn.setToday("2026-12-03");
+      const D = e.S.data;
+      D.desk = { cfg: {}, log: [] };
+      /* 가짜 자료 — 시험 고정 이름 · example.com · 032-000 번호 */
+      D.phonebook = { asOf: "", notes: [], groups: [{ id: "g1", name: "가상물류팀", color: "#1f4fd6" }, { id: "g2", name: "가상 교육 · 업무", color: "#0f766e" }, { id: "g3", name: "다른 회사", color: "#646b73" }],
+        rows: [
+          { id: "r1", group: "g1", org: "가상물류(주)", dept: "가상물류팀", name: "홍길동", title: "부장/팀장", duty: "팀 총괄", ext: "", office: "", mobile: "", email: "old@example.com", note: "", check: false, verify: "" },
+          { id: "r2", group: "g1", org: "가상물류(주)", dept: "가상물류팀", name: "이영희", title: "수석매니저/파트장", duty: "수출파트 파트장", ext: "1003", office: "", mobile: "", email: "lyh@example.com", note: "", check: false, verify: "" },
+          { id: "r3", group: "g1", org: "가상물류(주)", dept: "가상물류팀", name: "박민수", title: "수석매니저/섹션장", duty: "B/UP", ext: "", office: "", mobile: "", email: "pms@example.com", note: "", check: false, verify: "" },
+          { id: "r4", group: "g1", org: "가상물류(주)", dept: "가상물류팀", name: "최지우", title: "선임매니저/섹션장", duty: "장치장", ext: "", office: "", mobile: "", email: "cjw@example.com", note: "", check: false, verify: "" },
+          { id: "r5", group: "g1", org: "가상물류(주)", dept: "가상물류팀", name: "윤떠남", title: "수석매니저/섹션장", duty: "DLVRY", ext: "", office: "", mobile: "", email: "gone@example.com", note: "", check: false, verify: "" },
+          { id: "r6", group: "g1", org: "가상물류(주)", dept: "장치장", name: "", title: "", duty: "", ext: "2776", office: "", mobile: "", email: "", note: "", check: false, verify: "" },
+          { id: "r7", group: "g2", org: "가상물류(주)", dept: "", name: "김철수", title: "과장", duty: "업무 관련", ext: "", office: "032-000-1002", mobile: "", email: "kcs@example.com", note: "", check: false, verify: "" },
+          { id: "r8", group: "g3", org: "딴회사", dept: "", name: "정새롬", title: "", duty: "", ext: "", office: "", mobile: "010-9999-0000", email: "jsr@other.example.org", note: "", check: false, verify: "" }
+        ] };
+      D.roster = { team: "인천화물팀", orgs: [], people: [
+        { id: "lp1", name: "홍길동", org: "가상물류(주)", part: "", emp: "", title: "", left: "", email: "old@example.com", office: "", mobile: "" },
+        { id: "lp2", name: "가나다", org: "에어제타", part: "안전보안파트", emp: "100001", title: "프로", left: "", office: "032-000-0801", mobile: "010-0000-0001" },
+        { id: "lp3", name: "라마바", org: "에어제타", part: "안전보안파트", emp: "100002", title: "프로", left: "", office: "", mobile: "" },
+        { id: "lp4", name: "사아자", org: "에어제타", part: "안전보안파트", emp: "100003", title: "프로", left: "", office: "", mobile: "" }
+      ] };
+      D.contacts = { sections: [{ id: "cs1", type: "people", title: "가상 안전보안파트", rows: [{ id: "cr1", role: "담당", name: "가나다", mobile: "010-0000-0001", office: "" }] }], flows: [] };
+      return e;
+    };
+    const xfile = (e, n, name) => new e.w.File([FXC(n)], name || n);
+
+    await ta("CI01 표 읽기(AI 없음): 머리줄 · 병합 소속(가로 · 세로) · 공용 메일 줄 · 병합 번호는 사람 번호 · 휴대전화 칸 구분 · 제목 줄 · 메일 도메인", async () => {
+      const e = ciEnv();
+      const C = e.w.SemisContactIn;
+      const px = await C.readFile(xfile(e, "team-contacts.xlsx", "연락처.xlsx"));
+      ok(px, "읽음");
+      eq(px.src, "table"); eq(px.title, "가상물류팀"); eq(px.domain, "example.com");
+      const ps = px.rows.filter(x => x.kind === "person"), sh = px.rows.filter(x => x.kind === "shared");
+      eq(ps.map(x => x.name).join(), "홍길동,김철수,이영희,박민수,최지우,정새롬");
+      eq(ps[0].unit.join("/"), "관리담당 (행정)", "가로 병합 소속");
+      eq(ps[3].unit.join("/"), "수출/B/UP", "두 단계 소속");
+      eq(ps[0].title, "부장/팀장"); eq(ps[1].title, "과장", "직책 '팀원'은 붙이지 않음");
+      eq(ps[0].office, "032-000-1001"); eq(ps[5].mobile, "010-1234-0000"); eq(ps[5].office, "", "내선 칸의 휴대 번호 → 휴대전화");
+      eq(sh.length, 2); eq(sh[0].unit.join("/"), "수출/B/UP"); eq(sh[0].email, "buildup@example.com");
+      eq(sh[0].office + sh[0].ext, "", "병합된 번호는 섹션장 번호 — 공용 줄에 넣지 않음");
+      eq(JSON.stringify(C.phonesIn("T 5470")), JSON.stringify([{ t: "ext", v: "5470" }]));
+      eq(C.phonesIn("01012345678")[0].v, "010-1234-5678");
+      eq(C.phonesIn("-").length, 0);
+      eq(C.cleanTitle("◆ 가상물류팀 이메일 및 내선번호"), "가상물류팀");
+      ok(C.can("a.xlsx") && C.can("a.csv") && C.can("a.xls"), "표 형식");
+      ok(!C.can("회의 안내.hwpx") && C.can("가상팀 연락처.hwpx") && !C.can("a.pdf"), "한글 · 워드는 이름이 연락처 · 명단일 때만");
+    });
+
+    t("CI02 연락처 표가 아닌 것: 교육 · 수료 · 일자 칸 → 손대지 않음 · 성명이 둘 이상인 표 · 연락 칸 없는 표 · 사번 표 = 인원 현황", () => {
+      const e = ciEnv();
+      const C = e.w.SemisContactIn;
+      const g = (rows) => C.parseGrids([rows]);
+      eq(g([["성명", "과정", "수료일", "연락처"], ["홍길동", "정기", "2026-01-01", "010-1111-2222"], ["김철수", "정기", "2026-01-01", "010-1111-3333"]]), null, "이수자 명단");
+      eq(g([["성명", "소속"], ["홍길동", "수출"], ["김철수", "수입"]]), null, "연락 칸 없음");
+      const rx = g([["파트", "사번", "성명", "직급"], ["안전보안파트", "100001", "가나다", "프로"], ["안전보안파트", "100002", "라마바", "프로"]]);
+      eq(rx && rx.src, "rosterxls", "사번만 있는 표 → 인원 현황 규칙");
+      const ok2 = g([["이름", "휴대폰", "e-mail"], ["홍길동", "010-1111-2222", "a@example.com"], ["김철수", "", "b@example.com"]]);
+      eq(ok2.rows.length, 2); eq(ok2.rows[0].mobile, "010-1111-2222");
+    });
+
+    await ta("CI03 대조(업무 연락처): 구역 고르기(겹치는 사람) · 메일 > 이름(같은 회사) · 다른 구역 사람도 그 자리에서 · 채움 / 바뀜 · 직급 같은 말 · 공용 줄 · 파일에 없음 미리 체크 · 다른 회사 동명이인 제외", async () => {
+      const e = ciEnv();
+      const C = e.w.SemisContactIn;
+      const px = await C.readFile(xfile(e, "team-contacts.xlsx"));
+      const pl = C.plan(px);
+      eq(pl.target, "g1", "가상물류팀"); eq(pl.kind, "pb"); ok(!pl.partial);
+      const by = (sec) => pl.items.filter(i => i.sec === sec);
+      eq(by("chg").map(i => i.who + ":" + i.what + ":" + i.from + ">" + i.to).join(), "홍길동:이메일:old@example.com>boss@example.com");
+      ok(by("fill").some(i => i.who === "홍길동" && i.what === "전화" && i.to === "032-000-1001"), "빈 전화 채움");
+      ok(!pl.items.some(i => i.who === "이영희" && i.what !== "전화"), "이영희: 내선 1003 = 032-000-1003 같은 번호, 직급 같음");
+      ok(!pl.items.some(i => /이영희/.test(i.who)), "이영희 바뀐 것 없음");
+      ok(!pl.items.some(i => /김철수/.test(i.who)), "다른 구역(g2) 김철수 — 메일로 찾음 · 전화 같음 → 바뀐 것 없음");
+      eq(by("add").map(i => i.who).sort().join(), ["B/UP 공용", "정새롬"].sort().join(), "새로: 공용 B/UP · 정새롬(다른 회사 동명이인은 맞추지 않음)");
+      ok(by("fill").some(i => i.who === "장치장 공용" && i.what === "이메일" && i.to === "yard@example.com"), "기존 공용 줄(장치장)에 메일 채움 — 번호는 섹션장 것");
+      eq(by("del").map(i => i.who + ":" + i.on).join(), "윤떠남:true", "파일에 없음 — 미리 체크(Mark 결정)");
+      ok(by("also").some(i => /인원 관리 이메일/.test(i.what) && i.op.id === "lp1"), "인원 관리의 같은 사람(옛 메일 같음)도 함께");
+      ok(!pl.auto, "바뀜 · 지움이 있으면 자동 저장 안 함");
+      eq(C.titleRel("과장", "과장/팀원"), "fill"); eq(C.titleRel("부장/팀장", "부장/팀장"), "same"); eq(C.titleRel("과장", "부장"), "chg");
+      ok(C.samePhone("5470", "032-744-5470") && !C.samePhone("2776", "032-000-1005"), "내선 = 전화 끝자리");
+      const add = by("add").find(i => i.who === "정새롬");
+      eq(add.op.add.org + "|" + add.op.add.dept + "|" + add.op.add.duty, "가상물류(주)|가상물류팀|수입", "새 사람 = 구역의 회사 · 부서, 소속은 담당 업무 칸");
+    });
+
+    await ta("CI04 저장 · 되돌리기: 고른 것만 · 새 구역 만들기 · 지움 · 다른 화면 · 되돌리면 원래대로(그 사이 고친 칸은 그대로) · 일부만 담은 파일은 지움 체크 안 함 · 새로 · 채움만이면 auto", async () => {
+      const e = ciEnv();
+      const C = e.w.SemisContactIn, D = e.S.data;
+      const before = JSON.stringify({ p: D.phonebook, r: D.roster });
+      const px = await C.readFile(xfile(e, "team-contacts.xlsx"));
+      const pl = C.plan(px);
+      pl.items.filter(i => i.sec === "add" && i.who === "정새롬").forEach(i => { i.on = false; });
+      const r = C.commit(pl);
+      ok(r.n >= 6 && /업무 연락처 › 가상물류팀/.test(r.label), r.label);
+      ok(!D.phonebook.rows.some(x => x.id === "r5"), "윤떠남 지움");
+      ok(!D.phonebook.rows.some(x => x.name === "정새롬" && x.group === "g1"), "끈 항목은 저장 안 함");
+      eq(D.phonebook.rows.find(x => x.id === "r1").email, "boss@example.com"); eq(D.roster.people.find(x => x.id === "lp1").email, "boss@example.com", "인원 관리도");
+      const bu = D.phonebook.rows.find(x => x.dept === "B/UP");
+      ok(bu && bu.group === "g1" && bu.title === "공용" && bu.email === "buildup@example.com" && bu.duty === "수출", "공용 줄");
+      D.phonebook.rows.find(x => x.id === "r3").office = "032-000-9999";   // 그 사이 다른 사람이 고침
+      const u = C.undo(r.ops);
+      eq(u.miss, 1, "고친 칸 하나는 건너뜀");
+      eq(D.phonebook.rows.find(x => x.id === "r3").office, "032-000-9999");
+      D.phonebook.rows.find(x => x.id === "r3").office = "";
+      eq(JSON.stringify({ p: D.phonebook, r: D.roster }), before, "나머지는 원래대로");
+      const nw = C.plan(px, { target: "_new", newName: "새 가상팀" });
+      ok(nw.isNew && !nw.items.some(i => i.sec === "del") && nw.items.every(i => i.sec === "add") && !nw.auto, "새 구역 = 모두 새로 · 자동 아님");
+      const r2 = C.commit(nw);
+      const g = D.phonebook.groups.find(x => x.name === "새 가상팀");
+      ok(g && D.phonebook.rows.filter(x => x.group === g.id).length === 8, "새 구역 8줄");
+      C.undo(r2.ops);
+      ok(!D.phonebook.groups.some(x => x.name === "새 가상팀"), "되돌리면 구역도 지움");
+      /* 일부만 담은 파일 · 새로 · 채움만 */
+      const part = C.parseGrids([[["성명", "이메일", "전화"], ["박민수", "pms@example.com", "032-000-1004"], ["최지우", "cjw@example.com", ""]]]);
+      const pp = C.plan(part, { target: "g1" });
+      ok(pp.partial && pp.items.filter(i => i.sec === "del").every(i => !i.on), "구역의 절반 미만만 맞으면 지움은 체크 안 함");
+      D.phonebook.rows = D.phonebook.rows.filter(x => x.id !== "r5" && x.id !== "r1" && x.id !== "r2" && x.id !== "r6");
+      const pa = C.plan(part, { target: "g1" });
+      ok(pa.auto && pa.counts.fill === 1 && !pa.counts.del, "새로 · 채움만 → auto");
+    });
+
+    await ta("CI05 인원 관리: 사번 칸 → 인원 관리 · 사번 > 메일 > 이름 · 구내 · 휴대 · 이메일 채움 · 같은 파트의 빠진 사람은 퇴직 · 전출 · 인원 현황 표(사번만)는 기존 규칙", async () => {
+      const e = ciEnv();
+      const C = e.w.SemisContactIn, D = e.S.data;
+      const px = C.parseGrids([[["파트", "사번", "성명", "직급", "구내전화", "휴대전화", "이메일"],
+        ["안전보안파트", "100001", "가나다", "프로", "0801", "010-0000-0009", "gnd@example.com"],
+        ["안전보안파트", "100002", "라마바", "프로", "0802", "", "rmb@example.com"],
+        ["안전보안파트", "100009", "새사람", "프로", "", "", "new@example.com"]]]);
+      const pl = C.plan(px);
+      eq(pl.kind, "roster");
+      ok(pl.items.some(i => i.sec === "chg" && i.who === "가나다" && i.what === "휴대전화" && i.to === "010-0000-0009"), "휴대 바뀜");
+      ok(!pl.items.some(i => i.who === "가나다" && i.what === "전화"), "구내 0801 = 032-000-0801");
+      ok(pl.items.some(i => i.sec === "fill" && i.who === "라마바" && i.what === "이메일"), "메일 채움");
+      ok(pl.items.some(i => i.sec === "also" && /비상연락망 휴대전화/.test(i.what)), "비상연락망 같은 사람(옛 번호 같음)");
+      eq(pl.items.filter(i => i.sec === "del").map(i => i.who + ":" + i.on).join(), "사아자:true", "같은 파트 빠진 사람");
+      const r = C.commit(pl);
+      const np = D.roster.people.find(p => p.name === "새사람");
+      ok(np && np.org === "에어제타" && np.part === "안전보안파트" && np.emp === "100009" && np.email === "new@example.com", "새 사람 파트");
+      eq(D.roster.people.find(p => p.id === "lp4").left, "2026-12-03", "퇴직 · 전출 = 오늘");
+      eq(D.contacts.sections[0].rows[0].mobile, "010-0000-0009", "비상연락망도");
+      C.undo(r.ops);
+      ok(!D.roster.people.some(p => p.name === "새사람") && D.roster.people.find(p => p.id === "lp4").left === "", "되돌리기");
+      const rx = C.parseGrids([[["파트", "사번", "성명", "직급"], ["안전보안파트", "100001", "가나다", "프로"], ["안전보안파트", "100002", "라마바", "책임"], ["수출파트", "100010", "차카타", "프로"]]]);
+      const pr = C.plan(rx);
+      eq(pr.kind, "roster"); ok(pr.xls, "인원 현황 규칙");
+      ok(pr.items.some(i => i.sec === "add" && i.who === "차카타") && pr.items.some(i => i.sec === "chg" && i.who === "라마바" && i.what === "직급"), "새로 · 직급");
+    });
+
+    await ta("CI06 접수 카운터: 연락처 엑셀은 AI 를 부르지 않음 · 바뀜 있으면 확인 카드(묶음 체크 · 저장할 곳) · 저장 → 되돌리기(기록 탭) · 새로 · 채움만이면 바로 저장 · 직원 접수는 늘 확인", async () => {
+      const e = ciEnv("hq");
+      const DK = e.w.SemisDesk, Sy = e.w.SemisSync, D = e.S.data, C = e.w.SemisContactIn;
+      const calls = [];
+      Sy.uploadFile = async (file, prefix) => ({ name: file.name, size: file.size, url: PUB + prefix + "/zz_" + file.name });
+      Sy.filesCall = async (b) => { calls.push(b.op); if (b.op === "copy") return { ok: true, url: PUB + b.prefix + "/c" }; throw new Error("op " + b.op); };
+      go(e, "phonebook");
+      DK.open("up");
+      await DK.intake([xfile(e, "team-contacts.xlsx", "가상물류팀 연락처.xlsx")]);
+      for (let i = 0; i < 40 && D.desk.log[0] && D.desk.log[0].status === "reading"; i++) await tick(10);
+      const lg = D.desk.log[0];
+      eq(lg.status, "wait"); eq(lg.type, "contact"); ok(lg.cx && !lg.ai, "표 결과");
+      eq(calls.filter(c => c === "desk-read").length, 0, "AI 판독 안 부름");
+      await tick(40);
+      const card = q(e, '.dk-item[data-dk="' + lg.id + '"]');
+      ok(card && /연락처 명단입니다/.test(card.querySelector(".dkc-s").textContent), "한 문장");
+      ok(card.querySelector(".dk-ab.dkx") && !card.querySelector(".dk-ab.dkx").hidden, "바뀜이 있으면 펼쳐 둠");
+      ok(card.querySelector('[data-sec="chg"]') && card.querySelector('[data-sec="del"]'), "묶음");
+      eq(card.querySelector('[data-f="target"]').value, "g1", "저장할 곳");
+      const del = card.querySelector('[data-sec="del"] [data-cs="del"]');
+      ok(del.checked, "지움 미리 체크");
+      del.checked = false; del.dispatchEvent(new e.w.Event("change", { bubbles: true }));
+      await tick(5);
+      const c2 = q(e, '.dk-item[data-dk="' + lg.id + '"]');
+      ok(!c2.querySelector('[data-sec="del"] [data-ci]').checked, "묶음 끄기 → 항목 꺼짐");
+      await DK.apply(lg.id);
+      eq(lg.status, "done"); ok(!("cx" in lg), "읽은 표 지움");
+      ok(D.phonebook.rows.some(x => x.id === "r5"), "끈 지움은 안 함");
+      ok(Array.isArray(lg.undo) && lg.undo.length, "되돌리기 기록");
+      ok(/업무 연락처 › 가상물류팀/.test(lg.acts[0].label), lg.acts[0].label);
+      eq(D.phonebook.rows.find(x => x.id === "r1").email, "boss@example.com");
+      e.w.SemisPanel.setTab("desk", "log");
+      await tick(10);
+      const ub = q(e, '#dk-log [data-undo="' + lg.id + '"]');
+      ok(ub, "기록 탭 되돌리기");
+      ub.click(); clickOk(e);
+      await tick(10);
+      eq(D.phonebook.rows.find(x => x.id === "r1").email, "old@example.com", "되돌림");
+      ok(!lg.undo && lg.undone && /되돌림/.test(lg.acts[0].label), "기록 표시");
+      /* 새로 · 채움만 → 바로 저장 */
+      const csv = "성명,이메일,전화\n박민수,pms@example.com,032-000-1004\n최지우,cjw@example.com,032-000-1005\n이영희,lyh@example.com,\n홍길동,old@example.com,\n윤떠남,gone@example.com,\n";
+      await DK.intake([new e.w.File([new TextEncoder().encode(csv)], "가상물류팀 연락처.csv")]);
+      for (let i = 0; i < 40 && D.desk.log[0].status === "reading"; i++) await tick(10);
+      const l2 = D.desk.log[0];
+      eq(l2.status, "done", "바로 저장"); eq(D.phonebook.rows.find(x => x.id === "r3").office, "032-000-1004");
+      const tb = qa(e, ".toast .toast-act").find(b => b.textContent === "되돌리기" && /연락처를 저장했습니다/.test(b.parentNode.textContent));
+      ok(tb, "알림에 되돌리기: " + qa(e, ".toast").map(x => x.textContent).join(" / "));
+      tb.click();
+      eq(D.phonebook.rows.find(x => x.id === "r3").office, "", "알림 되돌리기 → 원래대로");
+      /* 직원 접수(inbox)는 같은 표라도 확인 대기 */
+      const e3 = { id: "dkin", at: new Date().toISOString(), by: "직원", inbox: "in1", file: { name: "가상물류팀 연락처.csv", size: 9, url: PUB + "desk-in/x.csv", type: "text" }, status: "reading", type: "", title: "", summary: "" };
+      D.desk.log.unshift(e3);
+      await DK.read("dkin", { kind: "text", mode: "text", file: new e.w.File([new TextEncoder().encode(csv)], "가상물류팀 연락처.csv"), text: csv });
+      eq(D.desk.log.find(x => x.id === "dkin").status, "wait", "직원 접수 = 확인 대기");
+    });
+
+    await ta("CI07 AI 판독(PDF · 사진)의 연락처: type contacts → 연락처 · 명단 · 줄 정리 · 저장할 곳 줄 켜짐 · 자동 저장 없음 · Edge 판독 지침에 contacts", async () => {
+      const e = ciEnv("hq");
+      const DK = e.w.SemisDesk;
+      const ai = DK.clean({ type: "contacts", title: "가상물류팀 연락처", conf: 0.9, contacts: [{ unit: "수출 > B/UP", name: "박민수", rank: "수석매니저", role: "섹션장", email: "PMS@example.com", ext: "032-000-1004" }, { unit: "수입", name: "정새롬", mobile: "01012340000" }, { name: "", email: "" }] });
+      eq(ai.type, "contact"); eq(ai.contacts.length, 2, "빈 줄 버림");
+      const acts = DK.plan(ai, "scan.pdf");
+      const cx = acts.find(a => a.k === "cx");
+      ok(cx && cx.on && cx.parsed.src === "ai", "연락처 줄");
+      eq(cx.parsed.rows[0].unit.join("/"), "수출/B/UP"); eq(cx.parsed.rows[0].email, "pms@example.com"); eq(cx.parsed.rows[1].mobile, "010-1234-0000");
+      eq(DK.check(cx), "");
+      const edge = read("tools/edge/semis-logi-files.ts");
+      ok(/- contacts: 연락처/.test(edge) && /"contacts": \[\{"unit"/.test(edge) && /contacts 는 type 이 contacts 일 때만/.test(edge) && /max_tokens: 8000, system: DESK_SYSTEM/.test(edge), "판독 지침");
+    });
+
+    await ta("CI08 인원 관리 이메일 칸: 표 · 고치기 창 · 형식 검사 · 검색 · 인원 현황 엑셀의 이메일 칸", async () => {
+      const e = ciEnv("hq");
+      const D = e.S.data;
+      go(e, "roster");
+      ok(qa(e, ".ln-ros thead th").some(th => th.textContent === "이메일"), "표 머리");
+      e.w.SemisRoster.personForm("lp2");
+      const m = q(e, "#lp-email");
+      ok(m && m.type === "email", "입력칸");
+      m.value = "잘못된메일"; clickOk(e);
+      ok(q(e, "#lp-email"), "형식이 틀리면 저장 안 함");
+      q(e, "#lp-email").value = " GND@Example.com "; clickOk(e);
+      eq(D.roster.people.find(p => p.id === "lp2").email, "gnd@example.com", "소문자 · 공백 제거");
+      ok(q(e, ".ln-ros .ln-mail a[href='mailto:gnd@example.com']"), "표에 메일");
+      const R = e.w.SemisRoster;
+      const pr = R.parseRoster([[["성명", "사번", "직급", "이메일"], ["라마바", "100002", "프로", "RMB@example.com"]]]);
+      eq(pr.people[0].email, "rmb@example.com");
+      const df = R.rosterDiff(pr);
+      ok(df.chg.some(c => c.p.id === "lp3" && c.d.email === "rmb@example.com"), "엑셀 반영 비교에 이메일");
+    });
+
+    await ta("CI09 아르고 연락처 수정: 세 화면에서 찾아 함께 · 확인 늘 · 동명이인(다른 회사)은 소속 물음 · 같은 값이면 거절 · 되돌리기 · Edge 도구 정의", async () => {
+      const e = ciEnv("hq");
+      const D = e.S.data, AG = e.w.SemisArgo;
+      const W = AG.W.contact_update;
+      ok(W && W.confirm({}) && W.keys.join() === "phonebook,roster,contacts", "도구");
+      let p = await W.prep({ name: "홍길동", email: "new@example.com" });
+      ok(p.pl && p.pl.items.length === 2, "업무 연락처 + 인원 관리(같은 메일로 이어짐): " + JSON.stringify(p.error || ""));
+      const r = W.run({}, { log: [] }, p);
+      ok(!r.error && r.lines.length === 2, "실행");
+      eq(D.phonebook.rows.find(x => x.id === "r1").email, "new@example.com"); eq(D.roster.people.find(x => x.id === "lp1").email, "new@example.com");
+      p = await W.prep({ name: "홍길동", email: "new@example.com" });
+      ok(/같은 값/.test(p.error), "같은 값");
+      D.phonebook.rows.push({ id: "r9", group: "g3", org: "딴회사", name: "가나다", mobile: "010-7777-0000", email: "", office: "", ext: "" });
+      p = await W.prep({ name: "가나다", mobile: "010-5555-0000" });
+      ok(/소속/.test(p.error || ""), "이어지지 않은 동명이인 → 소속 물음: " + (p.error || ""));
+      p = await W.prep({ name: "가나다", org: "안전보안", mobile: "010-5555-0000" });
+      ok(p.pl && p.pl.items.length === 2 && p.pl.items.every(i => i.op.s !== "phonebook"), "소속으로 좁힘 — 인원 관리 + 비상연락망");
+      p = await W.prep({ name: "없는사람", email: "x@example.com" });
+      ok(/찾지 못했습니다/.test(p.error));
+      const src = read("tools/edge/semis-logi-argo.ts");
+      ok(/\{ name: "contact_update", min: 3,/.test(src) && /접수 카운터로 보내기/.test(src), "Edge 도구");
+      eq(AG.TOOL_MIN.contact_update, 3);
+      ok(/연락처 수정\(안전보안파트 이상\)/.test(read("docs/ARGO-GUIDE.md")), "안내 지식");
+    });
+
+    t("CI10 위생: 연락처 엔진에 실데이터 없음(이름 목록 · 번호 · 메일) · 스크립트 순서 · 시험 파일은 가짜 자료", () => {
+      const s = read("js/contactin.js");
+      ok(!/\["[가-힣]{3}",\s*"[가-힣]{3}"/.test(s), "이름 목록");
+      ok(!/\d{2,3}-\d{3,4}-\d{4}/.test(s), "전화번호");
+      ok(!/[\w.-]+@[\w-]+\.(com|net|kr|org)\b/i.test(s), "메일 주소");
+      const html = read("index.html");
+      ok(html.indexOf("js/contactin.js") > html.indexOf("js/docread.js") && html.indexOf("js/desk.js") > html.indexOf("js/contactin.js"), "스크립트 순서");
+      ok(/<script src="js\/contactin\.js\?v=[\d.]+" defer><\/script>/.test(html), "defer");
     });
   }
 

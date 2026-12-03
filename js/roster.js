@@ -1,5 +1,5 @@
 /* 인원 관리 — 임직원(인원 현황 엑셀) · 협력업체 통합 명단. 교육 전파 · 서명 등 다른 화면이 이 명단을 읽는다.
-   SeMIS.data.roster = { team, people[{ id, name, org(에어제타 | 업체), part(에어제타만), emp, gender(M|F|), title, left, note, duty(담당 업무), office(구내전화), mobile(휴대전화) }], orgs[](협력업체 소속 목록) }
+   SeMIS.data.roster = { team, people[{ id, name, org(에어제타 | 업체), part(에어제타만), emp, gender(M|F|), title, left, note, duty(담당 업무), office(구내전화), mobile(휴대전화), email }], orgs[](협력업체 소속 목록) }
    — 명단 · 사번은 공용 DB 에만(권한표 2/3 — manager 보기 · hq 고치기). 그룹 = 에어제타는 파트, 그 밖은 소속 */
 "use strict";
 
@@ -45,18 +45,19 @@
   const GENDER = { M: "남", F: "여" };
   function rosterRows() {
     const qq = nkey(rq);
-    return people().filter(p => (!rgrp || groupOf(p) === rgrp) && (!rnog || (!p.gender && !p.left)) && (!qq || [p.name, p.org, p.part, p.emp, p.title, p.duty, p.office, p.mobile].map(nkey).join(" ").indexOf(qq) >= 0))
+    return people().filter(p => (!rgrp || groupOf(p) === rgrp) && (!rnog || (!p.gender && !p.left)) && (!qq || [p.name, p.org, p.part, p.emp, p.title, p.duty, p.office, p.mobile, p.email].map(nkey).join(" ").indexOf(qq) >= 0))
       .sort((a, b) => (!!a.left - !!b.left) || ((b.org === SELF) - (a.org === SELF)) || groupOf(a).localeCompare(groupOf(b), "ko") || String(a.name).localeCompare(String(b.name), "ko"));
   }
   function rosterBody() {
     const rs = rosterRows(), w = canW();
     if (!rs.length) return ui.empty(people().length ? "조건에 맞는 사람이 없습니다." : "명단이 비어 있습니다. 인원 현황 엑셀을 반영하세요.");
     let last = "";
-    return `<div class="table-wrap"><table class="tbl ln-ros tbl-keep"><thead><tr><th>이름</th><th>파트 · 소속</th><th>사번</th><th>직급</th><th>성별</th><th>담당 업무</th><th>구내</th><th>휴대전화</th><th>비고</th></tr></thead><tbody>
-      ${rs.map(p => { const g = p.left ? "퇴직 · 전출" : groupOf(p), head = g !== last ? `<tr class="ln-gh"><th colspan="9">${esc(g)}</th></tr>` : ""; last = g;
+    return `<div class="table-wrap"><table class="tbl ln-ros tbl-keep"><thead><tr><th>이름</th><th>파트 · 소속</th><th>사번</th><th>직급</th><th>성별</th><th>담당 업무</th><th>구내</th><th>휴대전화</th><th>이메일</th><th>비고</th></tr></thead><tbody>
+      ${rs.map(p => { const g = p.left ? "퇴직 · 전출" : groupOf(p), head = g !== last ? `<tr class="ln-gh"><th colspan="10">${esc(g)}</th></tr>` : ""; last = g;
         return head + `<tr data-rp="${esc(p.id)}"${w ? ` class="is-click" data-lp="${esc(p.id)}"` : ""}><td data-role="title"><b>${esc(p.name)}</b></td><td>${esc(orgLabel(p))}</td><td class="mono">${esc(p.emp || "-")}</td><td>${esc(p.title || "")}</td>
           <td>${w && !p.left ? `<select class="ln-gsel" data-gp="${esc(p.id)}" aria-label="${esc(p.name)} 성별"><option value=""${p.gender ? "" : " selected"}>-</option><option value="M"${p.gender === "M" ? " selected" : ""}>남</option><option value="F"${p.gender === "F" ? " selected" : ""}>여</option></select>` : esc(GENDER[p.gender] || "-")}</td>
           <td class="ln-duty">${esc(p.duty || "")}</td><td class="mono">${esc(p.office || "")}</td><td class="mono">${p.mobile ? `<a href="tel:${esc(String(p.mobile).replace(/[^0-9+]/g, ""))}" data-tel>${esc(p.mobile)}</a>` : ""}</td>
+          <td class="ln-mail">${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : ""}</td>
           <td class="ln-dim">${esc(p.left ? dot(p.left) + " " : "")}${esc(p.note || "")}</td></tr>`; }).join("")}
     </tbody></table></div>`;
   }
@@ -97,7 +98,7 @@
   function personForm(id) {
     if (!canW()) return;
     const p = id ? people().find(x => x.id === id) : null;
-    const x = Object.assign({ name: "", org: SELF, part: "", emp: "", gender: "", title: "", left: "", note: "", duty: "", office: "", mobile: "" }, p || {});
+    const x = Object.assign({ name: "", org: SELF, part: "", emp: "", gender: "", title: "", left: "", note: "", duty: "", office: "", mobile: "", email: "" }, p || {});
     const orgs = Array.from(new Set([SELF].concat(groups().filter(g => !g.self).map(g => g.g))));
     const parts = groups().filter(g => g.self).map(g => g.g);
     openModal(`<h3>${p ? "명단 고치기" : "사람 추가"}</h3>
@@ -112,6 +113,7 @@
         <div class="form-row"><label for="lp-duty">담당 업무</label><input id="lp-duty" maxlength="80" value="${esc(x.duty)}"></div>
         <div class="form-row"><label for="lp-office">구내전화</label><input id="lp-office" maxlength="30" inputmode="tel" value="${esc(x.office)}"></div>
         <div class="form-row"><label for="lp-mobile">휴대전화</label><input id="lp-mobile" maxlength="20" inputmode="tel" value="${esc(x.mobile)}"></div>
+        <div class="form-row"><label for="lp-email">이메일</label><input id="lp-email" type="email" maxlength="80" inputmode="email" autocomplete="off" value="${esc(x.email)}"></div>
         <div class="form-row"><label for="lp-note">비고</label><input id="lp-note" maxlength="40" value="${esc(x.note)}"></div>
       </div>
       <div class="modal-actions">${p ? `<button type="button" class="btn btn-danger" id="lp-del" style="margin-right:auto">지우기</button>` : ""}<button type="button" class="btn btn-ghost" data-act="cancel">취소</button><button type="button" class="btn btn-primary" data-act="ok">저장</button></div>`, { wide: true });
@@ -124,8 +126,9 @@
       const v = (k) => norm($("#" + k).value);
       const rec = { name: v("lp-name").slice(0, 20), org: v("lp-org").slice(0, 30) || SELF, part: v("lp-part").slice(0, 30), emp: v("lp-emp").replace(/\s+/g, "").slice(0, 12),
         gender: $("#lp-g").value, title: v("lp-title").slice(0, 20), left: isISO($("#lp-left").value) ? $("#lp-left").value : "", note: v("lp-note").slice(0, 40),
-        duty: v("lp-duty").slice(0, 80), office: v("lp-office").slice(0, 30), mobile: v("lp-mobile").slice(0, 20) };
+        duty: v("lp-duty").slice(0, 80), office: v("lp-office").slice(0, 30), mobile: v("lp-mobile").slice(0, 20), email: v("lp-email").replace(/\s+/g, "").toLowerCase().slice(0, 80) };
       if (nkey(rec.name).length < 2) { toast("이름을 적으세요.", true); return; }
+      if (rec.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rec.email)) { toast("이메일 형식을 확인하세요.", true); return; }
       if (rec.org !== SELF) rec.part = "";
       if (rec.emp && people().some(y => y !== p && y.org === SELF && rec.org === SELF && empKey(y.emp) === empKey(rec.emp))) { toast("같은 사번이 이미 있습니다.", true); return; }
       if (p) Object.assign(p, rec); else P().people.push(Object.assign({ id: uid("lp") }, rec));
@@ -219,11 +222,12 @@
         return;
       }
       const col = (re) => hd.findIndex(v => re.test(v));
-      const cN = col(/^(성명|이름)$/), cE = col(/사번/), cT = col(/^직급$/), cP = col(/^(파트|소속|부서)$/), cG = col(/^성별$/), cR = col(/^(비고|특이사항)$/);
+      const cN = col(/^(성명|이름)$/), cE = col(/사번/), cT = col(/^직급$/), cP = col(/^(파트|소속|부서)$/), cG = col(/^성별$/), cR = col(/^(비고|특이사항)$/), cM = col(/(이메일|e-?mail)/i);
       for (let r = h + 1; r < g.length; r++) {
         const row = g[r], nm = norm(row[cN]), em = cleanEmp(row[cE]);
         if (!isName(nm) || !isEmp(em)) continue;
-        const nx = { name: nm, emp: em, title: cT >= 0 ? norm(row[cT]) : "", part: cP >= 0 ? partName(row[cP]) : "", gender: cG >= 0 ? genderOf(row[cG]) : "", note: cR >= 0 ? norm(row[cR]) : "" };
+        const mail = cM >= 0 ? (String(row[cM] || "").match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/) || [""])[0].toLowerCase() : "";
+        const nx = { name: nm, emp: em, title: cT >= 0 ? norm(row[cT]) : "", part: cP >= 0 ? partName(row[cP]) : "", gender: cG >= 0 ? genderOf(row[cG]) : "", note: cR >= 0 ? norm(row[cR]) : "", email: mail };
         const old = info[empKey(em)];   // 같은 사번이 여러 줄이면 빈 칸이 앞 줄 값을 지우지 않게
         info[empKey(em)] = old ? Object.keys(nx).reduce((o, k) => { o[k] = nx[k] || old[k]; return o; }, {}) : nx;
       }
@@ -249,6 +253,7 @@
       if (n.part && n.part !== p.part) d.part = n.part;
       if (n.title && n.title !== p.title) d.title = n.title;
       if (n.gender && n.gender !== p.gender) d.gender = n.gender;
+      if (n.email && n.email !== String(p.email || "").toLowerCase()) d.email = n.email;
       if (p.left) d.left = "";
       if (!p.emp) d.emp = n.emp;
       if (Object.keys(d).length) chg.push({ p, d });
@@ -288,7 +293,7 @@
   function rosterPreview(parsed) {
     const df = rosterDiff(parsed);
     const li = (xs, f) => xs.length ? `<ul class="ln-dif">${xs.slice(0, 40).map(f).join("")}${xs.length > 40 ? `<li class="ln-dim">외 ${xs.length - 40}명</li>` : ""}</ul>` : `<p class="ln-dim">없음</p>`;
-    const LB = { name: "이름", part: "파트", title: "직급", gender: "성별", left: "재직", emp: "사번" };
+    const LB = { name: "이름", part: "파트", title: "직급", gender: "성별", left: "재직", emp: "사번", email: "이메일" };
     openModal(`<h3>인원 현황 엑셀 반영 <small class="ln-dim">${parsed.people.length}명 읽음</small></h3>
       <h4 class="ln-h4">새로 넣기 <b class="mono">${df.add.length}</b></h4>${li(df.add, n => `<li>${esc(n.name)} <span class="ln-dim">${esc([n.part, n.emp, n.title].filter(Boolean).join(" · "))}</span></li>`)}
       <h4 class="ln-h4">바뀜 <b class="mono">${df.chg.length}</b></h4>${li(df.chg, x => `<li>${esc(x.p.name)} <span class="ln-dim">${esc(Object.keys(x.d).map(k => LB[k] + " " + (k === "left" ? "복귀" : k === "gender" ? GENDER[x.d[k]] || "-" : x.d[k])).join(" · "))}</span></li>`)}
@@ -297,7 +302,7 @@
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     $("#modal-box [data-act=ok]").onclick = () => {
       const t = todayISO();
-      df.add.forEach(n => P().people.push({ id: uid("lp"), name: n.name, org: SELF, part: n.part || "", emp: n.emp, gender: n.gender || "", title: n.title || "", left: "", note: "" }));
+      df.add.forEach(n => P().people.push(Object.assign({ id: uid("lp"), name: n.name, org: SELF, part: n.part || "", emp: n.emp, gender: n.gender || "", title: n.title || "", left: "", note: "" }, n.email ? { email: n.email } : {})));
       df.chg.forEach(x => Object.assign(x.p, x.d));
       $$("#modal-box [data-gone]").forEach(cb => { if (!cb.checked) return; const p = people().find(y => y.id === cb.dataset.gone); if (p) p.left = t; });
       if (!P().team) P().team = TEAM;
@@ -309,7 +314,7 @@
   SeMIS.registerModule(MOD, { title: TITLE, render: rosterView });
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "users", module: MOD,
-    items: () => active().map(p => ({ title: p.name, sub: [groupOf(p), p.emp, p.title].filter(Boolean).join(" · "), text: [p.name, p.emp, groupOf(p)], route: MOD, pick: () => { rq = ""; rgrp = ""; rnog = false; }, focus: SeMIS.seekSel("data-rp", p.id) }))
+    items: () => active().map(p => ({ title: p.name, sub: [groupOf(p), p.emp, p.title].filter(Boolean).join(" · "), text: [p.name, p.emp, groupOf(p), p.email].filter(Boolean), route: MOD, pick: () => { rq = ""; rgrp = ""; rnog = false; }, focus: SeMIS.seekSel("data-rp", p.id) }))
   });
   window.SemisRoster = {
     SELF, TEAM, TITLE, SAME, canon, data: P, people, active, groupOf, orgLabel, groups,

@@ -96,6 +96,7 @@
 
 .ln-ros .ln-duty { font-size: .86rem; color: var(--text-2); max-width: 22em; }
 .ln-ros td a[data-tel] { color: inherit; text-decoration: none; }
+.ln-ros .ln-mail { font-size: max(var(--fs-min), .86rem); overflow-wrap: anywhere; }
 
 /* 요약 글의 표 · 흐름(v1.70) · 안내 줄 */
 .ln-sum table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: .9rem; }
