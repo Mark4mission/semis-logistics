@@ -6317,6 +6317,8 @@ a.dkb-t:hover, a.dkb-t:focus-visible { color: var(--primary-dark); text-decorati
 .dk-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
 .dk-h { margin: 0; font-size: 1rem; }
 .dk-tbl td { vertical-align: top; }
+/* 띄어쓰기 없는 긴 파일 이름(웹 주소째 받은 PDF 등)이 표를 넓혀 오른쪽 칸이 패널 밖으로 밀리지 않게 — 표 칸 너비 계산에는 anywhere 만 반영된다 */
+.dk-tbl .nb-file, .dk-tbl td[data-role="title"], .dk-go { overflow-wrap: anywhere; }
 .dk-go { display: inline-block; margin: 0 4px 4px 0; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: max(var(--fs-min), .82rem); color: var(--text-2); text-align: left; }
 @media (hover: hover) and (pointer: fine) { .dk-go:hover { border-color: var(--primary); color: var(--primary); } }
 /* 끌어다 놓는 동안 — 화면 가운데 큰 안내판(잉크 바탕 + 앰버 띠) */

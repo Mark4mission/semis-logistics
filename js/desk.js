@@ -161,18 +161,32 @@
   }
 
   /* ── 반영안 ── */
-  function matchPerson(name, emp) {
+  /* 이수증 이름이 영문(SANGIL CHOI)이면 한글 명단과 맞지 않는다 — 판독 이름 · 파일 이름 안에 명단 이름이 낱말로(앞뒤가 글자가 아님) 든 사람이
+     한 명뿐일 때만 그 사람. '이수' 같은 이름이 '이수증'에 걸리지 않게 앞뒤 글자를 본다 */
+  const LETTER = "A-Za-z\u00C0-\u024F\uAC00-\uD7A3";
+  function nameIn(hints, ps) {
+    const ids = [];
+    ps.forEach(p => {
+      const nm = norm(p.name);
+      if (nosp(nm).length < 2) return;
+      const re = new RegExp("(^|[^" + LETTER + "])" + nm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s*") + "(?![" + LETTER + "])", "i");
+      if (hints.some(h => re.test(h)) && ids.indexOf(p.id) < 0) ids.push(p.id);
+    });
+    return ids.length === 1 ? ids[0] : "";
+  }
+  function matchPerson(name, emp, fileName) {
     const ps = activeP();
     if (emp) { const e = ps.find(p => nosp(p.emp).toUpperCase() === emp); if (e) return e.id; }
     const n = nosp(name);
     const hit = n ? ps.find(p => nosp(p.name) === n) : null;
-    return hit ? hit.id : "_new";
+    if (hit) return hit.id;
+    return nameIn([norm(name), norm(fileName)].filter(Boolean), ps) || "_new";
   }
   const dupRec = (pid, cid, date) => (TRD().records || []).some(r => r && r.pid === pid && r.cid === cid && r.date === date);
   let seq = 0;
   const aid = () => "a" + (++seq);
-  function certAct(c, on) {
-    const pid = matchPerson(c.name, c.emp);
+  function certAct(c, on, fileName) {
+    const pid = matchPerson(c.name, c.emp, fileName);
     const cr = courseOf(c.cid);
     const a = { id: aid(), k: "cert", on, name: c.name, emp: c.emp, pid, cid: c.cid, date: c.date, expire: c.expire, hours: c.hours == null ? "" : String(c.hours),
       org: c.org, certNo: c.certNo, course: c.course, sched: !!(cr && Number(cr.cycle) > 0) };
@@ -237,7 +251,7 @@
     const T = ai.type, out = [];
     /* 붙여넣은 화면 캡처는 내용을 옮기는 것이 목적 — 일정 · 할 일의 원본 첨부는 끄고 제안한다(문서함 보관은 그대로) */
     const fileOn = !isCap(name);
-    ai.certs.forEach(c => out.push(certAct(c, T === "cert")));
+    ai.certs.forEach(c => out.push(certAct(c, T === "cert", name)));
     /* 제출 · 회신 기한은 할 일로 켜고 같은 기한의 일정 줄은 끈다 — 할 일이 일정관리에 칩으로 보이므로 둘 다 켜면 달력에 같은 기한이 두 번 뜬다.
        할 일 줄은 그 일정 줄 바로 뒤(사람이 나란히 보고 고름) */
     const tk = tasksOk();

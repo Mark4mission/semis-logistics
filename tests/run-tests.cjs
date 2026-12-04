@@ -11004,6 +11004,23 @@ function makeServer(opts = {}) {
       eq(D.schedules.find(s => s.id === "dsk_tr_p1_cargo").start, "2028-09-20");
     });
 
+    await ta("DK17 이수자 맞추기 — 영문 이름 이수증은 판독 이름 · 파일 이름 안의 명단 이름(낱말 경계 · 한 명일 때만)", async () => {
+      const e = deskEnv();
+      const DK = e.w.SemisDesk;
+      e.S.data.training.people.push({ id: "p3", name: "최상일", emp: "", dept: "", roles: [] }, { id: "p4", name: "이수", emp: "", dept: "", roles: [] },
+        { id: "p5", name: "옥정훈", emp: "", dept: "", roles: [] });
+      eq(DK.matchPerson("SANGIL CHOI", "", "TSA ACMR Cert (최상일 SANGIL CHOI).pdf"), "p3", "파일 이름의 한글 이름");
+      eq(DK.matchPerson("최상일 (SANGIL CHOI)", "", ""), "p3", "판독 이름 안의 한글 이름");
+      eq(DK.matchPerson("OK JUNGHOON", "", "공항만감시기 전문교육 수료증_2026_옥정훈.pdf"), "p5", "밑줄 경계");
+      eq(DK.matchPerson("가나다", "", "x.pdf"), "p1", "띄어 쓴 명단 이름도 그대로");
+      eq(DK.matchPerson("SANGIL CHOI", "", "이수증.pdf"), "_new", "'이수'가 '이수증'에 걸리지 않음");
+      eq(DK.matchPerson("SANGIL CHOI", "", "김최상일.pdf"), "_new", "앞이 한글이면 다른 이름");
+      eq(DK.matchPerson("X", "", "최상일 · 옥정훈 수료증.pdf"), "_new", "두 명이면 고르지 않음");
+      eq(DK.matchPerson("X", "", "라마 수료증.pdf"), "_new", "퇴직자 제외");
+      const ps = DK.plan(DK.clean(AI({ type: "cert", certs: [{ name: "SANGIL CHOI", cid: "c-cargo-r", date: "2026-11-13" }] })), "TSA ACMR Cert (최상일 SANGIL CHOI).pdf");
+      eq(ps.find(a => a.k === "cert").pid, "p3", "반영안도 파일 이름으로");
+    });
+
     await ta("DK06 반영 — 일정 · 전파교육 · 수검(새로 · 지적 → 일정 연동) · 처리 대장 · 하드카피(월 · 수시) · 서가(민감 → docs-ssi)", async () => {
       const e = deskEnv();
       const DK = e.w.SemisDesk, D = e.S.data;
