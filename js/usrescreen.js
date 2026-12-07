@@ -212,6 +212,7 @@
     const acts = [];
     if (view === "month" && w) acts.push(`<button type="button" class="btn btn-primary" id="ur-save">${icon("check", 17)}<span>저장</span></button>`);
     acts.push(`<button type="button" class="btn ${view === "year" ? "btn-primary" : "btn-ghost"}" id="ur-xlsx">${icon("down", 16)}<span>엑셀 내려받기</span></button>`);
+    if (w) acts.push(`<button type="button" class="btn btn-ghost btn-sm ph-rare" id="ur-import">${icon("up", 16)}<span>엑셀 가져오기</span></button>`);
     if (w) acts.push(`<button type="button" class="btn btn-ghost btn-sm ph-rare" id="ur-origins">${icon("sliders", 16)}<span>출발지 관리</span></button>`);
     if (w && view === "month" && filled(rec(ym))) acts.push(`<button type="button" class="btn btn-ghost btn-sm ph-rare" id="ur-del-cur">${icon("trash", 16)}<span>이 달 자료 삭제</span></button>`);
     return ui.head({ title: TITLE, meta: last ? "최근 " + ymLabel(last) : "", actions: acts.join("") });
@@ -663,6 +664,359 @@
     } catch (e) { toast("엑셀 파일을 만들지 못했습니다.", true); }
   }
 
+  /* ── 엑셀 가져오기 — 표를 규칙으로 읽는다(AI 없음 · 숫자를 옮겨 적지 않음). 화면 '엑셀 가져오기' 와 아르고 file_import 가 같이 쓴다.
+     [MIX] 묶음 = 월(N월) · 출발지 · MAWB · PCs · WT(T) 칸, [THRU] 묶음 = 월 머리줄 × 출발지(ULD). 소계(S-TTL) · 합계(TOTAL) 줄은 대조에만 쓴다.
+     연도 = 묶음 제목의 'YYYY년' → 시트 이름('26 ETD' · '2026') → 파일 이름. 모르면 그 묶음은 넣지 않는다.
+     표시 시트가 먼저 — 숨김 시트는 표시 시트에 없는 달만. H:drive 에 값이 있는 칸은 덮어쓰지 않는다(다르면 차이로만 알림) ── */
+  const MONTH_RE = /^(\d{1,2})\s*월$/;
+  const TOT_RE = /^(S-?TTL|SUB-?TOTAL|S\/TOTAL|TOTAL|TTL|소계|합계|총계|계)$/i;
+  const MARK_RE = { mix: /\[\s*MIX\s*\]/i, thru: /\[\s*THRU\s*\]/i };
+  const MIX_K = MIX_F.map(([k]) => k);
+  const arrOf = (v) => (Array.isArray(v) ? v : []);
+  const cellTxt = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
+  const isErrCell = (v) => !!v && typeof v === "object" && "err" in v;
+  /* 칸 → 수: 숫자 · 숫자 글자(쉼표) → 수, 빈 칸 · '-' → null, 오류 · 글 → undefined */
+  function cellNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : undefined;
+    if (v === "" || v == null) return null;
+    if (isErrCell(v)) return undefined;
+    const t = String(v).replace(/[,\s]/g, "");
+    if (t === "" || t === "-") return null;
+    return /^\d+(\.\d+)?$/.test(t) ? Number(t) : undefined;
+  }
+  const codeOf = (s) => String(s || "").toUpperCase().replace(/\s+/g, "");
+  function yearIn(s, loose) {
+    s = String(s || "");
+    let m = /(20\d{2})\s*년/.exec(s);
+    if (m) return m[1];
+    m = /(?:^|\D)(20\d{2})(?:[01]\d)?(?!\d)/.exec(s);
+    if (m) return m[1];
+    if (loose) { m = /^\s*'?(\d{2})(?!\d)/.exec(s); if (m) return "20" + m[1]; }   // 시트 이름 '26 ETD'
+    return "";
+  }
+  /* 왼쪽 글 칸(숫자가 아닌 칸) — 월 · 출발지 */
+  function textCells(row, lim) {
+    const out = [];
+    for (let c = 0; c < lim; c++) { const s = cellTxt(row[c]); if (s && cellNum(row[c]) === undefined) out.push({ c, s }); }
+    return out;
+  }
+  function readMix(rows, r0, r1, b) {
+    let hc = null, cur = 0, oc = -1;
+    for (let ri = r0; ri < r1; ri++) {
+      const row = rows[ri] || [];
+      if (!hc) {
+        const at = (re) => row.findIndex(v => re.test(cellTxt(v)));
+        const m = at(/^MAWB$/i), w = at(/^(WT|중량)/i);
+        if (m >= 0) hc = { mawb: m, pcs: at(/^PCS$/i), wt: w, kg: w >= 0 && /KG/i.test(cellTxt(row[w])) };
+        continue;
+      }
+      const left = textCells(row, hc.mawb);
+      if (!left.length) continue;
+      const first = left[0], last = left[left.length - 1];
+      const mm = MONTH_RE.exec(first.s);
+      if (mm) { cur = Number(mm[1]); if (left.length === 1) continue; }
+      else if (left.length > 1 && TOT_RE.test(first.s)) { cur = 0; continue; }               // 합계(TOTAL) 묶음
+      else if (left.length === 1 && TOT_RE.test(first.s) && oc >= 0 && first.c < oc) { cur = 0; continue; }
+      if (!cur || cur > 12) continue;
+      const id = codeOf(last.s), tot = TOT_RE.test(last.s);
+      if (!tot) oc = last.c;
+      const vals = {};
+      MIX_K.forEach(k => {
+        const c = hc[k];
+        if (c == null || c < 0) return;
+        let v = cellNum(row[c]);
+        if (v === undefined) { if (!tot) b.bad.push({ m: cur, id, k }); return; }
+        if (v == null) return;
+        if (k === "wt" && hc.kg) v = v / 1000;
+        vals[k] = v;
+      });
+      if (tot) { b.tot[cur] = Object.assign(b.tot[cur] || {}, vals); continue; }
+      if (!Object.keys(vals).length) continue;
+      (b.months[cur] = b.months[cur] || { mix: {}, thru: {} }).mix[id] = vals;
+    }
+  }
+  function readThru(rows, r0, r1, b) {
+    let hdr = null;
+    for (let ri = r0; ri < r1; ri++) {
+      const row = rows[ri] || [];
+      const ms = [];
+      row.forEach((v, c) => { const m = MONTH_RE.exec(cellTxt(v)); if (m && Number(m[1]) >= 1 && Number(m[1]) <= 12) ms.push({ c, m: Number(m[1]) }); });
+      if (ms.length) { hdr = ms; continue; }
+      if (!hdr) continue;
+      const left = textCells(row, Math.min.apply(null, hdr.map(x => x.c)));
+      if (!left.length) continue;
+      const s = left[left.length - 1].s, id = codeOf(s), tot = TOT_RE.test(s);
+      hdr.forEach(({ c, m }) => {
+        const v = cellNum(row[c]);
+        if (v === undefined) { if (!tot) b.bad.push({ m, id, k: "uld" }); return; }
+        if (v == null) return;
+        if (tot) { (b.tot[m] = b.tot[m] || {}).uld = v; return; }
+        (b.months[m] = b.months[m] || { mix: {}, thru: {} }).thru[id] = v;
+      });
+    }
+  }
+  /* sheets = SemisDocRead.xlsxGrid 결과 → { months{ ym: { mix, thru, src{mix,thru}, tot, bad[] } }, warn[], sheets[] } */
+  function parseBook(sheets, fileName) {
+    const blocks = [], warn = [];
+    arrOf(sheets).forEach(sh => {
+      const rows = arrOf(sh && sh.rows);
+      const marks = [];
+      rows.forEach((row, ri) => arrOf(row).forEach(v => {
+        const s = cellTxt(v);
+        if (s) Object.keys(MARK_RE).forEach(k => { if (MARK_RE[k].test(s)) marks.push({ k, ri, s }); });
+      }));
+      marks.forEach((mk, i) => {
+        const b = { sheet: String(sh.name || ""), hidden: !!sh.hidden, kind: mk.k, year: yearIn(mk.s) || yearIn(sh.name, true) || yearIn(fileName), months: {}, tot: {}, bad: [] };
+        const end = i + 1 < marks.length ? marks[i + 1].ri : rows.length;
+        if (mk.k === "mix") readMix(rows, mk.ri + 1, end, b); else readThru(rows, mk.ri + 1, end, b);
+        if (!Object.keys(b.months).length) return;
+        if (!b.year) { warn.push("'" + b.sheet + "' 시트 " + mk.k.toUpperCase() + ": 연도를 알 수 없어 넣지 않았습니다."); return; }
+        blocks.push(b);
+      });
+    });
+    /* 숨김 시트는 같은 연도 · 같은 표(MIX/THRU)의 표시 시트가 없을 때만 — 작업용 사본 · 지난 양식이 섞이지 않게 */
+    const shown = new Set(blocks.filter(b => !b.hidden).map(b => b.year + ":" + b.kind));
+    const use = blocks.filter(b => !b.hidden).concat(blocks.filter(b => b.hidden && !shown.has(b.year + ":" + b.kind)));
+    const out = {};
+    use.forEach(b => {
+      Object.keys(b.months).forEach(mn => {
+        const ym = b.year + "-" + pad(mn);
+        const part = b.months[mn][b.kind];
+        if (!Object.keys(part).length) return;
+        const o = out[ym] || (out[ym] = { mix: null, thru: null, src: {}, tot: {}, bad: [] });
+        if (o[b.kind]) {
+          if (JSON.stringify(o[b.kind]) !== JSON.stringify(part)) warn.push(ymLabel(ym) + " " + b.kind.toUpperCase() + ": '" + o.src[b.kind] + "' 와 '" + b.sheet + "' 시트 값이 달라 '" + o.src[b.kind] + "' 시트를 썼습니다.");
+          return;
+        }
+        o[b.kind] = part; o.src[b.kind] = b.sheet;
+        const t = b.tot[mn] || {};
+        if (b.kind === "mix") MIX_K.forEach(k => { if (t[k] != null) o.tot[k] = t[k]; });
+        else if (t.uld != null) o.tot.uld = t.uld;
+        b.bad.filter(x => x.m === Number(mn) && (x.k === "uld") === (b.kind === "thru")).forEach(x => o.bad.push({ id: x.id, k: x.k }));
+      });
+    });
+    return { months: out, warn, sheets: Array.from(new Set(use.map(b => b.sheet + (b.hidden ? " (숨김)" : "")))) };
+  }
+  /* 파일 값 → 저장 값(개수는 정수, 중량은 소수 5자리) — 맞지 않으면 null */
+  function cleanV(k, v) {
+    if (typeof v !== "number" || !isFinite(v) || v < 0) return null;
+    if (k === "wt") { const r = Math.round(v * 1e5) / 1e5; return r <= MAX_V ? r : null; }
+    const r = Math.round(v);
+    return Math.abs(v - r) < 1e-6 && r <= MAX_V ? r : null;
+  }
+  const kLabel = (k) => (k === "uld" ? "ULD" : (MIX_F.find(x => x[0] === k) || [k, k])[1]);
+  /* 비교 — 빈 칸만 채우고(fill) · 값이 다른 칸은 diffs 로만 · opts.months 가 있으면 그 달만 */
+  function planImport(parsed, opts) {
+    opts = opts || {};
+    const only = Array.isArray(opts.months) && opts.months.some(isYM) ? new Set(opts.months.filter(isYM)) : null;
+    const known = new Set(originList().map(o => o.id).concat([ETC]));
+    const unknown = new Set(), warn = arrOf(parsed && parsed.warn).slice(), items = [];
+    const now = nowYM();
+    const ms = (parsed && parsed.months) || {};
+    Object.keys(ms).sort().forEach(ym => {
+      if (!isYM(ym) || (only && !only.has(ym))) return;
+      if (ym > now) { warn.push(ymLabel(ym) + ": 지나지 않은 달이라 넣지 않았습니다."); return; }
+      const src = ms[ym], cur = rec(ym);
+      const it = { ym, isNew: !filled(cur), fill: { mix: {}, thru: {} }, nFill: 0, same: 0, diffs: [], bad: [], file: { mix: {}, thru: {} }, chk: [], src: src.src || {} };
+      const one = (id, k, fv) => {
+        if (fv == null) return;
+        const v = cleanV(k, fv);
+        if (v == null) { it.bad.push({ id, k }); return; }
+        if (k === "uld") it.file.thru[id] = v; else (it.file.mix[id] = it.file.mix[id] || {})[k] = v;
+        const cv = val(cur, id, k);
+        if (cv == null) { if (k === "uld") it.fill.thru[id] = v; else (it.fill.mix[id] = it.fill.mix[id] || {})[k] = v; it.nFill++; }
+        else if (Math.abs(cv - v) > 1e-6) it.diffs.push({ id, k, cur: cv, file: v });
+        else it.same++;
+      };
+      Object.keys(src.mix || {}).forEach(id => { if (!known.has(id)) { unknown.add(id); return; } MIX_K.forEach(k => one(id, k, src.mix[id][k])); });
+      Object.keys(src.thru || {}).forEach(id => { if (!known.has(id)) { unknown.add(id); return; } one(id, "uld", src.thru[id]); });
+      arrOf(src.bad).forEach(x => it.bad.push(x));
+      /* 파일 소계 대조 — 파일 안 출발지 값의 합(목록 밖 출발지 포함)과 소계 줄 */
+      const t = src.tot || {};
+      MIX_K.concat(["uld"]).forEach(k => {
+        if (t[k] == null || typeof t[k] !== "number") return;
+        let s = null;
+        if (k === "uld") Object.keys(src.thru || {}).forEach(id => { const v = cellNum(src.thru[id]); if (v != null) s = add(s, v); });
+        else Object.keys(src.mix || {}).forEach(id => { const v = cellNum(src.mix[id][k]); if (v != null) s = add(s, v); });
+        it.chk.push({ k, ok: s != null && Math.abs(s - t[k]) < 1e-6 * Math.max(1, Math.abs(t[k])) + 1e-6, tot: t[k], sum: s });
+      });
+      it.state = it.nFill ? (it.isNew ? "new" : "fill") : it.diffs.length ? "diff" : it.same ? "same" : "none";
+      if (it.state !== "none" || it.bad.length) items.push(it);
+    });
+    if (unknown.size) warn.push("출발지 목록에 없는 " + Array.from(unknown).join(" · ") + " 은(는) 넣지 않았습니다 — 출발지 관리에서 추가한 뒤 다시 가져오세요.");
+    return { items, warn, unknown: Array.from(unknown), file: String(opts.file || ""), sheets: arrOf(parsed && parsed.sheets) };
+  }
+  /* 반영 — 그때도 빈 칸인 곳만(확인하는 사이 다른 사람이 넣은 칸은 그대로). 저장(SeMIS.save)은 부르는 쪽이 한다 */
+  function applyPlan(plan, yms) {
+    if (!canWrite() || !plan) return [];
+    const want = new Set(Array.isArray(yms) ? yms : arrOf(plan.items).filter(i => i.nFill).map(i => i.ym));
+    const next = Object.assign({}, S());
+    if (!Array.isArray(next.origins) || !next.origins.length) next.origins = originList().map(o => Object.assign({ id: o.id, c: o.c }, o.off ? { off: true } : {}));
+    const ms = Object.assign({}, months());
+    const done = [];
+    arrOf(plan.items).forEach(it => {
+      if (!want.has(it.ym) || !it.nFill) return;
+      const cur = rec(it.ym);
+      const mix = {}, thru = Object.assign({}, cur && cur.thru && typeof cur.thru === "object" ? cur.thru : {});
+      Object.keys((cur && cur.mix) || {}).forEach(id => { mix[id] = Object.assign({}, mixOf(cur, id)); });
+      let n = 0;
+      Object.keys(it.fill.mix).forEach(id => Object.keys(it.fill.mix[id]).forEach(k => { if (val(cur, id, k) != null) return; (mix[id] = mix[id] || {})[k] = it.fill.mix[id][k]; n++; }));
+      Object.keys(it.fill.thru).forEach(id => { if (val(cur, id, "uld") != null) return; thru[id] = it.fill.thru[id]; n++; });
+      if (!n) return;
+      ms[it.ym] = Object.assign({}, cur || {}, { mix, thru, at: new Date().toISOString(), by: (SeMIS.user && SeMIS.user.name) || "" });
+      done.push(it.ym);
+    });
+    if (!done.length) return [];
+    next.months = ms;
+    SeMIS.data[KEY] = next;
+    if (draft && done.indexOf(draft.ym) >= 0 && !draft.dirty) draft = null;
+    return done;
+  }
+  /* 파일 → 계획. 읽지 못하면 { error } */
+  async function readBook(file) {
+    const DR = window.SemisDocRead, name = String((file && file.name) || "");
+    if (!DR || !DR.gridOf) return { error: "엑셀을 읽을 수 없습니다." };
+    const k = DR.kindOf(name);
+    if (k === "xls") return { error: "엑셀 97-2003(.xls) 파일은 읽지 못합니다. 엑셀에서 '다른 이름으로 저장' → 'Excel 통합 문서(.xlsx)'로 저장해 올려 주세요." };
+    if (k !== "xlsx") return { error: "엑셀(.xlsx) 파일만 가져올 수 있습니다." };
+    let sheets;
+    try { sheets = await DR.gridOf(file); } catch (e) { return { error: "엑셀 파일을 열지 못했습니다(암호 · 손상 여부 확인)." }; }
+    const parsed = parseBook(sheets, name);
+    if (!Object.keys(parsed.months).length) return { error: parsed.warn.length ? parsed.warn.join(" ") : "MIX · THRU 표를 찾지 못했습니다. [MIX] · [THRU] 제목 아래 월 · 출발지 · MAWB 칸이 있는 시트여야 합니다." };
+    return parsed;
+  }
+  async function planFile(file, opts) {
+    const parsed = await readBook(file);
+    if (parsed.error) return parsed;
+    return planImport(parsed, Object.assign({ file: String((file && file.name) || "") }, opts || {}));
+  }
+  /* 요약 글 — 화면 확인 창 · 아르고 확인 카드 · 도구 결과 */
+  function sumText(it, part) {
+    const src = part === "file" ? it.file : it.fill;
+    const mixIds = Object.keys(src.mix), thruIds = Object.keys(src.thru);
+    const tot = (k) => mixIds.reduce((s, id) => (src.mix[id][k] == null ? s : add(s, src.mix[id][k])), null);
+    const u = thruIds.reduce((s, id) => add(s, src.thru[id]), null);
+    const seg = [];
+    if (mixIds.length) seg.push("MIX " + mixIds.length + "곳(" + MIX_K.filter(k => tot(k) != null).map(k => kLabel(k) + " " + fmtV(k, tot(k))).join(" · ") + ")");
+    if (thruIds.length) seg.push("THRU " + thruIds.length + "곳(ULD " + fmtV("uld", u) + ")");
+    return seg.join(" · ");
+  }
+  function chkText(it) {
+    if (!it.chk.length) return "";
+    const bad = it.chk.filter(c => !c.ok);
+    return bad.length ? "파일 소계와 다름: " + bad.map(c => kLabel(c.k) + " 소계 " + fmtV(c.k, c.tot) + " · 출발지 합 " + fmtV(c.k, c.sum)).join(" / ") : "파일 소계와 일치";
+  }
+  const diffText = (it, d) => ymLabel(it.ym) + " " + d.id + " " + kLabel(d.k) + ": H:drive " + fmtV(d.k, d.cur) + " · 파일 " + fmtV(d.k, d.file);
+  function planLines(plan, yms) {
+    const sel = new Set(yms || []);
+    const items = arrOf(plan && plan.items);
+    const lines = items.filter(it => sel.has(it.ym) && it.nFill).map(it => ymLabel(it.ym) + (it.isNew ? " (새 달)" : " (빈 칸 " + it.nFill + "곳)") + " — " + sumText(it) + (it.chk.length ? " · " + chkText(it) : ""));
+    const diffs = [];
+    items.forEach(it => it.diffs.forEach(d => diffs.push(diffText(it, d))));
+    if (diffs.length) lines.push("값이 다른 칸 " + diffs.length + "곳은 덮어쓰지 않음" + (diffs.length <= 3 ? ": " + diffs.join(" / ") : " (예: " + diffs.slice(0, 2).join(" / ") + " …)"));
+    const same = items.filter(it => it.state === "same");
+    if (same.length) lines.push("이미 같은 값: " + same.length + "개월");
+    arrOf(plan && plan.warn).slice(0, 3).forEach(w => lines.push(w));
+    return lines;
+  }
+  function planSummary(plan) {
+    const items = arrOf(plan && plan.items);
+    return {
+      fill: items.filter(it => it.nFill).map(it => ({ ym: it.ym, kind: it.isNew ? "새 달" : "빈 칸 채움", cells: it.nFill, text: sumText(it), check: chkText(it) })),
+      diffs: items.reduce((a, it) => a.concat(it.diffs.map(d => diffText(it, d))), []).slice(0, 20),
+      same: items.filter(it => it.state === "same").map(it => it.ym),
+      bad: items.reduce((a, it) => a.concat(it.bad.map(x => ymLabel(it.ym) + " " + x.id + " " + kLabel(x.k))), []).slice(0, 20),
+      warn: arrOf(plan && plan.warn)
+    };
+  }
+  /* 화면 — 확인 창 */
+  function itemTable(it) {
+    const ids = Array.from(new Set(Object.keys(it.file.mix).concat(Object.keys(it.file.thru))));
+    const cell = (id, k) => {
+      const fv = k === "uld" ? it.file.thru[id] : (it.file.mix[id] || {})[k];
+      if (fv == null) return `<td class="mono ur-v">-</td>`;
+      const isNew = k === "uld" ? it.fill.thru[id] != null : !!(it.fill.mix[id] && it.fill.mix[id][k] != null);
+      return `<td class="mono ur-v${isNew ? " ur-imnew" : ""}">${fmtV(k, fv)}</td>`;
+    };
+    return `<div class="table-wrap"><table class="tbl tbl-keep ur-imt" data-no-stack><thead><tr><th>출발지</th>${MIX_F.map(([, lb]) => `<th class="ur-v">${esc(lb)}</th>`).join("")}<th class="ur-v">ULD</th></tr></thead>
+      <tbody>${ids.map(id => `<tr><th scope="row">${sw(id)}${esc(id)}</th>${MIX_K.map(k => cell(id, k)).join("")}${cell(id, "uld")}</tr>`).join("")}</tbody></table></div>`;
+  }
+  function importModal(plan) {
+    const fillable = plan.items.filter(it => it.nFill);
+    const diffs = [];
+    plan.items.forEach(it => it.diffs.forEach(d => diffs.push(diffText(it, d))));
+    const bad = planSummary(plan).bad;
+    const same = plan.items.filter(it => it.state === "same");
+    openModal(`<h3>엑셀 가져오기</h3><div class="ur-imbody">
+      <p class="ur-imf">${icon("doc", 16)}<span>${esc(plan.file)}${plan.sheets.length ? " · 시트 " + esc(plan.sheets.join(", ")) : ""}</span></p>
+      ${fillable.length ? `<ul class="ur-iml">${fillable.map(it => `<li>
+          <label class="ur-imc"><input type="checkbox" data-uim="${esc(it.ym)}" checked><b>${esc(ymLabel(it.ym))}</b><span class="badge ${it.isNew ? "badge-green" : "badge-amber"}">${it.isNew ? "새 달" : "빈 칸 " + it.nFill + "곳"}</span></label>
+          <p class="ur-ims">${esc(sumText(it))}</p>${it.chk.length ? `<p class="ur-imk${it.chk.every(c => c.ok) ? "" : " bad"}">${esc(chkText(it))}</p>` : ""}
+          <details class="ur-imd"><summary>출발지별 값</summary>${itemTable(it)}</details></li>`).join("")}</ul>`
+        : `<p class="ur-imn">채울 빈 달 · 빈 칸이 없습니다.</p>`}
+      ${diffs.length ? `<details class="ur-imx"><summary>값이 다른 칸 ${diffs.length}곳 — 덮어쓰지 않음</summary><ul>${diffs.slice(0, 40).map(d => `<li>${esc(d)}</li>`).join("")}</ul></details>` : ""}
+      ${same.length ? `<p class="ur-imn">이미 같은 값 ${same.length}개월: ${esc(same.map(it => it.ym.slice(2).replace("-", ".")).join(" · "))}</p>` : ""}
+      ${bad.length ? `<p class="ur-imn bad">숫자가 아니어서 뺀 칸: ${esc(bad.join(", "))}</p>` : ""}
+      ${plan.warn.map(w => `<p class="ur-imn bad">${esc(w)}</p>`).join("")}</div>
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" id="ur-imcancel">취소</button><button type="button" class="btn btn-primary" id="ur-imok"${fillable.length ? "" : " disabled"}>반영</button></div>`);
+    const okb = $("#ur-imok");
+    const picked = () => $$("[data-uim]").filter(b => b.checked).map(b => b.dataset.uim);
+    const paint = () => { const n = picked().length; okb.disabled = !n; okb.textContent = n ? n + "개월 반영" : "반영"; };
+    $$("[data-uim]").forEach(b => { b.onchange = paint; });
+    paint();
+    $("#ur-imcancel").onclick = closeModal;
+    okb.onclick = () => {
+      const sel = picked();
+      if (!sel.length || !canWrite()) return;
+      const before = {};
+      sel.forEach(k => { before[k] = months()[k] === undefined ? undefined : JSON.parse(JSON.stringify(months()[k])); });
+      const done = applyPlan(plan, sel);
+      closeModal();
+      if (!done.length) { toast("반영할 빈 칸이 없습니다(그 사이 입력되었을 수 있음).", true); SeMIS.renderView(); return; }
+      SeMIS.save();
+      const after = {};
+      done.forEach(k => { after[k] = JSON.stringify(months()[k]); });
+      ym = done[done.length - 1]; year = ym.slice(0, 4); view = "month"; draft = null;
+      toast(done.map(ymLabel).join(" · ") + " 자료를 넣었습니다.", false, { label: "되돌리기", run: () => undoImport(before, after) });
+      SeMIS.renderView();
+    };
+  }
+  /* 되돌리기 — 그 사이 손대지 않은 달만 이전 상태로 */
+  function undoImport(before, after) {
+    if (!canWrite()) return;
+    const next = Object.assign({}, S()), ms = Object.assign({}, months());
+    let n = 0, skip = 0;
+    Object.keys(after).forEach(k => {
+      if (JSON.stringify(ms[k]) !== after[k]) { skip++; return; }
+      if (before[k] === undefined) delete ms[k]; else ms[k] = before[k];
+      n++;
+    });
+    if (!n) { toast("그 사이 고친 달이라 되돌리지 않았습니다.", true); return; }
+    next.months = ms;
+    SeMIS.data[KEY] = next;
+    SeMIS.save();
+    draft = null;
+    toast(skip ? "되돌렸습니다 — 그 사이 고친 " + skip + "개월은 건너뛰었습니다." : "되돌렸습니다.");
+    SeMIS.renderView();
+  }
+  async function importFile(file) {
+    if (!canWrite() || !file) return null;
+    const plan = await planFile(file);
+    if (plan.error) { toast(plan.error, true); return plan; }
+    importModal(plan);
+    return plan;
+  }
+  function pickImport() {
+    if (!canWrite()) return;
+    leave(() => {
+      const fi = document.createElement("input");
+      fi.type = "file"; fi.accept = ".xlsx,.xlsm"; fi.hidden = true;
+      fi.onchange = () => { const f = fi.files && fi.files[0]; fi.remove(); if (f) importFile(f); };
+      document.body.appendChild(fi);
+      fi.click();
+    });
+  }
+
   /* ── 화면 ── */
   function render(root) {
     ensureState();
@@ -677,6 +1031,8 @@
     $("#ur-xlsx", root).onclick = () => exportYear(year);
     const og = $("#ur-origins", root);
     if (og) og.onclick = originsModal;
+    const im = $("#ur-import", root);
+    if (im) im.onclick = pickImport;
     const dc = $("#ur-del-cur", root);
     if (dc) dc.onclick = () => deleteMonth(ym);
     $$("[data-urv]", root).forEach(b => b.onclick = () => { if (b.dataset.urv === view) return; leave(() => { view = b.dataset.urv; if (view === "month" && ym.slice(0, 4) !== year) ym = defaultYMin(year); SeMIS.renderView(); }); });
@@ -799,10 +1155,29 @@
   }
 
   SeMIS.registerModule(MOD, { title: TITLE, render });
+  /* 아르고 file_import — 같은 판독기 · 같은 규칙(빈 달 · 빈 칸만, 다른 값은 알림). months = 그 달만 */
+  (window.SemisImporters = window.SemisImporters || []).push({
+    id: MOD, label: TITLE + " 실적(MIX · THRU)", route: MOD, mod: MOD, min: WRITE_RANK, keys: [KEY],
+    can: (name) => /\.(xlsx|xlsm)$/i.test(String(name || "")),
+    async plan(file, opt) {
+      const plan = await planFile(file, { months: arrOf(opt && opt.months).map(String) });
+      if (plan.error) return { error: plan.error };
+      const sel = plan.items.filter(it => it.nFill).map(it => it.ym);
+      return { n: sel.length, lines: planLines(plan, sel), plan, sel, summary: planSummary(plan) };
+    },
+    apply(p) {
+      const done = applyPlan(p.plan, p.sel);
+      if (!done.length) return { error: "채울 빈 칸이 없습니다(그 사이 입력되었을 수 있음)." };
+      view = "month"; ym = done[done.length - 1]; year = ym.slice(0, 4); draft = null;
+      return { lines: planLines(p.plan, done), result: { filled: p.summary.fill.filter(x => done.indexOf(x.ym) >= 0), diffs_not_overwritten: p.summary.diffs, same_months: p.summary.same, warn: p.summary.warn },
+        log: "us-rescreen " + done.join(",") };
+    }
+  });
   window.SemisUsr = {
     KEY, ETC, BASE, COLORS, ETC_COLOR, METRICS, MAX_ORIGINS,
     originList, colorOf, rec, filled, allYMs, latest, total, val, idsFor, monthCalc, rangeAgg, compare, change, chgTxt, parseIn, ymAdd,
     yearBook, bookParts, xlsxBytes, exportYear, sdOk, sdPane, sdWire, todayData,
+    parseBook, planImport, applyPlan, readBook, planFile, planLines, planSummary, importFile, yearIn,
     setToday(d) { todayOverride = d || ""; },
     setState(o) { o = o || {}; if (o.view) view = o.view; if (o.ym) { ym = o.ym; year = o.ym.slice(0, 4); } if (o.year) year = o.year; if (o.metric) metric = o.metric; if (o.ymode) ymode = o.ymode; if (o.reset) { draft = null; focusKey = ""; } },
     get draft() { return draft; }

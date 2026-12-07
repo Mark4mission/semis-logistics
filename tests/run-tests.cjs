@@ -4175,6 +4175,36 @@ function makeServer(opts = {}) {
       const src = read("js/search.js");
       ok(src.indexOf('typeof it.pick === "function"') > 0);
     });
+    await ta("CR10b 아르고 file_import(crisis): 위기대응 조직표 알아봄 · 확인 카드(담당자 변경 · 빠지는 임무 = 위험 표시) · 반영 · 되돌리기", async () => {
+      const e2 = makeEnv();
+      for (const k of ["TextEncoder", "TextDecoder", "CompressionStream", "DecompressionStream"]) if (!e2.w[k]) e2.w[k] = globalThis[k];
+      e2.w.TextDecoder = require("util").TextDecoder;
+      loginAs(e2, "hq");
+      const C2 = e2.w.SemisCrisis, A = e2.w.SemisArgo;
+      e2.S.data.crisis = Object.assign({ notes: [] }, C2.parseSheets(await C2.readXlsx(makeXlsx(SHEETS))));
+      const before = JSON.stringify(e2.S.data.crisis);
+      const one = JSON.parse(JSON.stringify(SHEETS[0]));
+      one.rows[1] = [null, null, null, null, "기준시점: 27년 1월"]; one.rows[3][3] = "새일";
+      const f = new e2.w.File([makeXlsx([one])], "위기대응.xlsx");
+      A._reset(); A.open();
+      const turn = { id: "cr10b", q: "", files: [], a: "", log: "", cards: [] };
+      A.conv.turns.push(turn);
+      const ctx = { turn, files: { f1: { fid: "f1", name: "위기대응.xlsx", kind: "text", text: "", file: f } }, up: {}, log: [] };
+      eq((await A.runTool("file_check", { file: "f1" }, ctx)).matches.map(m => m.target).join(), "crisis");
+      const p = A.runTool("file_import", { file: "f1" }, ctx);
+      for (let i = 0; i < 40 && !q(e2, '#pnl-argo [data-cf][data-ok="1"]'); i++) await tick(5);
+      const card = q(e2, "#pnl-argo .ag-card.is-confirm");
+      ok(card && card.classList.contains("is-danger") && /위기대응 담당자 반영/.test(card.textContent), "확인 카드");
+      ok(/기준 시점: 26년 9월 → 27년 1월/.test(card.textContent) && /담당자 변경 1건: 가팀 첫 보고 정 갑일 → 새일/.test(card.textContent) && /빠지는 임무 2건/.test(card.textContent), card.textContent);
+      q(e2, '#pnl-argo [data-cf][data-ok="1"]').click();
+      const r = await p;
+      ok(r.ok && r.target === "crisis" && r.changed === 1 && r.removed === 2, JSON.stringify(r));
+      eq(e2.S.data.crisis.asOf, "27년 1월"); eq(e2.S.data.crisis.rows.length, 4);
+      ok(turn.cards.some(c => c.k === "result" && c.go.some(g => g.route === "crisis") && c.undo), "결과 카드 · 바로 가기 · 되돌리기");
+      ok(A.undo(A.latestUndo().id));
+      eq(JSON.stringify(e2.S.data.crisis), before, "되돌리면 원래대로");
+      eq(e2.errors.length, 0, e2.errors.join(" | ")); e2.w.close();
+    });
     t("CR10 공개 저장소 위생: crisis.js에 전화번호·명단 없음 · 동기화 키", () => {
       const s = read("js/crisis.js");
       ok(!/01\d-\d{3,4}-\d{4}/.test(s)); ok(s.indexOf("rows: [{") < 0 || s.indexOf("DATA.crisis = {") > 0);
@@ -12373,8 +12403,16 @@ function makeServer(opts = {}) {
       eq(JSON.stringify(Object.keys(srvMin).sort()), JSON.stringify(Object.keys(cliMin).sort()), "도구 이름");
       Object.keys(srvMin).forEach(k => eq(srvMin[k], cliMin[k], "등급 " + k));
       ok(Object.keys(e.w.SemisArgo.W).every(k => srvMin[k] === 3), "쓰기 도구는 hq 이상");
+      eq(srvMin.attachment_read, 1, "앞 질문 첨부 다시 읽기는 전 계정"); eq(srvMin.file_check, 3);
+      /* file_import 대상 = 화면 판독기 id · 최소 등급(서버 IMPORT_TARGETS 와 같음) */
+      const tg = {};
+      Array.from(/const IMPORT_TARGETS[^=]*= \[([\s\S]*?)\n\];/.exec(src)[1].matchAll(/\["([a-z-]+)", (\d), "/g)).forEach(m => { tg[m[1]] = Number(m[2]); });
+      const imp = {}; e.w.SemisArgo.importers().forEach(d => { imp[d.id] = d.min; });
+      eq(JSON.stringify(Object.keys(imp).sort()), JSON.stringify(Object.keys(tg).sort()), "판독기 이름");
+      Object.keys(imp).forEach(k => eq(imp[k], tg[k], "판독기 등급 " + k));
       const cols = {};
-      Array.from(src.matchAll(/\["([a-z_]+)", (\d), "/g)).forEach(m => { cols[m[1]] = Number(m[2]); });
+      const colBlk = /const COLLECTIONS[^=]*= \[([\s\S]*?)\n\];/.exec(src)[1];
+      Array.from(colBlk.matchAll(/\["([a-z_]+)", (\d), "/g)).forEach(m => { cols[m[1]] = Number(m[2]); });
       eq(JSON.stringify(Object.keys(cols).sort()), JSON.stringify(Object.keys(e.w.SemisArgo.COLS).sort()), "자료 목록 이름");
       ok(cols.contracts === 3 && cols.kcra === 3 && cols.notices === 1 && cols.schedules === 2, "자료 목록 등급");
       ok(/'messages'|"messages"/.test(src) && src.includes('return "pairing"') && src.includes('names.has(name)'), "대화 검사(짝 · 도구 이름)");
@@ -12393,6 +12431,120 @@ function makeServer(opts = {}) {
       ok(read("index.html").includes('<script src="js/argo.js?v='), "스크립트(defer)");
       ok(/semisl:argo:/.test(read("js/app.js")), "로그아웃 때 대화 지움");
       ok(/@media screen and \(max-width: 767px\) \{\n  \.ag-log/.test(read("css/main.css")), "모바일 CSS 는 screen");
+    });
+
+    /* v1.100 앞 질문 첨부 · 표 파일 반영(file_import · file_check) */
+    const agBook = async (e) => {
+      for (const k of ["CompressionStream", "DecompressionStream"]) if (!e.w[k]) e.w[k] = globalThis[k];
+      const MH = [null, null, null, "MAWB", null, "PCs", null, "WT(T)"];
+      const blk = (m, v) => v.map(([id, a, b, c], i) => [null, i ? null : m, id, a, 0.1, b, 0.1, c, 0.1]);
+      const parts = e.w.SemisUsr.bookParts([{ name: "26 ETD", rows: [[null, "[MIX]"], MH].concat(blk("8월", [["CHINA", 1, 10, 0.5], ["ETC", 2, 20, 1.5]]), blk("9월", [["CHINA", 3, 30, 2], ["HAN", 4, 40, 2.5]]),
+        [[null, "[THRU]"], [null, null, "8월", null, "9월"], [null, "CHINA", 7, 0.5, 9], [null, "HAN", 6, 0.5, 8]]) }]);
+      const te = new e.w.TextEncoder();
+      return new e.w.File([await e.w.SemisHwpx.zip(parts.map(pt => ({ name: pt.name, data: te.encode(pt.text) })))], "월간 실적.xlsx");
+    };
+    await ta("AR16 앞 질문 첨부: 다음 질문 이력에 id · 쓸 수 있는지 표시 · attachment_read(이어 읽기 · 사진 · 없는 id) · 새 대화 · 새로 열면(메모리 비움) 쓸 수 없음 · id 는 대화 안에서 겹치지 않음", async () => {
+      const e = argoEnv("hq", () => ({ ok: true, content: [{ type: "text", text: "네" }], stop: "end_turn" }));
+      const A = e.w.SemisArgo;
+      A.open();
+      await A.addFiles([new e.w.File(["가".repeat(40000)], "긴 문서.txt"), new e.w.File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1])], "p.jpg", { type: "image/jpeg" })]);
+      ok(await A.send("이 문서 봐줘"));
+      ok(await A.send("두 번째 질문"));
+      const m = e.calls[1].body.messages;
+      ok(/이 문서 봐줘\n\[앞 질문 첨부 f1: 긴 문서\.txt — 내용은 다시 보내지 않음 · 도구에 f1 로 쓸 수 있음\]\n\[앞 질문 첨부 f2: p\.jpg/.test(m[0].content), m[0].content);
+      ok(typeof m[0].content === "string" && !/가가가/.test(m[0].content), "앞 질문 내용은 다시 보내지 않음");
+      const ctx = { turn: { id: "x", cards: [] }, files: Object.assign({}, A.kept), up: {}, log: [] };
+      let r = await A.runTool("attachment_read", { file: "f1" }, ctx);
+      ok(r.text.length >= 1000 && r.total === 30000 + "\n…(이하 생략)".length && r.next === r.text.length && JSON.stringify(r).length <= 24000, "길이 제한 · 이어 읽기 " + r.text.length + " / " + r.total);
+      r = await A.runTool("attachment_read", { file: "f1", offset: r.next }, ctx);
+      ok(r.offset > 0 && r.text.length > 0, "이어 읽기");
+      ok(/사진이라 다시 읽을 수 없습니다/.test((await A.runTool("attachment_read", { file: "f2" }, ctx)).error), "사진");
+      ok(/다시 첨부/.test((await A.runTool("attachment_read", { file: "f9" }, ctx)).error), "없는 id");
+      await A.addFiles([new e.w.File(["b"], "b.txt")]);
+      eq(A.pending[0].fid, "f3", "id 이어짐");
+      A._reset(); A.setToday("2026-10-09");   // 화면을 새로 연 것과 같음(대화는 남고 파일 메모리는 비움)
+      A.open();
+      eq(A.history()[0].content.indexOf("지금은 쓸 수 없음(다시 첨부 필요)") > 0, true, "새로 열면 쓸 수 없음");
+      await A.addFiles([new e.w.File(["c"], "c.txt")]);
+      eq(A.pending[0].fid, "f3", "저장된 대화의 id 다음(f1 · f2 와 겹치지 않음)");
+      eq(e.errors.length, 0, e.errors.join(" | "));
+    });
+
+    await ta("AR17 file_import 미주행 재보안검색(시스템관리자): 앞 질문 첨부 엑셀 → 확인 카드(달 · 값 · 소계) → 빈 달만 반영 · months 로 그 달만 · 되돌리기 · target 없이 찾기 · hq 거절 · 표 아님 · 바뀔 것 없음", async () => {
+      let step = 0;
+      const e = argoEnv("admin", (b, n) => {
+        step = n;
+        if (n === 2) return { ok: true, stop: "tool_use", content: [{ type: "tool_use", id: "tu_u", name: "file_import", input: { file: "f1", target: "us-rescreen", months: ["2026-09"] } }] };
+        return { ok: true, stop: "end_turn", content: [{ type: "text", text: n === 3 ? "9월을 넣었습니다." : "MIX · THRU 표가 있는 엑셀입니다." }] };
+      });
+      const A = e.w.SemisArgo, U = e.w.SemisUsr;
+      U.setToday("2026-10-15");
+      e.S.data.usRescreen = { origins: [{ id: "CHINA", c: 0 }, { id: "HKG", c: 1 }, { id: "HAN", c: 2 }], months: { "2026-08": { mix: { CHINA: { mawb: 1, pcs: 10, wt: 0.5 } }, thru: {} } } };
+      A.open();
+      await A.addFiles([await agBook(e)]);
+      ok(await A.send("이 엑셀 봐줘"));
+      const p = A.send("9월만 대입해줘");
+      for (let i = 0; i < 40 && !q(e, "#pnl-argo .ag-card.is-confirm"); i++) await tick(5);
+      const card = q(e, "#pnl-argo .ag-card.is-confirm");
+      ok(card && /미주행 재보안검색 실적\(MIX · THRU\) 반영/.test(card.textContent), "확인 카드 " + (card && card.textContent));
+      ok(/2026년 9월 \(새 달\) — MIX 2곳\(MAWB 7 · PCs 70 · WT\(T\) 4\.5\) · THRU 2곳\(ULD 17\)/.test(card.textContent), card.textContent);
+      ok(!/2026년 8월/.test(card.textContent), "months 로 그 달만");
+      q(e, '#pnl-argo [data-cf][data-ok="1"]').click();
+      ok(await p);
+      const M = e.S.data.usRescreen.months;
+      ok(M["2026-09"] && M["2026-09"].mix.HAN.pcs === 40 && M["2026-09"].thru.CHINA === 9, "9월 반영");
+      eq(JSON.stringify(M["2026-08"]), JSON.stringify({ mix: { CHINA: { mawb: 1, pcs: 10, wt: 0.5 } }, thru: {} }), "8월은 그대로");
+      const tr = JSON.parse(e.calls[2].body.messages.slice(-1)[0].content[0].content);
+      ok(tr.ok && tr.target === "us-rescreen" && tr.filled[0].ym === "2026-09" && Array.isArray(tr.diffs_not_overwritten), "도구 결과");
+      ok(q(e, '#pnl-argo .ag-card.is-result .ag-go[data-go="us-rescreen"]') && q(e, "#pnl-argo .ag-card.is-result [data-undo]"), "결과 카드 · 바로 가기 · 되돌리기");
+      ok(A.undo(A.latestUndo().id));
+      ok(!e.S.data.usRescreen.months["2026-09"], "되돌리면 9월 없음");
+      /* months 없이 — 8월 빈 칸(ETC · THRU) + 9월 */
+      const ctx = { turn: { id: "y", cards: [] }, files: Object.assign({}, A.kept), up: {}, log: [] };
+      A.conv.turns.push(ctx.turn);
+      e.S.setNavPref({ argoAuto: true });
+      const p2 = A.runTool("file_import", { file: "f1" }, ctx);   // target 없이 — 맞는 화면을 찾음(연락처 · 위기대응 표가 아님)
+      for (let i = 0; i < 40 && !q(e, '#pnl-argo [data-cf][data-ok="1"]'); i++) await tick(5);
+      ok(/2026년 8월 \(빈 칸 5곳\) — MIX 1곳\(MAWB 2 · PCs 20 · WT\(T\) 1\.5\) · THRU 2곳\(ULD 13\)/.test(q(e, "#pnl-argo .ag-card.is-confirm").textContent), "바로 실행이어도 늘 확인 · 빈 칸 채움: " + q(e, "#pnl-argo .ag-card.is-confirm").textContent);
+      q(e, '#pnl-argo [data-cf][data-ok="1"]').click();
+      ok((await p2).ok && e.S.data.usRescreen.months["2026-08"].mix.ETC.pcs === 20 && e.S.data.usRescreen.months["2026-08"].mix.CHINA.mawb === 1);
+      const again = await A.runTool("file_import", { file: "f1" }, ctx);
+      ok(/바뀔 것이 없습니다/.test(again.error) && again.summary.same.join() === "2026-08,2026-09", "다시 하면 바뀔 것 없음");
+      ctx.files.f8 = { fid: "f8", name: "a.txt", kind: "text", text: "x", file: new e.w.File(["x"], "a.txt") };
+      ok(/바로 넣을 수 있는 표 파일이 아닙니다/.test((await A.runTool("file_import", { file: "f8" }, ctx)).error), "표 아님");
+      ok(/형식이 아닙니다/.test((await A.runTool("file_import", { file: "f8", target: "us-rescreen" }, ctx)).error), "대상을 정해도 형식 검사");
+      const fc = await A.runTool("file_check", { file: "f1" }, ctx);
+      eq(fc.matches.map(m => m.target + ":" + m.changes).join(), "us-rescreen:0", "미리 보기 — 쓰지 않음");
+      loginAs(e, "hq");
+      ok(/권한 밖: 시스템관리자만/.test((await A.runTool("file_import", { file: "f1", target: "us-rescreen" }, ctx)).error), "hq 거절");
+      ok(/맞는 화면을 찾지 못했습니다/.test((await A.runTool("file_import", { file: "f1" }, ctx)).error), "hq 는 미주행 재보안검색 판독기를 쓰지 않음");
+      eq((await A.runTool("file_check", { file: "f1" }, ctx)).matches.length, 0);
+      eq(e.errors.length, 0, e.errors.join(" | "));
+    });
+
+    await ta("AR18 file_import 고르기: 두 화면에 맞으면 candidates(쓰지 않음) · target 으로 정하면 그 화면 · 판독기 오류는 그 화면 이유로", async () => {
+      const e = argoEnv("hq");
+      const A = e.w.SemisArgo;
+      const IM = e.w.SemisImporters;
+      const fake = (id, n) => ({ id, label: "시험 " + id, route: "schedule", min: 3, keys: ["schedules"], ok: () => true, can: (nm) => /\.xlsx$/.test(nm),
+        plan: async () => ({ n, lines: ["시험 " + id + " " + n + "건"] }), apply: () => { e.S.data.schedules.push({ id: "z-" + id, title: id, start: "2026-10-20" }); return { result: { done: id } }; } });
+      IM.push(fake("t-a", 1), fake("t-b", 2));
+      const ctx = { turn: { id: "ar18", cards: [] }, files: { f1: { fid: "f1", name: "x.xlsx", kind: "text", text: "", file: new e.w.File(["x"], "x.xlsx") } }, up: {}, log: [] };
+      A.conv.turns.push(ctx.turn);
+      const r = await A.runTool("file_import", { file: "f1" }, ctx);
+      ok(/여러 화면에 맞습니다/.test(r.error) && r.candidates.map(c => c.target + ":" + c.changes).join() === "t-a:1,t-b:2", JSON.stringify(r));
+      ok(!e.S.data.schedules.some(x => /^z-/.test(x.id)), "쓰지 않음");
+      A.open();
+      const p = A.runTool("file_import", { file: "f1", target: "t-b" }, ctx);
+      for (let i = 0; i < 40 && !q(e, '#pnl-argo [data-cf][data-ok="1"]'); i++) await tick(5);
+      ok(/시험 t-b 반영/.test(q(e, "#pnl-argo .ag-card.is-confirm").textContent));
+      q(e, '#pnl-argo [data-cf][data-ok="1"]').click();
+      ok((await p).done === "t-b" && e.S.data.schedules.some(x => x.id === "z-t-b"));
+      ok(A.undo(A.latestUndo().id) && !e.S.data.schedules.some(x => x.id === "z-t-b"), "되돌리기(keys 비교)");
+      eq((await A.runTool("file_check", { file: "f1" }, ctx)).matches.filter(m => /^t-/.test(m.target)).length, 2);
+      ok(/알 수 없는 target/.test((await A.runTool("file_import", { file: "f1", target: "nope" }, ctx)).error));
+      IM.splice(IM.length - 2, 2);
+      eq(e.errors.length, 0, e.errors.join(" | "));
     });
 
     t("DOM01 접속 주소 hdrive.kr: Edge 3개 허용 출처 같음 · 대표 주소 먼저 · 쓰지 않는 주소 없음 · QR 기본 주소 · 안내 문서", () => {
@@ -14414,6 +14566,140 @@ function makeServer(opts = {}) {
       const e = usEnv("manager");
       go(e, "us-rescreen");
       ok(!q(e, ".ur-in") && !q(e, "#ur-save") && !q(e, "#ur-origins"), "입력 · 관리 없음");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    /* ── v1.100 엑셀 가져오기 — 회사 양식(시트 '26 ETD' · [MIX] 월 묶음 + S-TTL + TOTAL · [THRU] 두 줄 머리) 모양의 가짜 숫자 통합 문서 ── */
+    const usUnzipEnv = (e) => { for (const k of ["TextEncoder", "TextDecoder", "CompressionStream", "DecompressionStream"]) if (!e.w[k]) e.w[k] = globalThis[k]; return e; };
+    const mixBlk = (m, vals) => vals.map(([id, a, b, c], i) => [null, i ? null : m, id, a, 0.1, b, 0.1, c, 0.1]);
+    const MIXHEAD = [null, null, null, "MAWB", null, "PCs", null, "WT(T)"];
+    const US_BOOK = () => [
+      { name: "ETD", rows: [["날짜", "편명", "MAWB"], ["1월", "KJ1", 3]] },
+      { name: "25 ETD", rows: [[null, "[MIX]"], MIXHEAD].concat(mixBlk("12월", [["CHINA", 50, 500, 5], ["ETC", 60, 600, 6]]), [[null, null, "S-TTL", 110, null, 1100, null, 11]]) },
+      { name: "26 ETD ", rows: [[null, "[MIX]"], [], MIXHEAD]
+        .concat(mixBlk("1월", [["CHINA", 10, 100, 1.5], ["HKG", 20, 200, 2.25], ["HAN", 30, 300, 3], ["ETC", 40, 400, 4.125]]), [[null, null, "S-TTL", 100, null, 1000, null, 10.875]])
+        .concat(mixBlk("2월", [["CHINA", 11, 110, 1.1], ["HKG", 21, 210, 2.1], ["HAN", 31, 310, 3.1], ["ETC", 41, 410, 4.1]]), [[null, null, "S-TTL", 104, null, 1040, null, 10.4]])
+        .concat(mixBlk("3월", [["CHINA", "__ERR__", 120, 1.2], ["HKG", 22, 220, 2.2], ["HAN", 32, 320, 3.2], ["ETC", 42, 420, 4.2]]), [[null, null, "S-TTL", 96, null, 1080, null, 10.8]])
+        .concat(mixBlk("11월", [["CHINA", 1, 1, 1]]))
+        .concat([[null, "TOTAL", "CHINA", 21, null, 210], [null, null, "TOTAL", 205, null, 2050], [], [null, "[THRU]"], [],
+          [null, null, "1월", null, "2월", null, "3월", null, "12월", null, "TTL"],
+          [null, "CHINA", 5, 0.5, 6, 0.4, 7, 0.4, null, null, 18], [null, "HKG", 5, 0.4, 4, 0.3, 8, 0.5, null, null, 17],
+          [null, "SGN", 1, 0.1, 1, 0.1, null, null, null, null, 2], [null, "TOTAL", 11, null, 11, null, 15, null, null, null, 37]]) },
+      { name: "26 ETD  (2)", rows: [[null, "[MIX]"], MIXHEAD].concat(mixBlk("1월", [["CHINA", 999, 999, 9]]), mixBlk("4월", [["CHINA", 5, 5, 5]])) }
+    ];
+    const usXlsx = async (e, sheets, hidden) => {
+      const te = new e.w.TextEncoder();
+      const parts = e.w.SemisUsr.bookParts(sheets).map(pt => {
+        let tx = pt.text;
+        if (pt.name === "xl/workbook.xml") (hidden || []).forEach(n => { tx = tx.replace('<sheet name="' + n + '" ', '<sheet name="' + n + '" state="hidden" '); });
+        if (/^xl\/worksheets\//.test(pt.name)) tx = tx.replace(/ t="inlineStr"><is><t xml:space="preserve">__ERR__<\/t><\/is>/g, ' t="e"><v>#DIV/0!</v>');
+        return { name: pt.name, data: te.encode(tx) };
+      });
+      return e.w.SemisHwpx.zip(parts);
+    };
+    const usFile = async (e, name) => new e.w.File([await usXlsx(e, US_BOOK(), ["ETD", "25 ETD", "26 ETD  (2)"])], name || "★월간 ETD 실적 (2).xlsx");
+    const usHave = () => ({ origins: [{ id: "CHINA", c: 0 }, { id: "HKG", c: 1 }, { id: "HAN", c: 2 }], months: {
+      "2026-01": { mix: MX([10, 100, 1.5], [20, 200, 2.25], [30, 300, 3], [40, 400, 4.125]), thru: { CHINA: 5, HKG: 5 } },
+      "2026-02": { mix: { CHINA: { mawb: 999 } }, thru: {} } } });
+
+    await ta("US11 엑셀 칸 읽기(xlsxGrid): 셀 주소대로 자리 · 공유 문자열 · 오류 칸 · 숨김 시트", async () => {
+      const e = usUnzipEnv(usEnv("admin"));
+      const te = new e.w.TextEncoder(), X = '<?xml version="1.0" encoding="UTF-8"?>';
+      const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+      const ent = (name, text) => ({ name, data: te.encode(X + text) });
+      const g = e.w.SemisDocRead.xlsxGrid([
+        ent("xl/workbook.xml", `<workbook ${NS}><sheets><sheet name="보임" sheetId="1" r:id="rId1"/><sheet name="숨김" sheetId="2" state="hidden" r:id="rId2"/></sheets></workbook>`),
+        ent("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>'),
+        ent("xl/sharedStrings.xml", `<sst ${NS}><si><t>CHINA</t></si><si><r><t>1</t></r><r><t>월</t></r></si></sst>`),
+        ent("xl/worksheets/sheet1.xml", `<worksheet ${NS}><sheetData><row r="2"><c r="B2" t="s"><v>1</v></c><c r="E2"><v>154</v></c><c r="F2" t="e"><v>#DIV/0!</v></c><c r="G2" t="s"><v>0</v></c></row></sheetData></worksheet>`),
+        ent("xl/worksheets/sheet2.xml", `<worksheet ${NS}><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>[MIX]</t></is></c><c r="B1" t="str"><v>x</v></c></row></sheetData></worksheet>`)
+      ]);
+      eq(g.map(x => x.name + ":" + x.hidden).join(","), "보임:false,숨김:true");
+      eq(g[0].rows.length, 2); eq(g[0].rows[0].length, 0, "빈 1행");
+      eq(JSON.stringify(g[0].rows[1]), '["","1월","","",154,{"err":"#DIV/0!"},"CHINA"]', "빈 칸이 빠져도 자리 유지");
+      eq(JSON.stringify(g[1].rows[0]), '["[MIX]","x"]');
+      e.w.close();
+    });
+
+    await ta("US12 엑셀 가져오기 판독 · 대조: 표시 시트 우선(같은 연도 숨김 시트는 무시) · 연도 = 시트 이름 · 소계 대조 · 합계 묶음 제외 · 빈 칸만 채움 · 다른 값은 알림 · 오류 칸 · 목록 밖 출발지 · 앞날 달", async () => {
+      const e = usUnzipEnv(usEnv("admin", usHave())); const U = e.w.SemisUsr;
+      const plan = await U.planFile(await usFile(e));
+      ok(!plan.error, plan.error);
+      eq(plan.sheets.join(","), "26 ETD ,25 ETD (숨김)", "읽은 시트 — 2026 숨김 사본 · 표 없는 시트 제외");
+      eq(plan.items.map(it => it.ym + ":" + it.state + ":" + it.nFill).join(","), "2025-12:new:6,2026-01:same:0,2026-02:fill:13,2026-03:new:13");
+      const it2 = plan.items[2], it3 = plan.items[3];
+      eq(JSON.stringify(it2.diffs), '[{"id":"CHINA","k":"mawb","cur":999,"file":11}]', "다른 값은 덮어쓰지 않고 알림");
+      ok(it2.fill.mix.CHINA.mawb === undefined && it2.fill.mix.CHINA.pcs === 110 && it2.fill.thru.HKG === 4, "빈 칸만");
+      eq(JSON.stringify(it3.bad), '[{"id":"CHINA","k":"mawb"}]', "오류 칸");
+      ok(it3.chk.every(c => c.ok) && it3.chk.length === 4, "3월 소계 일치(MIX 3 · THRU 1)");
+      eq(plan.items[0].fill.mix.ETC.wt, 6); ok(!("thru" in plan.items[0].src), "2025-12 MIX 만(숨김 시트 — 그해 표시 시트 없음)");
+      ok(!plan.items.some(it => it.ym === "2026-04"), "2026 숨김 사본(4월) 무시");
+      ok(plan.warn.some(w => /SGN/.test(w)) && plan.warn.some(w => /2026년 11월: 지나지 않은 달/.test(w)), plan.warn.join(" / "));
+      const lines = U.planLines(plan, ["2026-03"]);
+      ok(/^2026년 3월 \(새 달\) — MIX 4곳\(MAWB 96 · PCs 1,080 · WT\(T\) 10\.8\) · THRU 2곳\(ULD 15\) · 파일 소계와 일치$/.test(lines[0]), lines[0]);
+      ok(lines.some(l => /값이 다른 칸 1곳은 덮어쓰지 않음: 2026년 2월 CHINA MAWB: H:drive 999 · 파일 11/.test(l)), lines.join(" / "));
+      /* 소계가 다르면 알림 */
+      const b2 = US_BOOK(); eq(b2[2].rows[7][2], "S-TTL"); b2[2].rows[7][3] = 101;
+      const p2 = await U.planFile(new e.w.File([await usXlsx(e, b2, ["ETD", "25 ETD", "26 ETD  (2)"])], "x.xlsx"));
+      const c1 = p2.items.find(it => it.ym === "2026-01").chk.find(c => c.k === "mawb");
+      ok(c1 && !c1.ok && c1.tot === 101 && c1.sum === 100, "소계 다름");
+      /* months 로 그 달만 · 연도 모르는 표 · 표 없는 파일 · .xls */
+      eq((await U.planFile(await usFile(e), { months: ["2026-03"] })).items.map(it => it.ym).join(), "2026-03");
+      const nb = await U.planFile(new e.w.File([await usXlsx(e, [{ name: "Sheet1", rows: [[null, "[MIX]"], MIXHEAD].concat(mixBlk("1월", [["CHINA", 1, 1, 1]])) }])], "실적.xlsx"));
+      ok(/연도를 알 수 없어/.test(nb.error), nb.error);
+      const fy = await U.planFile(new e.w.File([await usXlsx(e, [{ name: "Sheet1", rows: [[null, "[MIX]"], MIXHEAD].concat(mixBlk("1월", [["CHINA", 1, 1, 1]])) }])], "실적_202610.xlsx"));
+      eq(fy.items.map(it => it.ym + ":" + it.state).join(), "2026-01:diff", "파일 이름 연도 · 다른 값만 있는 달");
+      ok(/MIX · THRU 표를 찾지 못했습니다/.test((await U.planFile(new e.w.File([await usXlsx(e, [{ name: "a", rows: [["x"]] }])], "a.xlsx"))).error));
+      ok(/\.xlsx/.test((await U.planFile(new e.w.File(["x"], "a.xls"))).error), ".xls 안내");
+      eq(U.yearIn("26 ETD", true), "2026"); eq(U.yearIn("2025년 [MIX]"), "2025"); eq(U.yearIn("ETD"), ""); eq(U.yearIn("(202611)"), "2026");
+      e.w.close();
+    });
+
+    await ta("US13 되돌려 읽기: H:drive 가 내보낸 연간 엑셀 → 빈 자료에 가져오면 같은 값 · 다시 가져오면 모두 '같음'", async () => {
+      const e = usUnzipEnv(usEnv("admin")); const U = e.w.SemisUsr;
+      const src = JSON.parse(JSON.stringify(e.S.data.usRescreen));
+      const f = new e.w.File([await U.xlsxBytes(U.yearBook("2026", "시험"))], "미주행_재보안검색_2026.xlsx");
+      e.S.data.usRescreen = { origins: src.origins, months: {} };
+      const plan = await U.planFile(f);
+      eq(plan.items.map(it => it.ym + ":" + it.state).join(), "2026-08:new,2026-09:new");
+      ok(plan.items.every(it => it.chk.length === 4 && it.chk.every(c => c.ok)), "내보낸 소계와 일치");
+      eq(U.applyPlan(plan).join(), "2026-08,2026-09");
+      ["2026-08", "2026-09"].forEach(m => {
+        eq(JSON.stringify(e.S.data.usRescreen.months[m].mix), JSON.stringify(src.months[m].mix), m + " MIX");
+        eq(JSON.stringify(e.S.data.usRescreen.months[m].thru), JSON.stringify(src.months[m].thru), m + " THRU");
+        ok(e.S.data.usRescreen.months[m].by === "Tadmin", "입력자");
+      });
+      eq((await U.planFile(f)).items.map(it => it.state).join(), "same,same");
+      e.w.close();
+    });
+
+    await ta("US14 화면 '엑셀 가져오기': 시스템관리자만(⋯ 안) · 확인 창(달 고르기 · 출발지별 값 · 다른 값 · 같은 달 · 알림) · 고른 달만 반영 · 되돌리기는 그 사이 고친 달은 건너뜀", async () => {
+      const e = usUnzipEnv(usEnv("admin", usHave())); const U = e.w.SemisUsr;
+      go(e, "us-rescreen");
+      const b = q(e, ".page-head #ur-import");
+      ok(b && b.classList.contains("ph-rare") && /엑셀 가져오기/.test(b.textContent), "⋯ 안 단추");
+      await U.importFile(await usFile(e));
+      eq(qa(e, "#modal-box [data-uim]").map(x => x.dataset.uim + (x.checked ? "+" : "")).join(), "2025-12+,2026-02+,2026-03+");
+      ok(/★월간 ETD 실적 \(2\)\.xlsx · 시트 26 ETD , 25 ETD \(숨김\)/.test(q(e, "#modal-box .ur-imf").textContent), q(e, "#modal-box .ur-imf").textContent);
+      ok(qa(e, "#modal-box .ur-imc .badge").map(x => x.textContent).join() === "새 달,빈 칸 13곳,새 달");
+      ok(/값이 다른 칸 1곳/.test(q(e, "#modal-box .ur-imx summary").textContent) && /이미 같은 값 1개월: 26\.01/.test(q(e, "#modal-box").textContent), "다른 값 · 같은 달");
+      ok(/숫자가 아니어서 뺀 칸: 2026년 3월 CHINA MAWB/.test(q(e, "#modal-box").textContent) && /SGN/.test(q(e, "#modal-box").textContent));
+      ok(qa(e, "#modal-box .ur-imt td.ur-imnew").length > 0, "새로 넣을 칸 표시");
+      eq(q(e, "#ur-imok").textContent, "3개월 반영");
+      const c25 = q(e, '#modal-box [data-uim="2025-12"]'); c25.checked = false; c25.dispatchEvent(new e.w.Event("change"));
+      eq(q(e, "#ur-imok").textContent, "2개월 반영");
+      q(e, "#ur-imok").click();
+      const M = () => e.S.data.usRescreen.months;
+      ok(!M()["2025-12"] && M()["2026-03"].mix.HAN.pcs === 320 && M()["2026-02"].mix.CHINA.mawb === 999 && M()["2026-02"].mix.CHINA.pcs === 110, "고른 달 · 빈 칸만");
+      ok(q(e, '[data-urm="2026-03"][aria-pressed="true"]'), "넣은 마지막 달로 이동");
+      const undoBtn = qa(e, "#toast-wrap .toast-act").pop();
+      ok(undoBtn && /되돌리기/.test(undoBtn.textContent), "알림 되돌리기");
+      M()["2026-03"].mix.HAN.pcs = 321;   // 그 사이 고친 달
+      undoBtn.click();
+      ok(M()["2026-03"] && M()["2026-03"].mix.HAN.pcs === 321, "고친 달은 그대로");
+      eq(JSON.stringify(M()["2026-02"]), JSON.stringify(usHave().months["2026-02"]), "2월은 이전으로");
+      loginAs(e, "hq"); e.S.data.menus.find(m => m.module === "us-rescreen").vis = "hq"; go(e, "us-rescreen");
+      ok(!q(e, "#ur-import"), "쓰기 권한 없으면 없음");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
   }
@@ -17623,9 +17909,45 @@ function makeServer(opts = {}) {
       p = await W.prep({ name: "없는사람", email: "x@example.com" });
       ok(/찾지 못했습니다/.test(p.error));
       const src = read("tools/edge/semis-logi-argo.ts");
-      ok(/\{ name: "contact_update", min: 3,/.test(src) && /접수 카운터로 보내기/.test(src), "Edge 도구");
+      ok(/\{ name: "contact_update", min: 3,/.test(src) && /file_import\(target contacts\)/.test(src), "Edge 도구 — 명단 파일은 file_import");
       eq(AG.TOOL_MIN.contact_update, 3);
       ok(/연락처 수정\(안전보안파트 이상\)/.test(read("docs/ARGO-GUIDE.md")), "안내 지식");
+    });
+
+    await ta("CI11 아르고 file_import(contacts): 표를 직접 대조 · 미리 보기(file_check) · 확인 카드(바뀜 · 지움 = 위험 표시) · 반영 · 되돌리기 · keep_missing · user 거절", async () => {
+      const e = ciEnv("hq");
+      const D = e.S.data, A = e.w.SemisArgo;
+      A._reset(); A.setToday("2026-12-03"); A.open();
+      const before = JSON.stringify({ p: D.phonebook, r: D.roster, c: D.contacts });
+      const turn = { id: "ci11", q: "", files: [], a: "", log: "", cards: [] };
+      A.conv.turns.push(turn);
+      const ctx = { turn, files: { f1: { fid: "f1", name: "연락처.xlsx", kind: "text", text: "", file: xfile(e, "team-contacts.xlsx", "연락처.xlsx") } }, up: {}, log: [] };
+      const fc = await A.runTool("file_check", { file: "f1" }, ctx);
+      eq(fc.matches.map(m => m.target).join(), "contacts", "연락처 표로 알아봄(위기대응 · 미주행 재보안검색 아님)");
+      ok(/저장할 곳: 업무 연락처 › 가상물류팀/.test(fc.matches[0].lines[0]) && fc.matches[0].changes > 5, fc.matches[0].lines[0]);
+      eq(JSON.stringify({ p: D.phonebook, r: D.roster, c: D.contacts }), before, "미리 보기는 쓰지 않음");
+      let p = A.runTool("file_import", { file: "f1" }, ctx);
+      for (let i = 0; i < 40 && !q(e, '#pnl-argo [data-cf][data-ok="1"]'); i++) await tick(5);
+      const card = q(e, "#pnl-argo .ag-card.is-confirm");
+      ok(card && card.classList.contains("is-danger") && /연락처 · 명단\(업무 연락처 · 인원 관리\) 반영/.test(card.textContent), "확인 카드 — 지움이 있어 위험 표시");
+      ok(/파일에 없음: 윤떠남/.test(card.textContent) && /바뀜: 홍길동 이메일 old@example\.com → boss@example\.com/.test(card.textContent), card.textContent);
+      q(e, '#pnl-argo [data-cf][data-ok="1"]').click();
+      let r = await p;
+      ok(r.ok && r.target === "contacts" && r.saved > 5, JSON.stringify(r));
+      eq(D.phonebook.rows.find(x => x.id === "r1").email, "boss@example.com");
+      ok(!D.phonebook.rows.some(x => x.id === "r5"), "파일에 없는 사람 지움");
+      ok(turn.cards.some(c => c.k === "result" && c.go.some(g => g.route === "phonebook") && c.undo), "결과 카드 · 바로 가기 · 되돌리기");
+      ok(A.undo(A.latestUndo().id));
+      eq(JSON.stringify({ p: D.phonebook, r: D.roster, c: D.contacts }), before, "되돌리면 원래대로");
+      p = A.runTool("file_import", { file: "f1", target: "contacts", keep_missing: true }, ctx);
+      for (let i = 0; i < 40 && !q(e, '#pnl-argo [data-cf][data-ok="1"]'); i++) await tick(5);
+      ok(/파일에 없는 사람은 그대로 둠/.test(q(e, "#pnl-argo .ag-card.is-confirm").textContent), "keep_missing 안내");
+      q(e, '#pnl-argo [data-cf][data-ok="1"]').click();
+      r = await p;
+      ok(r.ok && D.phonebook.rows.some(x => x.id === "r5") && D.phonebook.rows.find(x => x.id === "r1").email === "boss@example.com", "없는 사람은 그대로 · 나머지는 반영");
+      loginAs(e, "user");
+      ok(/권한 밖/.test((await A.runTool("file_import", { file: "f1" }, ctx)).error), "user 거절");
+      eq(e.errors.length, 0, e.errors.join(" | "));
     });
 
     t("CI10 위생: 연락처 엔진에 실데이터 없음(이름 목록 · 번호 · 메일) · 스크립트 순서 · 시험 파일은 가짜 자료", () => {

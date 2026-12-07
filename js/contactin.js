@@ -570,6 +570,31 @@
     return { kind: "edit", target: "", items, route: hits[0] ? hits[0].s === "roster" ? "roster" : hits[0].s : "phonebook" };
   }
 
+  /* 아르고 file_import — 연락처 · 명단 · 인원 현황 표(접수 카운터와 같은 대조). keep_missing = '파일에 없음'(삭제 · 퇴직 처리)은 하지 않음 */
+  (window.SemisImporters = window.SemisImporters || []).push({
+    id: "contacts", label: "연락처 · 명단(업무 연락처 · 인원 관리)", route: "phonebook", min: 3, keys: ["phonebook", "roster", "contacts"],
+    ok: () => ["phonebook", "roster"].some(m => { const mn = SeMIS.menuForModule && SeMIS.menuForModule(m); return !!(mn && (SeMIS.navVisible ? SeMIS.navVisible(mn) : SeMIS.canSee(mn)) && SeMIS.hasModule(m)); }),
+    can: (name) => can(name),
+    async plan(file, opt) {
+      let parsed = null;
+      try { parsed = await readFile(file); } catch (e) { parsed = null; }
+      if (!parsed) return { error: "연락처 · 명단 표(성명 + 메일 · 전화 · 사번 칸)가 아닙니다." };
+      const pl = plan(parsed);
+      if (opt && opt.keep_missing) pl.items.forEach(i => { if (i.sec === "del") i.on = false; });
+      const on = pl.items.filter(i => i.on && i.op);
+      const c = countOf(on);
+      const lines = ["저장할 곳: " + (pl.targetLabel || pl.target) + " · " + (summary({ items: on }) || "바뀐 것 없음")]
+        .concat(["chg", "del", "also", "add", "fill"].filter(k => c[k]).map(k => SEC[k] + ": " + on.filter(i => i.sec === k).slice(0, 3).map(i => i.who + (i.what && i.what !== "새로" ? " " + i.what : "") + (i.from || i.to ? " " + (i.from || "") + (i.to ? " → " + i.to : "") : "")).join(" / ") + (c[k] > 3 ? " …" : "")),
+          pl.items.some(i => i.sec === "del" && !i.on) ? ["파일에 없는 사람은 그대로 둠"] : [], pl.items.some(i => i.warn) ? ["같은 이름이 여럿인 사람은 빼고 넣음 — 접수 카운터에서 골라 넣을 수 있음"] : []);
+      return { n: on.length, lines, danger: !!(c.del || c.chg), pl, summary: { saved_to: pl.targetLabel || pl.target, counts: c } };
+    },
+    apply(p) {
+      const r = commit(p.pl);
+      if (!r.n) return { error: "반영할 줄을 찾지 못했습니다(그 사이 바뀌었을 수 있음)." };
+      return { lines: p.lines, go: [{ label: r.route === "roster" ? "인원 관리" : "업무 연락처", route: r.route || "phonebook" }], result: Object.assign({ saved: r.n }, p.summary), log: "contacts " + r.label };
+    }
+  });
+
   window.SemisContactIn = {
     HEADS, can, readFile, parseGrids, parseGrid, fromRows, cleanTitle, phonesIn, samePhone, titleRel, guess, targets, plan, commit, undo, summary, SEC,
     findPerson, editPlan, setToday(t) { fixedToday = isISO(t) ? t : ""; }

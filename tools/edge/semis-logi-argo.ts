@@ -64,6 +64,12 @@ const SCHED_FIELDS = {
   room: { type: "boolean", description: "인천화물터미널 회의실 사용" },
   reminders: { type: "array", items: { type: "string", enum: ["2w", "1w", "1d", "1h"] }, description: "미리알림" }
 };
+/* file_import 대상 — 화면 판독기(window.SemisImporters) id · 최소 등급 · 설명 */
+const IMPORT_TARGETS: [string, number, string][] = [
+  ["contacts", 3, "연락처 · 명단 · 인원 현황 표(업무 연락처 · 인원 관리 — 접수 카운터와 같은 대조)"],
+  ["crisis", 3, "위기대응 조직표(팀 · 위기대응 업무 · 담당자(정))"],
+  ["us-rescreen", 4, "미주행 재보안검색 월 실적(MIX · THRU) — 빈 달 · 빈 칸만 채우고 다른 값은 덮어쓰지 않음"]
+];
 const NAMES = (description: string) => ({ type: "array", items: { type: "string" }, description });
 const TASK_FIELDS = {
   t: S("할 일 내용(300자까지)"), due: DATE("기한 — 없으면 생략, 빈 값이면 날짜 지움"), time: S("시각 HH:MM — due 가 있을 때만"), place: S("장소"),
@@ -83,6 +89,9 @@ function toolList(rank: number): Tool[] {
         cols.map((c) => "- " + c[0] + ": " + c[2]).join("\n"),
       input_schema: { type: "object", properties: { collection: { type: "string", enum: cols.map((c) => c[0]) }, query: S("낱말"), from: DATE("시작일"), to: DATE("끝일"),
         limit: { type: "integer", minimum: 1, maximum: 200 } }, required: ["collection"] } },
+    { name: "attachment_read", min: 1,
+      description: "이 대화의 앞 질문에서 첨부한 글 문서(워드 · 한글 · 엑셀 · 텍스트)의 뽑은 글을 다시 읽는다. 사용자 메시지의 [앞 질문 첨부 f1: …] 의 id 를 file 에 넣는다. 결과의 next 가 있으면 offset 으로 이어 읽는다. 사진 · PDF 는 다시 읽을 수 없다.",
+      input_schema: { type: "object", properties: { file: S("첨부 id(f1 …)"), offset: { type: "integer", minimum: 0 } }, required: ["file"] } },
     { name: "argos_catalog", min: 3,
       description: "등록에 쓰는 목록: 교육 과정(id) · 수검(id) · 보안 기록부 양식 · 처리 유형 · 문서함 위치(mod · grp) · 전파 구분 · 일정 색 · 담당자 이름 · 분야별 담당.",
       input_schema: { type: "object", properties: {} } },
@@ -127,9 +136,20 @@ function toolList(rank: number): Tool[] {
       input_schema: { type: "object", properties: { mod: S("문서함 화면 id"), grp: S("묶음 id"), title: S("문서 이름"), date: DATE("문서 일자"), org: S("발행 기관"),
         ssi: { type: "boolean" }, file: S("첨부 id(f1 …)") }, required: ["mod", "grp", "title", "file"] } },
     { name: "contact_update", min: 3,
-      description: "한 사람의 연락처(이메일 · 전화 · 내선 · 휴대전화 · 직급)를 고친다. 업무 연락처 · 인원 관리 · 비상연락망에서 이름(같은 이름이 여럿이면 소속도)으로 찾아 같은 사람이 여러 화면에 있으면 함께 고친다(화면이 실행 전에 확인 카드를 띄운다). 바꿀 칸만 넣고, 빈 문자열은 그 칸을 지운다. 연락처 · 명단 파일을 통째로 반영할 때는 쓰지 말고 첨부 줄의 '접수 카운터로 보내기'를 안내한다.",
+      description: "한 사람의 연락처(이메일 · 전화 · 내선 · 휴대전화 · 직급)를 고친다. 업무 연락처 · 인원 관리 · 비상연락망에서 이름(같은 이름이 여럿이면 소속도)으로 찾아 같은 사람이 여러 화면에 있으면 함께 고친다(화면이 실행 전에 확인 카드를 띄운다). 바꿀 칸만 넣고, 빈 문자열은 그 칸을 지운다. 연락처 · 명단 파일을 통째로 반영할 때는 쓰지 말고 file_import(target contacts)를 쓴다.",
       input_schema: { type: "object", properties: { name: S("이름"), org: S("소속 · 부서 · 구역(같은 이름이 여럿일 때)"), email: S("이메일"), office: S("전화(사무실 · 직통)"),
         ext: S("내선"), mobile: S("휴대전화"), title: S("직급 · 직책") }, required: ["name"] } },
+    { name: "file_check", min: 3,
+      description: "첨부 표 파일(엑셀)이 H:drive 어느 화면 자료인지, 반영하면 무엇이 바뀌는지 미리 본다(쓰지 않음). 결과 matches[] = target · label · changes(바뀔 수) · lines. 비면 화면에 넣을 표가 아님(문서 보관은 접수 카운터).",
+      input_schema: { type: "object", properties: { file: S("첨부 id(f1 …) — 앞 질문의 첨부도 가능") }, required: ["file"] } },
+    { name: "file_import", min: 3,
+      description: "첨부 표 파일을 해당 화면에 반영한다. 숫자 · 이름은 화면이 파일에서 직접 읽어 지금 자료와 대조한다(옮겨 적지 않음). 화면이 실행 전에 확인 카드(바뀌는 것 · 저장할 곳)를 띄운다. target: " +
+        IMPORT_TARGETS.filter((x) => x[1] <= rank).map((x) => x[0] + " = " + x[2]).join(" · ") + ". target 을 비우면 맞는 화면을 찾는다(여럿이면 candidates 를 돌려줌)." +
+        (rank >= 4 ? " months = 미주행 재보안검색에서 그 달만(YYYY-MM, 사용자가 달을 말했을 때)." : "") + " keep_missing true = 연락처 · 명단에서 파일에 없는 사람을 지우거나 퇴직 처리하지 않음(사용자가 그렇게 말했을 때).",
+      input_schema: { type: "object", properties: { file: S("첨부 id(f1 …) — 앞 질문의 첨부도 가능"),
+        target: { type: "string", enum: IMPORT_TARGETS.filter((x) => x[1] <= rank).map((x) => x[0]) },
+        ...(rank >= 4 ? { months: { type: "array", items: { type: "string" }, maxItems: 24, description: "넣을 달(YYYY-MM)" } } : {}),
+        keep_missing: { type: "boolean" } }, required: ["file"] } },
     { name: "audit_findings_add", min: 3,
       description: "수검에 지적사항을 추가한다(화면이 실행 전에 확인 카드를 띄운다). 기존 수검은 audit_id(argos_catalog 의 audits), 없으면 new_audit 로 새 수검. type: car 시정조치 · rec 개선권고 · onsite 현장시정 · obs 관찰사항. 조치 기한은 일정에 연동된다.",
       input_schema: { type: "object", properties: { audit_id: S("수검 id"),
@@ -152,7 +172,8 @@ function staticSystem(rank: number): string {
 - 일정 색: 회의 blue · 교육 green · 점검 red · 연차 등 휴무 yellow · 앱 개발 purple · 규정 brown · 중요도 낮음 gray. 인천화물터미널 회의실이면 room true.
 - 할 일(Task 관리)은 task_* 로 합니다. 날짜는 [지금] 기준 YYYY-MM-DD, 담당 · 관련 팀은 사용자가 말한 이름 그대로 넣습니다. 일정(시간이 정해진 모임)인지 할 일(누가 해야 할 일)인지 헷갈리면 한 문장으로 묻습니다.
 - 실행이 끝나면 무엇을 어디에 했는지 한두 문장으로 말합니다. 화면에 결과 카드와 '되돌리기' 단추가 함께 나옵니다.
-- 사용자 메시지의 [첨부 f1: …] 를 원본으로 보관하려면 도구의 file 에 그 id 를 넣습니다. 이수증 → training_record, 보관 문서 → doc_shelve, 점검 결과 지적사항 → audit_findings_add.`
+- 사용자 메시지의 [첨부 f1: …] 를 원본으로 보관하려면 도구의 file 에 그 id 를 넣습니다. 이수증 → training_record, 보관 문서 → doc_shelve, 점검 결과 지적사항 → audit_findings_add.
+- 엑셀 표(${rank >= 4 ? "미주행 재보안검색 실적 · " : ""}연락처 · 명단 · 인원 현황 · 위기대응 조직표)를 주며 넣어(반영해) 달라고 하면 숫자 · 이름을 읽어 옮겨 적지 말고 file_import 에 그 첨부 id 를 넣습니다(앞 질문의 첨부도 됩니다). 사용자가 무엇을 할지 말하지 않고 표를 첨부하면 file_check 로 어느 화면 자료인지 · 무엇이 바뀌는지 본 뒤 한두 문장으로 알리고 반영할지 묻습니다. 결과에 덮어쓰지 않은 칸 · 알림이 있으면 함께 알려 줍니다.`
     : `[자료 등록 · 수정]
 - 이 계정은 조회 · 안내만 할 수 있습니다. 등록 · 수정 요청에는 안전보안파트(hq) 이상이 할 수 있다고 알리고 해당 화면을 안내합니다.`;
   return `당신은 '아르고(Argo)'입니다. 에어제타 인천화물팀 안전보안 종합정보 플랫폼 H:drive(별칭 ARGOS)의 AI 도우미이고, 밤새 화물터미널을 지키는 부엉이 경비대원 캐릭터입니다.
@@ -171,6 +192,7 @@ function staticSystem(rank: number): string {
 - 권한 밖의 일은 도구가 없거나 도구가 거절합니다. 그때는 한두 문장으로 필요한 등급만 알려 주고, 이 계정에 보이는 화면이 있을 때만 안내합니다.
 - 암호 관리 내용 · 민감보안정보(SSI) 원문은 다루지 않습니다. 연락처는 사용자가 찾는 것만 알려 줍니다.
 - 대화의 "[실행 기록]" 은 화면이 남긴 기록입니다. 참고만 하고 답변에 옮기지 않습니다.
+- 앞 질문의 첨부는 다시 보내지 않습니다. 그 내용이 필요하면 attachment_read 로 다시 읽은 뒤 답하고, 읽지 않은 내용을 짐작해 말하지 않습니다. 쓸 수 없다고 나오면 다시 첨부해 달라고 합니다.
 - 날짜는 [지금] 을 기준으로 계산하고 "다음 주 화요일" 같은 표현은 날짜(YYYY-MM-DD)로 바꿔 씁니다. 시각은 24시간제 HH:MM.
 
 ${write}

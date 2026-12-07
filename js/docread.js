@@ -140,6 +140,63 @@
     return out.join("\n");
   }
 
+  /* XLSX → 시트별 칸 격자(값 그대로) — 표를 규칙으로 읽는 곳(미주행 재보안검색 엑셀 가져오기)용.
+     [{ name, hidden, rows[행][열] }] — 행 · 열은 0부터, 칸 위치는 셀 주소(r)를 따른다(빈 칸이 빠져도 자리 유지).
+     값: 숫자 → Number(날짜 서식도 일련번호 그대로) · 글 → 문자열 · 오류(#DIV/0! 등) → { err } · 빈 칸 → "" */
+  const GRID_ROWS = 3000, GRID_COLS = 120;
+  function colOfRef(rf) { const m = /^([A-Z]{1,3})\d+$/.exec(String(rf || "").toUpperCase()); if (!m) return -1; let n = 0; for (const ch of m[1]) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; }
+  function xlsxGrid(entries) {
+    const get = (n) => entries.find(e => e.name === n);
+    const ss = get("xl/sharedStrings.xml");
+    const strs = ss ? byTag(parse(ss.data), "si").map(si => byTag(si, "t").filter(t => lname(t.parentNode) !== "rPh").map(t => t.textContent).join("")) : [];
+    let sheets = [];
+    const wb = get("xl/workbook.xml"), rels = get("xl/_rels/workbook.xml.rels");
+    if (wb && rels) {
+      const rmap = {};
+      byTag(parse(rels.data), "Relationship").forEach(r => { rmap[r.getAttribute("Id")] = r.getAttribute("Target") || ""; });
+      sheets = byTag(parse(wb.data), "sheet").map(s => {
+        const id = s.getAttribute("r:id") || s.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+        const tg = String(rmap[id] || "");
+        const path = tg ? (tg[0] === "/" ? tg.slice(1) : "xl/" + tg.replace(/^(\.\/)/, "")) : "";
+        return { name: s.getAttribute("name") || "", path, hidden: /hidden/i.test(s.getAttribute("state") || "") };
+      }).filter(s => s.path && get(s.path));
+    }
+    if (!sheets.length) sheets = entries.filter(e => /^xl\/worksheets\/sheet\d+\.xml$/.test(e.name))
+      .sort((a, b) => numOf(a.name) - numOf(b.name)).map((e, i) => ({ name: "Sheet" + (i + 1), path: e.name, hidden: false }));
+    return sheets.map(sh => {
+      const rows = [];
+      let ri = -1;
+      byTag(parse(get(sh.path).data), "row").forEach(r => {
+        const rn = Number(r.getAttribute("r"));
+        ri = rn > 0 ? rn - 1 : ri + 1;
+        if (ri >= GRID_ROWS) return;
+        const row = [];
+        let ci = -1;
+        byTag(r, "c").forEach(c => {
+          const k = colOfRef(c.getAttribute("r"));
+          ci = k >= 0 ? k : ci + 1;
+          if (ci >= GRID_COLS) return;
+          const t = c.getAttribute("t"), v = byTag(c, "v")[0], val = v ? v.textContent : "";
+          let x = "";
+          if (t === "s") x = val === "" ? "" : strs[Number(val)] || "";
+          else if (t === "inlineStr") x = byTag(c, "t").map(n => n.textContent).join("");
+          else if (t === "str") x = val;
+          else if (t === "e") x = { err: val || "#ERR" };
+          else if (t === "b") x = val === "1" ? "TRUE" : val === "0" ? "FALSE" : "";
+          else if (val !== "") { const n = Number(val); x = isFinite(n) ? n : val; }
+          row[ci] = x;
+        });
+        rows[ri] = Array.from(row, v => (v === undefined ? "" : v));
+      });
+      return { name: sh.name, hidden: sh.hidden, rows: Array.from(rows, r => r || []) };
+    });
+  }
+  async function gridOf(file) {
+    if (["xlsx"].indexOf(kindOf(file && file.name)) < 0) throw Object.assign(new Error("kind"), { code: "kind" });
+    if (!window.SemisHwpx || !SemisHwpx.unzip) throw new Error("unzip");
+    return xlsxGrid(await SemisHwpx.unzip(await bytesOf(file)));
+  }
+
   function decodeText(u8) {
     const s = dec(u8);
     const bad = (s.match(/�/g) || []).length;
@@ -280,5 +337,5 @@
     return "내용을 읽지 못했습니다. " + SAVE_PDF;
   }
 
-  window.SemisDocRead = { kindOf, extOf, extract, textOf, pdfText, xlsxText, xmlText, htmlText, serialDate, prep, whyText, SAVE_PDF, MAX };
+  window.SemisDocRead = { kindOf, extOf, extract, textOf, pdfText, xlsxText, xlsxGrid, gridOf, xmlText, htmlText, serialDate, prep, whyText, SAVE_PDF, MAX };
 })();

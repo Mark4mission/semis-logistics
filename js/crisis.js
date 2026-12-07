@@ -763,19 +763,48 @@
       if (window.SemisSync && typeof fetch !== "undefined") {
         try { up = await SemisSync.uploadFile(file, "crisis"); } catch (e) { up = null; }
       }
-      const s = ensureStore();
-      s.title = parsed.title || s.title || "";
-      s.asOf = parsed.asOf || s.asOf || "";
-      s.notes = parsed.notes;
-      s.rows = parsed.rows;
-      s.updatedAt = new Date().toISOString().slice(0, 10);
-      if (up) { s.fileUrl = up.url; s.fileName = file.name; }
-      if (!s.rows.some(r => r.team === homeTeam())) delete s.homeTeam;
-      org = ""; query = "";
+      applyParsed(parsed, up, file.name);
       closeModal(); SeMIS.save(); rerender();
       toast(up || !window.SemisSync ? "반영했습니다." : "반영했습니다. 원본 파일은 올리지 못했습니다.", !up && !!window.SemisSync);
     };
   }
+  /* 반영 — 화면 '엑셀 반영' 과 아르고 file_import 가 같이 쓴다. 저장(SeMIS.save)은 부르는 쪽 */
+  function applyParsed(parsed, up, fileName) {
+    const s = ensureStore();
+    s.title = parsed.title || s.title || "";
+    s.asOf = parsed.asOf || s.asOf || "";
+    s.notes = parsed.notes;
+    s.rows = parsed.rows;
+    s.updatedAt = new Date().toISOString().slice(0, 10);
+    if (up && up.url) { s.fileUrl = up.url; s.fileName = fileName || up.name || ""; }
+    if (!s.rows.some(r => r.team === homeTeam())) delete s.homeTeam;
+    org = ""; query = "";
+  }
+  /* 아르고 file_import — 위기대응 조직표(팀 · 위기대응 업무 · 담당자(정)) 엑셀 */
+  (window.SemisImporters = window.SemisImporters || []).push({
+    id: "crisis", label: "위기대응 담당자", route: MOD, mod: MOD, min: 3, keys: [KEY], folder: "crisis",
+    can: (name) => /\.xlsx$/i.test(String(name || "")),
+    async plan(file) {
+      if (file.size > FILE_MAX) return { error: "10MB를 초과합니다." };
+      let parsed;
+      try { parsed = parseSheets(await readXlsx(await file.arrayBuffer())); } catch (e) { return { error: "엑셀을 읽지 못했습니다." }; }
+      if (!parsed.rows.length) return { error: "위기대응 조직표('팀 · 위기대응 업무 · 담당자(정)' 머리글)가 아닙니다." };
+      const cur = all(), d = diff(cur, parsed.rows);
+      const asOfChg = norm(parsed.asOf) && norm(parsed.asOf) !== norm(C().asOf);
+      const n = d.added.length + d.removed.length + d.changed.length + (asOfChg ? 1 : 0);
+      const ex = (arr2, f) => arr2.slice(0, 3).map(f).join(" / ") + (arr2.length > 3 ? " …" : "");
+      const lines = ["기준 시점: " + (C().asOf || "-") + " → " + (parsed.asOf || "-") + " · 임무 " + cur.length + " → " + parsed.rows.length]
+        .concat(d.changed.length ? ["담당자 변경 " + d.changed.length + "건: " + ex(d.changed, x => x.after.team + " " + x.after.task + " 정 " + (x.before.main || "-") + " → " + (x.after.main || "-"))] : [],
+          d.added.length ? ["새 임무 " + d.added.length + "건: " + ex(d.added, r => r.team + " " + r.task)] : [],
+          d.removed.length ? ["빠지는 임무 " + d.removed.length + "건: " + ex(d.removed, r => r.team + " " + r.task)] : []);
+      return { n, lines, danger: d.removed.length > 0, parsed,
+        summary: { as_of: parsed.asOf || "", tasks: parsed.rows.length, changed: d.changed.length, added: d.added.length, removed: d.removed.length } };
+    },
+    apply(p, up, fileName) {
+      applyParsed(p.parsed, up, fileName);
+      return { lines: p.lines, result: p.summary, log: "crisis " + p.parsed.rows.length + "임무" };
+    }
+  });
 
   SeMIS.registerModule(MOD, { title: TITLE, render });
 

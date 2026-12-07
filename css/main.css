@@ -7172,6 +7172,34 @@ button.chip-title:focus-visible, button.calm-body:focus-visible { outline: 2px s
 .ur-ochk { display: inline-flex; align-items: center; gap: 5px; font-size: max(var(--fs-min), .86rem); color: var(--text-2); white-space: nowrap; }
 .ur-oform { display: flex; gap: 6px; }
 .ur-oform input { flex: 1; min-width: 0; min-height: 34px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--surface); text-transform: uppercase; }
+/* 엑셀 가져오기 확인 창 — 본문만 스크롤 · 단추줄은 아래(§6-10, .tk-form 과 같은 방식) */
+.modal-box:has(.ur-imbody) { display: flex; flex-direction: column; overflow: hidden; }
+.ur-imbody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
+.modal-box:has(.ur-imbody) .modal-actions { flex-shrink: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.ur-imf { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; color: var(--text-2); overflow-wrap: anywhere; }
+.ur-imf svg { flex: none; }
+.ur-iml { list-style: none; margin: 0 0 10px; padding: 0; }
+.ur-iml > li { padding: 9px 2px; border-bottom: 1px solid var(--hair); }
+.ur-imc { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ur-imc input { width: 18px; height: 18px; margin: 0; flex: none; }
+.ur-ims, .ur-imk { margin: 4px 0 0 26px; font-size: max(var(--fs-min), .9rem); }
+.ur-imk { color: var(--success); }
+.ur-imk.bad, .ur-imn.bad { color: var(--danger); }
+.ur-imd { margin: 6px 0 0 26px; }
+.ur-imd summary, .ur-imx summary { cursor: pointer; color: var(--text-2); font-size: max(var(--fs-min), .9rem); }
+.ur-imt { margin-top: 6px; }
+.ur-imt th, .ur-imt td { white-space: nowrap; padding-top: 4px; padding-bottom: 4px; }
+.ur-imt .ur-v { text-align: right; }
+.ur-imt tbody th { text-align: left; font-weight: 600; background: none; border-top: 0; border-bottom: 1px solid var(--hair); }
+.ur-imt td.ur-imnew { font-weight: 700; color: var(--success); }
+.ur-imx { margin: 0 0 8px; }
+.ur-imx ul { margin: 6px 0 0; padding-left: 20px; font-size: max(var(--fs-min), .9rem); }
+.ur-imn { margin: 0 0 6px; color: var(--text-2); font-size: max(var(--fs-min), .9rem); }
+@media screen and (max-width: 767px) {
+  .ur-ims, .ur-imk, .ur-imd { margin-left: 0; }
+  .ur-imt th, .ur-imt td { padding-left: 6px; padding-right: 6px; }
+  .ur-imt .ur-sw { margin-right: 5px; }
+}
 /* 화물보안 대시보드 탭 */
 .ur-sdbar { margin-bottom: 10px; }
 .ur-sdbar .dc-meta { margin-left: auto; }

@@ -65,7 +65,7 @@ Deno.test("user: 조회 도구만 · 자료 목록은 공지만 · 시스템 캐
   assertEquals([r.status, d.ok, d.content[0].text, d.used, d.limit], [200, true, "안녕하세요", 5, 200]);
   const b = aiCalls()[0].body as Record<string, any>;
   assertEquals(b.model, "claude-haiku-5-5", "저가 모델 먼저");
-  assertEquals(b.tools.map((t: any) => t.name).join(), "argos_find,argos_status,argos_records");
+  assertEquals(b.tools.map((t: any) => t.name).join(), "argos_find,argos_status,argos_records,attachment_read");
   assertEquals(b.tools[2].input_schema.properties.collection.enum, ["notices"]);
   assert(!("tool_choice" in b));
   assertEquals(b.system[0].cache_control.type, "ephemeral");
@@ -97,11 +97,32 @@ Deno.test("hq: 쓰기 도구 · 계약 목록 · 왕복 5회째는 도구 없이
   assert(b.tools.find((t: any) => t.name === "argos_records").input_schema.properties.collection.enum.includes("contracts"));
   assert(b.tools.some((t: any) => t.name === "task_add") && b.tools.some((t: any) => t.name === "task_delete"), "할 일 도구");
   assert(b.tools.find((t: any) => t.name === "argos_records").input_schema.properties.collection.enum.includes("tasks"), "할 일 자료");
+  const fi = b.tools.find((t: any) => t.name === "file_import");
+  assertEquals(fi.input_schema.properties.target.enum, ["contacts", "crisis"], "hq 대상 — 미주행 재보안검색은 시스템관리자만");
+  assert(!("months" in fi.input_schema.properties) && !fi.description.includes("미주행") && !b.system[0].text.includes("미주행"), "시험 메뉴 이름 노출 없음");
+  assert(b.tools.some((t: any) => t.name === "file_check") && b.system[0].text.includes("file_check") && b.system[0].text.includes("file_import"), "표 파일 반영 지침");
+  assert(b.tools.some((t: any) => t.name === "attachment_read") && b.system[0].text.includes("attachment_read"), "앞 질문 첨부 다시 읽기");
   assertEquals(b.tool_choice, { type: "none" });
   assertEquals(d.content.map((x: any) => x.type).join(), "tool_use", "thinking 등 다른 블록은 빼고 돌려줌");
   const r2 = await post({ messages: msgs.slice(0, 3) });
   await r2.json();
   assert(!("tool_choice" in (aiCalls()[1].body as Record<string, unknown>)), "1회째는 자유");
+});
+
+Deno.test("admin: 표 파일 반영(file_import — 미주행 재보안검색 포함) · 지침 · 앞 질문 첨부로 부른 도구 이력 통과", async () => {
+  calls.length = 0;
+  begin = { ok: true, rank: 4, role: "admin", name: "관리자", used: 2, limit: 200 };
+  ai = () => new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: {} }), { status: 200 });
+  const r = await post({ messages: [userMsg("11월 넣어줘\n[앞 질문 첨부 f1: a.xlsx — 내용은 다시 보내지 않음 · 도구에 f1 로 쓸 수 있음]"),
+    { role: "assistant", content: [{ type: "tool_use", id: "tu_u", name: "file_import", input: { file: "f1", target: "us-rescreen", months: ["2026-11"] } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "tu_u", content: "{\"ok\":true}" }] }] });
+  const d = await r.json();
+  assertEquals([r.status, d.ok], [200, true]);
+  const b = aiCalls()[0].body as Record<string, any>;
+  const t = b.tools.find((x: any) => x.name === "file_import");
+  assert(t && t.input_schema.required.join() === "file" && t.input_schema.properties.months.items.type === "string", "도구 정의");
+  assertEquals(t.input_schema.properties.target.enum, ["contacts", "crisis", "us-rescreen"]);
+  assert(b.system[0].text.includes("미주행 재보안검색 실적 · 연락처") && b.system[0].text.includes("옮겨 적지 말고 file_import"), "시스템관리자 지침");
 });
 
 Deno.test("대화 검사: 첫 말 · 순서 · 모르는 도구 · 짝 안 맞는 결과 · 첨부 수 · 첨부 형식", async () => {

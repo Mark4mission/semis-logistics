@@ -11,6 +11,7 @@
   const MAX_TURNS = 20, MAX_CALLS = 6, MAX_FILES = 3, Q_MAX = 4000;
   const PDF_MAX = 4.5 * 1024 * 1024, IMG_SIDE = 1600, TEXT_MAX = 30000, RESULT_MAX = 24000, LOG_MAX = 900;
   const SS = "semisl:argo:";
+  const FILE_GONE = "화면을 새로 열었거나 오래된 첨부면 파일을 다시 첨부해 주세요.";
   const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
   const isISO = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) && !isNaN(Date.parse(s));
   const isHM = (s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s || ""));
@@ -53,6 +54,8 @@
     try { conv = JSON.parse(sessionStorage.getItem(k) || "null"); } catch (e) { conv = null; }
     if (!isObj(conv) || !Array.isArray(conv.turns)) conv = { turns: [], undo: [] };
     if (!Array.isArray(conv.undo)) conv.undo = [];
+    /* 첨부 id 는 대화 안에서 겹치지 않게(앞 질문의 f1 과 새 첨부가 섞이지 않게) */
+    conv.turns.forEach(t => arr(t.files).forEach(f => { const m = /^f(\d+)$/.exec(String(f && f.fid)); if (m && Number(m[1]) > fseq) fseq = Number(m[1]); }));
     conv.turns.forEach(t => {
       if (t.pending) { t.pending = false; if (!t.a && !t.err) t.err = "답을 받기 전에 화면이 닫혔습니다."; }
       arr(t.cards).forEach(c => { if (c.k === "confirm" && c.state === "wait") c.state = "no"; });
@@ -766,7 +769,7 @@
         if (a.pid !== "_new" && arr(tr.records).some(r => r && r.pid === a.pid && r.cid === a.cid && r.date === a.date)) return { error: "이미 같은 기록(같은 사람 · 과정 · 수료일)이 있습니다." };
         const c = window.SemisTraining.courses().find(x => x.id === a.cid);
         a.sched = inp.next_schedule !== false && !!(c && Number(c.cycle) > 0);
-        if (inp.file && !ctx.files[String(inp.file)]) return { error: "첨부 " + str(inp.file, 10) + " 를 찾지 못했습니다 — 첨부는 그 질문 안에서만 쓸 수 있습니다." };
+        if (inp.file && !ctx.files[String(inp.file)]) return { error: "첨부 " + str(inp.file, 10) + " 를 찾지 못했습니다 — " + FILE_GONE };
         return { a, files: {}, names: ctxNames(ctx) };
       },
       async run(inp, ctx, p) {
@@ -794,7 +797,7 @@
         const m = SD.check(a);
         if (m) return { error: m + " (argos_catalog 의 shelves)" };
         if (!inp.file) return { error: "보관할 첨부(file)가 필요합니다." };
-        if (!ctx.files[String(inp.file)]) return { error: "첨부 " + str(inp.file, 10) + " 를 찾지 못했습니다 — 첨부는 그 질문 안에서만 쓸 수 있습니다." };
+        if (!ctx.files[String(inp.file)]) return { error: "첨부 " + str(inp.file, 10) + " 를 찾지 못했습니다 — " + FILE_GONE };
         return { a, files: {}, names: ctxNames(ctx) };
       },
       async run(inp, ctx, p) {
@@ -847,6 +850,51 @@
           log: "contact_update " + p.pl.items.map(i => i.op.s + ":" + i.op.f).join(", ") };
       }
     },
+    /* 표 파일 반영 — 숫자 · 이름은 AI 가 아니라 각 화면의 판독기(window.SemisImporters)가 파일에서 직접 읽어 대조한다.
+       미주행 재보안검색(빈 달 · 빈 칸만) · 연락처 · 명단 · 인원 현황(접수 카운터와 같은 대조) · 위기대응 조직표. target 을 비우면 맞는 화면을 찾는다 */
+    file_import: {
+      label: "파일 반영", verb: "반영하기", min: 3,
+      keys: (inp, p) => (p && p.imp ? p.imp.keys : []),
+      title: (inp, p) => (p && p.imp ? p.imp.label + " 반영" : "파일 반영"),
+      danger: (inp, p) => !!(p && p.plan && p.plan.danger),
+      confirm: () => true,
+      preview: (inp, p) => (p && p.plan ? p.plan.lines : []),
+      async prep(inp, ctx) {
+        const f = ctx.files[String(inp.file || "")];
+        if (!f) return { error: "첨부 " + str(inp.file, 10) + " 를 찾지 못했습니다 — " + FILE_GONE };
+        if (!f.file) return { error: "첨부 원본이 없습니다 — 파일을 다시 첨부해 주세요." };
+        let cands;
+        if (inp.target) {
+          const d = importers().find(x => x.id === String(inp.target));
+          if (!d) return { error: "알 수 없는 target 입니다: " + str(inp.target, 30) };
+          if (rank() < d.min) return { error: "권한 밖: " + (d.min >= 4 ? "시스템관리자만" : "안전보안파트(hq) 이상이") + " 할 수 있는 작업입니다." };
+          if (!impOk(d)) return deny(d.label);
+          if (!d.can(f.name)) return { error: f.name + " 는 " + d.label + " 에 넣을 수 있는 형식이 아닙니다(엑셀 .xlsx)." };
+          cands = [d];
+        } else cands = importers().filter(d => impOk(d) && d.can(f.name));
+        if (!cands.length) return { error: "H:drive 화면에 바로 넣을 수 있는 표 파일이 아닙니다. 문서 보관 · 판독은 접수 카운터로 보내 주세요." };
+        const hit = [], why = [];
+        const opt = { months: arr(inp.months).map(String), keep_missing: inp.keep_missing === true };
+        for (const d of cands) {
+          let pl;
+          try { pl = await d.plan(f.file, opt); } catch (e) { pl = { error: "읽지 못했습니다." }; }
+          if (pl && !pl.error) hit.push({ d, pl }); else why.push(d.label + ": " + (pl && pl.error));
+        }
+        if (!hit.length) return { error: inp.target ? why[0] : "맞는 화면을 찾지 못했습니다 — " + why.join(" / ") };
+        if (hit.length > 1) return { error: "여러 화면에 맞습니다 — target 을 정해 다시 부르세요.", candidates: hit.map(x => ({ target: x.d.id, label: x.d.label, changes: x.pl.n })) };
+        const { d, pl } = hit[0];
+        if (!pl.n) return { error: d.label + ": 바뀔 것이 없습니다(이미 같은 자료).", target: d.id, lines: pl.lines, summary: pl.summary };
+        return { imp: d, plan: pl, name: f.name };
+      },
+      async run(inp, ctx, p) {
+        let up = null;
+        if (p.imp.folder) { const u = await upload(ctx, inp.file, p.imp.folder); if (u && u.url) up = u; }
+        const r = await p.imp.apply(p.plan, up, p.name);
+        if (!r || r.error) return { error: (r && r.error) || "반영하지 못했습니다." };
+        return { lines: (r.lines || p.plan.lines).concat(p.imp.folder && !up ? ["원본 파일은 보관하지 못했습니다"] : []), go: r.go || [{ label: p.imp.label.replace(/\(.*\)$/, "").trim(), route: p.imp.route }],
+          result: Object.assign({}, r.result || {}, { target: p.imp.id }), log: "file_import " + (r.log || p.imp.id) };
+      }
+    },
     audit_findings_add: {
       label: "수검 지적사항 추가", verb: "추가하기", keys: ["audits", "schedules"],
       confirm: (inp) => arr(inp.findings).length >= 2,
@@ -866,7 +914,7 @@
         if (!a.findings.length) return { error: "지적 내용(text)이 필요합니다." };
         const m = SD.check(a);
         if (m) return { error: m + (a.auditId !== "_new" ? " (argos_catalog 의 audits id)" : "") };
-        if (inp.file && !ctx.files[String(inp.file)]) return { error: "첨부 " + str(inp.file, 10) + " 를 찾지 못했습니다 — 첨부는 그 질문 안에서만 쓸 수 있습니다." };
+        if (inp.file && !ctx.files[String(inp.file)]) return { error: "첨부 " + str(inp.file, 10) + " 를 찾지 못했습니다 — " + FILE_GONE };
         return { a, files: {} };
       },
       async run(inp, ctx, p) {
@@ -884,7 +932,7 @@
   /* 첨부 원본 — 반영하는 순간 대상 폴더에 올린다(안전보안파트 이상). 같은 질문 안에서 같은 폴더는 한 번만 */
   async function upload(ctx, fid, folder) {
     const f = ctx.files[String(fid)];
-    if (!f) return { error: "첨부 " + str(fid, 10) + " 를 찾지 못했습니다 — 첨부는 그 질문 안에서만 쓸 수 있습니다." };
+    if (!f) return { error: "첨부 " + str(fid, 10) + " 를 찾지 못했습니다 — " + FILE_GONE };
     if (!canW()) return {};
     const k = f.fid + ":" + folder;
     if (ctx.up[k]) return ctx.up[k];
@@ -893,40 +941,77 @@
     return ctx.up[k];
   }
 
+  /* 앞 질문의 첨부 — 글 문서는 뽑아 둔 글을 다시 준다(사진 · PDF 는 다시 첨부) */
+  const READ_CHUNK = 15000;
+  function attachmentRead(inp, ctx) {
+    const fid = String(inp.file || ""), f = ctx.files[fid];
+    if (!f) return { error: "첨부 " + str(fid, 10) + " 를 찾지 못했습니다 — " + FILE_GONE };
+    if (f.kind !== "text") return { error: f.name + " 는 " + (KLABEL[f.kind] || "파일") + "이라 다시 읽을 수 없습니다 — 다시 첨부해 주세요." };
+    const all = String(f.text || ""), from = Math.max(0, Math.min(all.length, Math.floor(Number(inp.offset) || 0)));
+    let n = READ_CHUNK, out;
+    for (;;) {
+      out = { file: fid, name: f.name, offset: from, total: all.length, text: all.slice(from, from + n) };
+      if (from + n < all.length) out.next = from + n;
+      if (JSON.stringify(out).length <= RESULT_MAX - 100 || n < 1000) break;
+      n = Math.floor(n * 0.7);
+    }
+    return out;
+  }
+  /* 표 파일 판독기 목록 — 각 화면이 window.SemisImporters 에 등록(이 사용자가 쓸 수 있는 것만) */
+  const importers = () => arr(window.SemisImporters).filter(d => d && d.id && typeof d.plan === "function" && typeof d.apply === "function");
+  const impOk = (d) => internal() && rank() >= (d.min || 3) && (typeof d.ok === "function" ? !!d.ok() : canMod(d.mod));
+  /* 미리 보기(쓰지 않음) — 어느 화면 자료인지 · 반영하면 무엇이 바뀌는지 */
+  async function fileCheck(inp, ctx) {
+    const fid = String(inp.file || ""), f = ctx.files[fid];
+    if (!f) return { error: "첨부 " + str(fid, 10) + " 를 찾지 못했습니다 — " + FILE_GONE };
+    if (!f.file) return { error: "첨부 원본이 없습니다 — 파일을 다시 첨부해 주세요." };
+    const matches = [];
+    for (const d of importers().filter(x => impOk(x) && x.can(f.name))) {
+      let pl;
+      try { pl = await d.plan(f.file, {}); } catch (e) { pl = null; }
+      if (pl && !pl.error) matches.push({ target: d.id, label: d.label, changes: pl.n, lines: arr(pl.lines).slice(0, 8) });
+    }
+    return matches.length ? { file: fid, name: f.name, matches } : { file: fid, name: f.name, matches, note: "H:drive 화면에 바로 넣을 표가 아닙니다 — 문서 보관 · 판독은 접수 카운터" };
+  }
   const R = {
     argos_find: { min: 1, run: find },
     argos_status: { min: 1, run: status },
     argos_records: { min: 1, run: records },
+    attachment_read: { min: 1, run: attachmentRead },
+    file_check: { min: 3, run: fileCheck },
     argos_catalog: { min: 3, run: catalog }
   };
-  const TOOL_MIN = Object.assign({}, ...Object.keys(R).map(k => ({ [k]: R[k].min })), ...Object.keys(W).map(k => ({ [k]: 3 })));
+  const TOOL_MIN = Object.assign({}, ...Object.keys(R).map(k => ({ [k]: R[k].min })), ...Object.keys(W).map(k => ({ [k]: W[k].min || 3 })));
 
   async function runTool(name, inp, ctx) {
     inp = isObj(inp) ? inp : {};
     if (!(name in TOOL_MIN)) return { error: "없는 도구입니다." };
-    if (!internal() || rank() < TOOL_MIN[name]) return { error: "권한 밖: 안전보안파트(hq) 이상이 할 수 있는 작업입니다." };
+    if (!internal() || rank() < TOOL_MIN[name]) return { error: "권한 밖: " + (TOOL_MIN[name] >= 4 ? "시스템관리자만" : "안전보안파트(hq) 이상이") + " 할 수 있는 작업입니다." };
     if (R[name]) return R[name].run(inp, ctx);
     const T = W[name];
     const p = await T.prep(inp, ctx);
     if (p && p.error) return p;
     /* 쓰기는 실행 전에 늘 확인 — 바로 실행을 켰어도 지우기 · 여러 건은 확인 */
-    if (!autoRun() || T.danger || (T.confirm && T.confirm(inp))) {
+    const label = typeof T.title === "function" ? T.title(inp, p) : T.label;
+    const danger = typeof T.danger === "function" ? !!T.danger(inp, p) : !!T.danger;
+    const keys = typeof T.keys === "function" ? T.keys(inp, p) : T.keys;
+    if (!autoRun() || danger || (T.confirm && T.confirm(inp))) {
       const n = arr(inp.items).length || arr(inp.findings).length;
-      const yes = await askConfirm(ctx.turn, T.label + (n > 1 ? " " + n + "건" : ""), T.preview ? T.preview(inp, p) : [], !!T.danger, T.verb);
+      const yes = await askConfirm(ctx.turn, label + (n > 1 ? " " + n + "건" : ""), T.preview ? T.preview(inp, p) : [], danger, T.verb);
       if (!yes) return { cancelled: true, message: "사용자가 취소했습니다. 실행하지 않았습니다." };
     }
     const before = {};
-    T.keys.forEach(k => { before[k] = clone(D()[k]); });
+    keys.forEach(k => { before[k] = clone(D()[k]); });
     const r = await T.run(inp, ctx, p);
-    if (r.error) { T.keys.forEach(k => { D()[k] = before[k]; }); return { error: r.error }; }
+    if (r.error) { keys.forEach(k => { D()[k] = before[k]; }); return { error: r.error }; }
     const ops = [];
-    T.keys.forEach(k => diff(before[k], D()[k], [k], ops));
+    keys.forEach(k => diff(before[k], D()[k], [k], ops));
     arr(r.ops).forEach(o => ops.push(o));   // 서버 쪽 쓰기(게시판 글) — 되돌리기는 지우기 요청
-    const u = { id: uid("u"), label: T.label, ops, at: new Date().toISOString(), done: false };
+    const u = { id: uid("u"), label, ops, at: new Date().toISOString(), done: false };
     if (ops.length) C0().undo.push(u);
     SeMIS.save();
-    ctx.turn.cards.push({ k: "result", title: T.label, lines: r.lines || [], go: (r.go || []).filter(g => goOk(g.route)), undo: ops.length ? u.id : "", state: "done", danger: !!T.danger });
-    ctx.log.push(r.log || T.label);
+    ctx.turn.cards.push({ k: "result", title: label, lines: r.lines || [], go: (r.go || []).filter(g => goOk(g.route)), undo: ops.length ? u.id : "", state: "done", danger });
+    ctx.log.push(r.log || label);
     ctx.wrote = true;
     /* save() 는 메뉴를 다시 그리지 않는다 — 패널 배지(Task 관리 오늘 + 지난 일 등)가 남지 않게 */
     try { SeMIS.renderNav(); } catch (e) { /* 메뉴 배지만 영향 */ }
@@ -936,6 +1021,14 @@
 
   /* ── 화면 ── */
   let root = null, busy = false, mood = "", moodT = null, pendingFiles = [], fseq = 0, lastUse = null;
+  /* 이 대화에서 첨부한 파일(이 화면을 닫기 전까지 · 최근 KEEP_FILES 개) — 다음 질문에서도 도구에 같은 id 로 쓴다. 원본은 브라우저 메모리에만 */
+  const KEEP_FILES = 6;
+  let kept = {};
+  function keep(files) {
+    files.forEach(f => { kept[f.fid] = f; });
+    const ids = Object.keys(kept);
+    ids.slice(0, Math.max(0, ids.length - KEEP_FILES)).forEach(k => { delete kept[k]; });
+  }
   const confirms = {};
   const KLABEL = { image: "사진", pdf: "PDF", text: "문서" };
   function askConfirm(turn, title, lines, danger, verb) {
@@ -1185,7 +1278,7 @@
     C0().turns.forEach(t => {
       if (t.pending || !t.a) return;
       const fs = arr(t.files);
-      out.push({ role: "user", content: (t.q || "(첨부)") + (fs.length ? "\n[첨부: " + fs.map(f => f.name).join(", ") + " — 앞 질문의 파일, 내용은 다시 보내지 않음]" : "") });
+      out.push({ role: "user", content: (t.q || "(첨부)") + fs.map(f => "\n[앞 질문 첨부 " + f.fid + ": " + f.name + (kept[f.fid] ? " — 내용은 다시 보내지 않음 · 도구에 " + f.fid + " 로 쓸 수 있음]" : " — 지금은 쓸 수 없음(다시 첨부 필요)]")).join("") });
       out.push({ role: "assistant", content: t.a + (t.log ? "\n\n[실행 기록] " + t.log : "") });
     });
     return out.slice(-2 * MAX_TURNS);
@@ -1204,8 +1297,8 @@
     C0().turns.push(t);
     persist();
     busy = true; lock(true); setMood("thinking"); renderTurn(t);
-    const ctx = { turn: t, files: {}, up: {}, log: [], wrote: false };
-    files.forEach(f => { ctx.files[f.fid] = f; });
+    keep(files);
+    const ctx = { turn: t, files: Object.assign({}, kept), up: {}, log: [], wrote: false };
     const msgs = history();
     msgs.push({ role: "user", content: userContent(q, files) });
     const texts = [];
@@ -1283,7 +1376,7 @@
   }
   function newConv() {
     if (busy) return;
-    const go2 = () => { const c = C0(); c.turns = []; c.undo = []; pendingFiles = []; persist(); paintFiles(); paintLog(); const ta = root && root.querySelector("#ag-in"); if (ta) ta.focus(); };
+    const go2 = () => { const c = C0(); c.turns = []; c.undo = []; pendingFiles = []; kept = {}; persist(); paintFiles(); paintLog(); const ta = root && root.querySelector("#ag-in"); if (ta) ta.focus(); };
     if (!C0().turns.length) { go2(); return; }
     SeMIS.confirmModal("대화를 지우고 새로 시작합니다. 이 대화의 되돌리기도 함께 사라집니다.", go2);
   }
@@ -1330,6 +1423,6 @@
   });
 
   window.SemisArgo = { open, close, isOpen, send, ask, toggleAuto, autoRun, sugCols, toDesk, runTool, undo, diff, invert, md, slim, capJSON, records, status, find, catalog, userContent, history, prepFile, addFiles,
-    TOOL_MIN, W, COLS, get conv() { return C0(); }, get busy() { return busy; }, get pending() { return pendingFiles; }, latestUndo, goOk,
-    setToday(t) { fixedToday = isISO(t) ? t : ""; }, _reset() { conv = null; convKey = ""; pendingFiles = []; busy = false; root = null; } };
+    TOOL_MIN, W, COLS, importers, get conv() { return C0(); }, get busy() { return busy; }, get pending() { return pendingFiles; }, latestUndo, goOk,
+    setToday(t) { fixedToday = isISO(t) ? t : ""; }, _reset() { conv = null; convKey = ""; pendingFiles = []; kept = {}; fseq = 0; busy = false; root = null; }, get kept() { return kept; } };
 })();
