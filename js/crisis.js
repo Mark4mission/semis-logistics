@@ -802,7 +802,7 @@
     },
     apply(p, up, fileName) {
       applyParsed(p.parsed, up, fileName);
-      return { lines: p.lines, result: p.summary, log: "crisis " + p.parsed.rows.length + "임무" };
+      return { lines: p.lines, label: "임무 " + p.parsed.rows.length + "건" + (p.parsed.asOf ? " · 기준 " + p.parsed.asOf : ""), result: p.summary, log: "crisis " + p.parsed.rows.length + "임무" };
     }
   });
 

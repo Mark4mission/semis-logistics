@@ -4205,6 +4205,39 @@ function makeServer(opts = {}) {
       eq(JSON.stringify(e2.S.data.crisis), before, "되돌리면 원래대로");
       eq(e2.errors.length, 0, e2.errors.join(" | ")); e2.w.close();
     });
+    await ta("CR10c 접수 카운터 표 반영(crisis): AI 안 부름 · 확인 카드(위험 표시) · 원본 사본은 crisis 폴더 · 저장 → 되돌리기", async () => {
+      const e2 = makeEnv();
+      for (const k of ["TextEncoder", "TextDecoder", "CompressionStream", "DecompressionStream"]) if (!e2.w[k]) e2.w[k] = globalThis[k];
+      e2.w.TextDecoder = require("util").TextDecoder;
+      loginAs(e2, "hq");
+      const C2 = e2.w.SemisCrisis, DK = e2.w.SemisDesk, Sy = e2.w.SemisSync;
+      e2.S.data.crisis = Object.assign({ notes: [] }, C2.parseSheets(await C2.readXlsx(makeXlsx(SHEETS))));
+      e2.S.data.desk = { cfg: {}, log: [] };
+      const before = JSON.stringify(e2.S.data.crisis);
+      const one = JSON.parse(JSON.stringify(SHEETS[0]));
+      one.rows[1] = [null, null, null, null, "기준시점: 27년 1월"]; one.rows[3][3] = "새일";
+      const calls = [], PUBX = "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/public/semis-logi-files/";
+      Sy.uploadFile = async (file, prefix) => ({ name: file.name, size: file.size, url: PUBX + prefix + "/zz_" + file.name });
+      Sy.filesCall = async (b) => { calls.push(b.op + ":" + (b.prefix || "")); if (b.op === "copy") return { ok: true, url: PUBX + b.prefix + "/c" }; throw new Error("op " + b.op); };
+      DK.open("up");
+      await DK.intake([new e2.w.File([makeXlsx([one])], "위기대응.xlsx")]);
+      for (let i = 0; i < 60 && e2.S.data.desk.log[0].status === "reading"; i++) await tick(10);
+      await tick(30);
+      const lg = e2.S.data.desk.log[0];
+      ok(lg.type === "import" && lg.imp[0].id === "crisis" && lg.imp[0].danger && !lg.cx, JSON.stringify(lg).slice(0, 300));
+      ok(!calls.some(c => /^desk-read/.test(c)), "AI 판독 안 부름");
+      const card = q(e2, '.dk-item[data-dk="' + lg.id + '"]');
+      ok(/위기대응 담당자 표입니다/.test(card.textContent) && /지워지거나 바뀌는 값이 있습니다/.test(card.textContent) && /빠지는 임무 2건/.test(card.textContent), card.textContent);
+      await DK.apply(lg.id);
+      eq(lg.status, "done");
+      ok(calls.indexOf("copy:crisis") >= 0, "원본 사본 = crisis 폴더");
+      eq(e2.S.data.crisis.asOf, "27년 1월"); eq(e2.S.data.crisis.fileUrl, PUBX + "crisis/c");
+      eq(lg.acts[0].route, "crisis", "바로 가기");
+      eq(lg.acts[0].label, "위기대응 담당자 · 임무 4건 · 기준 27년 1월", "기록 이름");
+      DK.undoLog(lg.id);
+      eq(JSON.stringify(e2.S.data.crisis), before, "되돌리면 원래대로");
+      eq(e2.errors.length, 0, e2.errors.join(" | ")); e2.w.close();
+    });
     t("CR10 공개 저장소 위생: crisis.js에 전화번호·명단 없음 · 동기화 키", () => {
       const s = read("js/crisis.js");
       ok(!/01\d-\d{3,4}-\d{4}/.test(s)); ok(s.indexOf("rows: [{") < 0 || s.indexOf("DATA.crisis = {") > 0);
@@ -12470,7 +12503,7 @@ function makeServer(opts = {}) {
       eq(e.errors.length, 0, e.errors.join(" | "));
     });
 
-    await ta("AR17 file_import 미주행 재보안검색(시스템관리자): 앞 질문 첨부 엑셀 → 확인 카드(달 · 값 · 소계) → 빈 달만 반영 · months 로 그 달만 · 되돌리기 · target 없이 찾기 · hq 거절 · 표 아님 · 바뀔 것 없음", async () => {
+    await ta("AR17 file_import 미주행 재보안검색(안전보안파트 이상 — 메뉴는 시스템관리자): 앞 질문 첨부 엑셀 → 확인 카드(달 · 값 · 소계) → 빈 달만 반영 · months 로 그 달만 · 되돌리기 · target 없이 찾기 · hq 거절 · 표 아님 · 바뀔 것 없음", async () => {
       let step = 0;
       const e = argoEnv("admin", (b, n) => {
         step = n;
@@ -12516,10 +12549,103 @@ function makeServer(opts = {}) {
       const fc = await A.runTool("file_check", { file: "f1" }, ctx);
       eq(fc.matches.map(m => m.target + ":" + m.changes).join(), "us-rescreen:0", "미리 보기 — 쓰지 않음");
       loginAs(e, "hq");
-      ok(/권한 밖: 시스템관리자만/.test((await A.runTool("file_import", { file: "f1", target: "us-rescreen" }, ctx)).error), "hq 거절");
-      ok(/맞는 화면을 찾지 못했습니다/.test((await A.runTool("file_import", { file: "f1" }, ctx)).error), "hq 는 미주행 재보안검색 판독기를 쓰지 않음");
-      eq((await A.runTool("file_check", { file: "f1" }, ctx)).matches.length, 0);
+      ok(!e.S.navVisible(e.S.menuForModule("us-rescreen")), "hq 메뉴는 그대로 숨김");
+      ok(/바뀔 것이 없습니다/.test((await A.runTool("file_import", { file: "f1", target: "us-rescreen" }, ctx)).error), "hq 도 판독기를 씀(메뉴와 별개)");
+      eq((await A.runTool("file_check", { file: "f1" }, ctx)).matches.map(m => m.target).join(), "us-rescreen", "hq 미리 보기");
+      e.S.data.usRescreen.months = {};
+      const p3 = A.runTool("file_import", { file: "f1", months: ["2026-09"] }, ctx);
+      for (let i = 0; i < 40 && !q(e, '#pnl-argo [data-cf][data-ok="1"]'); i++) await tick(5);
+      q(e, '#pnl-argo [data-cf][data-ok="1"]').click();
+      ok((await p3).ok && e.S.data.usRescreen.months["2026-09"] && !e.S.data.usRescreen.months["2026-08"], "hq 반영");
+      const rc = ctx.turn.cards.filter(c => c.k === "result").slice(-1)[0];
+      ok(rc && rc.undo && !rc.go.some(g => g.route === "us-rescreen"), "hq 결과 카드 = 되돌리기만(메뉴 바로 가기 없음)");
+      loginAs(e, "manager");
+      ok(/권한 밖: 안전보안파트\(hq\) 이상이/.test((await A.runTool("file_import", { file: "f1", target: "us-rescreen" }, ctx)).error), "manager 거절");
       eq(e.errors.length, 0, e.errors.join(" | "));
+    });
+
+    await ta("AR19 접수 카운터 표 반영(미주행 재보안검색 · 안전보안파트): AI 안 부름 · 확인 카드(빈 달 · 빈 칸만) · 저장 → 되돌리기 · 새로 고친 뒤(대조 결과 없음)는 원본을 다시 받아 대조 · 바뀔 것 없으면 저장 안 함", async () => {
+      const e = makeEnv();
+      for (const k of ["TextEncoder", "TextDecoder", "CompressionStream", "DecompressionStream"]) if (!e.w[k]) e.w[k] = globalThis[k];
+      loginAs(e, "hq");
+      const DK = e.w.SemisDesk, Sy = e.w.SemisSync, D = e.S.data;
+      e.w.SemisUsr.setToday("2026-10-15"); DK.setToday("2026-10-15");
+      D.desk = { cfg: {}, log: [] };
+      const ORIG = { origins: [{ id: "CHINA", c: 0 }, { id: "HKG", c: 1 }, { id: "HAN", c: 2 }], months: { "2026-08": { mix: { CHINA: { mawb: 1, pcs: 10, wt: 0.5 } }, thru: {} } } };
+      D.usRescreen = JSON.parse(JSON.stringify(ORIG));
+      const book = await agBook(e);
+      const bytes = new Uint8Array(await book.arrayBuffer());
+      const calls = [], PUBX = "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/public/semis-logi-files/";
+      Sy.uploadFile = async (file, prefix) => ({ name: file.name, size: file.size, url: PUBX + prefix + "/zz_" + file.name });
+      Sy.filesCall = async (b) => { calls.push(b.op + ":" + (b.prefix || "")); if (b.op === "copy") return { ok: true, url: PUBX + b.prefix + "/c" }; throw new Error("op " + b.op); };
+      const waitRead = async () => { for (let i = 0; i < 60 && D.desk.log[0] && D.desk.log[0].status === "reading"; i++) await tick(10); await tick(30); };
+      DK.open("up");
+      await DK.intake([book]);
+      await waitRead();
+      const lg = D.desk.log[0];
+      ok(lg.status === "wait" && lg.type === "import" && lg.imp[0].id === "us-rescreen" && lg.imp[0].n === 2, JSON.stringify(lg.imp));
+      ok(!calls.some(c => /^desk-read/.test(c)), "AI 판독 안 부름");
+      const card = q(e, '.dk-item[data-dk="' + lg.id + '"]');
+      ok(card && /미주행 재보안검색 실적 표입니다/.test(card.querySelector(".dkc-s").textContent) && /1곳/.test(card.querySelector(".dkc-s").textContent), card && card.textContent);
+      ok(/빈 달 · 빈 칸만 채우고/.test(card.querySelector(".dkc-sum").textContent), "판독기 안내");
+      ok(/미주행 재보안검색 실적에 반영/.test(card.querySelector(".dkc-rt b").textContent), "저장할 곳 이름");
+      const ab = card.querySelector(".dk-ab.dkx");
+      ok(ab && !ab.hidden && /2026년 8월 \(빈 칸 5곳\)/.test(ab.textContent) && /2026년 9월 \(새 달\)/.test(ab.textContent), "줄 펼쳐 둠: " + (ab && ab.textContent));
+      await DK.apply(lg.id);
+      eq(lg.status, "done");
+      const M = D.usRescreen.months;
+      ok(M["2026-09"] && M["2026-09"].mix.HAN.pcs === 40 && M["2026-08"].mix.ETC.pcs === 20 && M["2026-08"].mix.CHINA.mawb === 1, "빈 달 · 빈 칸만");
+      ok(!calls.some(c => /^copy/.test(c)), "미주행 재보안검색은 원본 사본 없음");
+      eq(lg.acts[0].label, "미주행 재보안검색 실적 · 2026년 8월 · 2026년 9월 · 2개월", "기록 이름");
+      eq(lg.acts[0].route, "", "hq 는 바로 가기 없음(메뉴가 시스템관리자 전용)");
+      ok(Array.isArray(lg.iundo) && lg.iundo.length && !lg.imp, "되돌리기 기록 · 대조 결과 지움");
+      eq(DK.resultText(lg.acts), "미주행 재보안검색 실적", "직원 화면 결과 = 화면 이름");
+      e.w.SemisPanel.setTab("desk", "log");
+      await tick(10);
+      const ub = q(e, '#dk-log [data-undo="' + lg.id + '"]');
+      ok(ub, "기록 탭 되돌리기");
+      ub.click();
+      ok(/표 자료를 저장 전으로/.test(q(e, "#modal-box").textContent), "되돌리기 확인 문구");
+      clickOk(e);
+      await tick(10);
+      eq(JSON.stringify(D.usRescreen), JSON.stringify(ORIG), "되돌림");
+      ok(!lg.iundo && lg.undone && /되돌림/.test(lg.acts[0].label), "기록 표시");
+      /* 새로 고친 뒤 — 대조 결과가 메모리에 없으면 원본을 받아 다시 대조 */
+      e.w.SemisPanel.setTab("desk", "up");
+      await DK.intake([book]);
+      await waitRead();
+      const l2 = D.desk.log[0];
+      ok(l2.id !== lg.id && l2.status === "wait" && l2.imp[0].n === 2);
+      delete DK.impMem[l2.id]; delete DK.drafts[l2.id];
+      ok(/2026년 9월/.test(DK.itemHTML(l2)), "새로 그리면 저장된 대조 요약으로 카드");
+      D.usRescreen.months["2026-09"] = { mix: { CHINA: { mawb: 3, pcs: 30, wt: 2 } }, thru: {}, at: "", by: "다른 사람" };
+      let fetched = 0;
+      Sy.signFiles = async (ps) => ({ urls: { [ps[0]]: "https://signed.example/x" } });
+      const of = e.w.fetch;
+      e.w.fetch = async (u, o) => (String(u) === "https://signed.example/x" ? (fetched++, { ok: true, blob: async () => new e.w.Blob([bytes]) }) : of(u, o));
+      await DK.apply(l2.id);
+      eq(fetched, 1, "원본 다시 받음");
+      eq(l2.status, "done");
+      eq(D.usRescreen.months["2026-09"].mix.HAN.pcs, 40, "빈 칸은 채움");
+      eq(D.usRescreen.months["2026-09"].mix.CHINA.mawb, 3, "그 사이 입력한 값 그대로");
+      /* 바뀔 것 없음 — 저장할 곳이 꺼져 있고 저장 안 됨 */
+      await DK.intake([book]);
+      await waitRead();
+      const l3 = D.desk.log[0];
+      eq(l3.imp[0].n, 0);
+      const c3 = q(e, '.dk-item[data-dk="' + l3.id + '"]');
+      ok(/지금 자료와 같습니다/.test(c3.textContent) && c3.querySelector('[data-do="apply"]').disabled, "바뀔 것 없음 · 저장 단추 꺼짐");
+      DK.keep(l3.id);
+      ok(l3.status === "kept" && !l3.imp, "보관만");
+      /* 시스템관리자 = 기록에 바로 가기 */
+      loginAs(e, "admin");
+      e.S.data.usRescreen.months = {};
+      await DK.intake([book]);
+      await waitRead();
+      const l4 = D.desk.log[0];
+      await DK.apply(l4.id);
+      eq(l4.acts[0].route, "us-rescreen", "시스템관리자 바로 가기");
+      eq(e.errors.length, 0, e.errors.join(" | ")); e.w.close();
     });
 
     await ta("AR18 file_import 고르기: 두 화면에 맞으면 candidates(쓰지 않음) · target 으로 정하면 그 화면 · 판독기 오류는 그 화면 이유로", async () => {
@@ -14366,12 +14492,13 @@ function makeServer(opts = {}) {
       "2026-09": { mix: MX([170, 2800, 90.5], [20, 400, 4.2], [320, 7480, 737.4], [160, 970, 269.1]), thru: TH(950, 810, 300, 210) } } });
     const usEnv = (role, data) => { const e = makeEnv(); loginAs(e, role); e.w.SemisUsr.setToday("2026-10-15"); e.w.SemisUsr.setState({ reset: true, view: "month", ym: "2026-09" }); e.S.data.usRescreen = data || SAMPLE(); return e; };
 
-    t("US01 메뉴 · 권한: 화물 보안 허브 · 시스템관리자 전용 메뉴 · 서버 권한표 읽기 2 · 쓰기 4 · 정규화 멱등", () => {
+    t("US01 메뉴 · 권한: 화물 보안 허브 · 시스템관리자 전용 메뉴 · 서버 권한표 읽기 2 · 쓰기 3(엑셀 반영) · 정규화 멱등", () => {
       const e = usEnv("admin");
       const mn = e.S.menuForModule("us-rescreen");
       ok(mn && mn.parent === "hub-sec" && mn.vis === "admin", "메뉴 시드");
       ok(e.S.navVisible(mn), "admin 보임");
-      eq(ACL.usRescreen.join(","), "2,4", "key_acl");
+      eq(ACL.usRescreen.join(","), "2,3", "key_acl");
+      ok(/\('usRescreen',2,3\)/.test(read("tools/sql/semis-logi-usrescreen.sql")) && /on conflict \(key\) do update/.test(read("tools/sql/semis-logi-usrescreen.sql")), "마이그레이션 파일(semis_logi_usrescreen_import)");
       ok(e.w.SemisSync.SYNC_KEYS.indexOf("usRescreen") >= 0);
       eq(e.S.normalizeData(), false, "멱등");
       loginAs(e, "hq"); ok(!e.S.navVisible(e.S.menuForModule("us-rescreen")), "hq 메뉴 안 보임");

@@ -98,8 +98,8 @@ Deno.test("hq: 쓰기 도구 · 계약 목록 · 왕복 5회째는 도구 없이
   assert(b.tools.some((t: any) => t.name === "task_add") && b.tools.some((t: any) => t.name === "task_delete"), "할 일 도구");
   assert(b.tools.find((t: any) => t.name === "argos_records").input_schema.properties.collection.enum.includes("tasks"), "할 일 자료");
   const fi = b.tools.find((t: any) => t.name === "file_import");
-  assertEquals(fi.input_schema.properties.target.enum, ["contacts", "crisis"], "hq 대상 — 미주행 재보안검색은 시스템관리자만");
-  assert(!("months" in fi.input_schema.properties) && !fi.description.includes("미주행") && !b.system[0].text.includes("미주행"), "시험 메뉴 이름 노출 없음");
+  assertEquals(fi.input_schema.properties.target.enum, ["contacts", "crisis", "us-rescreen"], "hq 대상 — 미주행 재보안검색 엑셀 반영은 안전보안파트 이상");
+  assert(fi.input_schema.properties.months.items.type === "string" && b.system[0].text.includes("미주행 재보안검색 실적 · 연락처"), "hq 도 달 고르기 · 지침");
   assert(b.tools.some((t: any) => t.name === "file_check") && b.system[0].text.includes("file_check") && b.system[0].text.includes("file_import"), "표 파일 반영 지침");
   assert(b.tools.some((t: any) => t.name === "attachment_read") && b.system[0].text.includes("attachment_read"), "앞 질문 첨부 다시 읽기");
   assertEquals(b.tool_choice, { type: "none" });

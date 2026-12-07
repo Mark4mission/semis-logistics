@@ -6396,6 +6396,8 @@ body.desk-drag #main { outline: 2px dashed var(--primary); outline-offset: -6px;
 .dkc-row .dk-ab[hidden] { display: none; }
 /* 연락처 · 명단 대조 — 묶음별 체크 목록 */
 .dk-ab.dkx { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* 표 반영(미주행 재보안검색 · 위기대응 조직표) — 판독기가 만든 줄을 그대로 */
+.dk-impl { grid-column: 1 / -1; margin: 0; padding-left: 1.2rem; display: grid; gap: 4px; color: var(--text-2); overflow-wrap: anywhere; }
 .dkx-sec { grid-column: 1 / -1; border-top: 1px solid var(--hair); padding-top: 8px; }
 .dkx-h { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
 .dkx-all { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: .98rem; }

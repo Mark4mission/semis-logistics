@@ -13,7 +13,9 @@
   const COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#6250d6", "#e87ba4", "#008300", "#e34948"];
   const ETC_COLOR = "#eda100";
   const MAX_ORIGINS = COLORS.length;
-  const WRITE_RANK = 4;   // 서버 권한표 usRescreen 쓰기 4 와 같게 — 입력 권한을 넓힐 때 둘 다 바꾼다
+  /* 화면 직접 입력 · 출발지 관리 · 화면 '엑셀 가져오기'는 시스템관리자(시험 운영 — 메뉴도 시스템관리자).
+     엑셀 반영(아르고 file_import · 접수 카운터)은 안전보안파트 이상 — 서버 권한표 usRescreen 쓰기 3 과 같게 */
+  const WRITE_RANK = 4, IMPORT_RANK = 3;
   const MIX_F = [["mawb", "MAWB"], ["pcs", "PCs"], ["wt", "WT(T)"]];
   const METRICS = [["mawb", "MAWB", "MIX MAWB"], ["pcs", "PCs", "MIX PCs"], ["wt", "중량(T)", "MIX 중량"], ["uld", "THRU(ULD)", "THRU ULD"]];
   const MAX_V = 9999999;
@@ -157,6 +159,7 @@
   /* ── 권한 ── */
   const canRead = () => SeMIS.roleRank() >= 2;
   const canWrite = () => SeMIS.mayWrite(KEY, SeMIS.roleRank() >= WRITE_RANK);
+  const canImport = () => SeMIS.mayWrite(KEY, SeMIS.roleRank() >= IMPORT_RANK);
   const menuOk = () => { const mn = SeMIS.menuForModule(MOD); return !!(mn && SeMIS.navVisible(mn)); };
 
   /* ── 화면 상태 ── */
@@ -843,12 +846,13 @@
       it.state = it.nFill ? (it.isNew ? "new" : "fill") : it.diffs.length ? "diff" : it.same ? "same" : "none";
       if (it.state !== "none" || it.bad.length) items.push(it);
     });
-    if (unknown.size) warn.push("출발지 목록에 없는 " + Array.from(unknown).join(" · ") + " 은(는) 넣지 않았습니다 — 출발지 관리에서 추가한 뒤 다시 가져오세요.");
+    if (unknown.size) warn.push("출발지 목록에 없는 " + Array.from(unknown).join(" · ") + " 은(는) 넣지 않았습니다 — " + (canWrite() ? "출발지 관리에서 추가한 뒤 다시 가져오세요." : "시스템관리자에게 출발지 추가를 요청한 뒤 다시 올리세요."));
     return { items, warn, unknown: Array.from(unknown), file: String(opts.file || ""), sheets: arrOf(parsed && parsed.sheets) };
   }
   /* 반영 — 그때도 빈 칸인 곳만(확인하는 사이 다른 사람이 넣은 칸은 그대로). 저장(SeMIS.save)은 부르는 쪽이 한다 */
-  function applyPlan(plan, yms) {
-    if (!canWrite() || !plan) return [];
+  /* viaImport = 아르고 · 접수 카운터의 엑셀 반영(안전보안파트 이상) — 화면 직접 반영은 시스템관리자 */
+  function applyPlan(plan, yms, viaImport) {
+    if (!(viaImport ? canImport() : canWrite()) || !plan) return [];
     const want = new Set(Array.isArray(yms) ? yms : arrOf(plan.items).filter(i => i.nFill).map(i => i.ym));
     const next = Object.assign({}, S());
     if (!Array.isArray(next.origins) || !next.origins.length) next.origins = originList().map(o => Object.assign({ id: o.id, c: o.c }, o.off ? { off: true } : {}));
@@ -1157,7 +1161,10 @@
   SeMIS.registerModule(MOD, { title: TITLE, render });
   /* 아르고 file_import — 같은 판독기 · 같은 규칙(빈 달 · 빈 칸만, 다른 값은 알림). months = 그 달만 */
   (window.SemisImporters = window.SemisImporters || []).push({
-    id: MOD, label: TITLE + " 실적(MIX · THRU)", route: MOD, mod: MOD, min: WRITE_RANK, keys: [KEY],
+    id: MOD, label: TITLE + " 실적(MIX · THRU)", route: MOD, mod: MOD, min: IMPORT_RANK, keys: [KEY],
+    /* 메뉴는 시스템관리자만 보이므로 메뉴 대신 자료 쓰기 권한으로 판단 */
+    ok: () => SeMIS.hasModule(MOD) && canImport(),
+    note: "빈 달 · 빈 칸만 채우고, 값이 다른 칸은 덮어쓰지 않습니다.",
     can: (name) => /\.(xlsx|xlsm)$/i.test(String(name || "")),
     async plan(file, opt) {
       const plan = await planFile(file, { months: arrOf(opt && opt.months).map(String) });
@@ -1166,10 +1173,11 @@
       return { n: sel.length, lines: planLines(plan, sel), plan, sel, summary: planSummary(plan) };
     },
     apply(p) {
-      const done = applyPlan(p.plan, p.sel);
+      const done = applyPlan(p.plan, p.sel, true);
       if (!done.length) return { error: "채울 빈 칸이 없습니다(그 사이 입력되었을 수 있음)." };
       view = "month"; ym = done[done.length - 1]; year = ym.slice(0, 4); draft = null;
-      return { lines: planLines(p.plan, done), result: { filled: p.summary.fill.filter(x => done.indexOf(x.ym) >= 0), diffs_not_overwritten: p.summary.diffs, same_months: p.summary.same, warn: p.summary.warn },
+      return { lines: planLines(p.plan, done), label: (done.length > 3 ? ymLabel(done[0]) + " ~ " + ymLabel(done[done.length - 1]) : done.map(ymLabel).join(" · ")) + " · " + done.length + "개월",
+        result: { filled: p.summary.fill.filter(x => done.indexOf(x.ym) >= 0), diffs_not_overwritten: p.summary.diffs, same_months: p.summary.same, warn: p.summary.warn },
         log: "us-rescreen " + done.join(",") };
     }
   });
