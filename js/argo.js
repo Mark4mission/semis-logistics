@@ -11,7 +11,7 @@
   const MAX_TURNS = 20, MAX_CALLS = 6, MAX_FILES = 3, Q_MAX = 4000;
   const PDF_MAX = 4.5 * 1024 * 1024, IMG_SIDE = 1600, TEXT_MAX = 30000, RESULT_MAX = 24000, LOG_MAX = 900;
   const SS = "semisl:argo:";
-  const FILE_GONE = "화면을 새로 열었거나 오래된 첨부면 파일을 다시 첨부해 주세요.";
+  const FILE_GONE = "화면을 새로 고쳤거나 오래된 첨부면 파일을 다시 첨부해 주세요.";
   const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
   const isISO = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) && !isNaN(Date.parse(s));
   const isHM = (s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s || ""));
