@@ -2838,15 +2838,53 @@ function makeServer(opts = {}) {
       const html = C2.planHTML(2027);
       ok(/size:A4 landscape/.test(html) && /ICNKF 2027년 월간 안전 · 보안 업무 일정/.test(html), "A4 가로 · 제목");
       eq((html.match(/<small>매주 월<\/small>/g) || []).length, 12, "매주 = '매주 월'");
-      ok(/위탁업체 정기보안점검<\/b><small>1일\(월\)/.test(html) && /border-left:3px solid #1f4fd6/.test(html), "한 번이면 날짜 · 일정 색");
+      ok(/위탁업체 정기보안점검<\/b><small>1일\(월\)/.test(html) && /background-color:#c1bde5;border-left:4px double #4954b7/.test(html), "한 번이면 날짜 · 흑백용 바탕 · 띠 모양");
+      ok(!/H:drive|일정관리/.test(html) && /aria-label="AIRZETA"/.test(html) && /사선 = 완료/.test(html), "인쇄: 앱 이름 없이 오른쪽 위 로고 · 범례");
       ok(/이 해에 연간계획에 추가한 일정이 없습니다/.test(C2.planHTML(2026)), "없는 해");
+      /* 흑백 구분 — 같은 바탕 밝기면 띠 모양이 다르다 */
+      const lumOf = (h) => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4)); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+      const sty = C2.PLAN_STYLE, keys = Object.keys(sty);
+      eq(keys.length, 12);
+      keys.forEach((a, i) => keys.slice(i + 1).forEach(b => ok(Math.abs(lumOf(sty[a][0]) - lumOf(sty[b][0])) > .04 || sty[a][2] !== sty[b][2], a + "≈" + b)));
+      keys.forEach(k => ok((lumOf(sty[k][0]) + .05) / (lumOf("#1d2a2f") + .05) >= 7, "글자 대비 " + k));
+      /* 완료 — 그 달 회차가 모두 완료면 사선, 일부면 n/m */
+      const q1 = D2.schedules.find(x => x.id === "q1");
+      q1.doneDates = ["2027-03-01"];
+      const c3 = C2.planCell({ e: q1, m: { 3: ["2027-03-01"] } }, 3);
+      eq(c3.sub + "|" + c3.all + "|" + c3.occ, "1일(월) · 완료|true|2027-03-01");
+      const cw = C2.planCell({ e: q1, m: { 6: ["2027-06-01", "2027-06-08", "2027-06-15"] } }, 6);
+      eq(cw.sub + "|" + cw.all + "|" + cw.occ, "3회|false|2027-06-01");
+      q1.doneDates = ["2027-03-01", "2027-06-01"];
+      eq(C2.planCell({ e: q1, m: { 6: ["2027-06-01", "2027-06-08", "2027-06-15"] } }, 6).sub + "|" + C2.planCell({ e: q1, m: { 6: ["2027-06-01", "2027-06-08", "2027-06-15"] } }, 6).occ, "3회 · 1/3 완료|2027-06-08", "남은 첫 회차를 연다");
+      q1.doneDates = ["2027-03-01"];
+      ok(/<td class="dn"[^>]*><b>위탁업체 정기보안점검<\/b><small>1일\(월\) · 완료/.test(C2.planHTML(2027)), "인쇄 칸 사선");
       /* 단추 자리 = 일정 등록과 인쇄 사이 */
       go(e2, "schedule");
       const head = q(e2, "#view .page-head"), btns = Array.from(head.querySelectorAll("button")).map(b => b.id || b.textContent.trim());
       ok(btns.indexOf("cal-add") >= 0 && btns.indexOf("cal-plan") === btns.indexOf("cal-add") + 1, "일정 등록 바로 뒤: " + btns.join(","));
+      /* 화면 — 달력 대신 그 해 표, 자체 인쇄 단추(공통 머리 인쇄 없음), 해 넘기기 · 돌아가기 */
       q(e2, "#cal-plan").click();
-      ok(/월간업무일정 인쇄/.test(q(e2, "#modal-box h3").textContent) && /2027년 \(\d+건\)/.test(q(e2, "#pl-year").selectedOptions[0].textContent), "연도 고르기(건수)");
+      eq(q(e2, "#view .page-title").textContent + "|" + q(e2, "#view .pl-year b").textContent, "월간업무일정|2027년");
+      ok(!q(e2, "#view .cal-card") && q(e2, "#view .pl-table"), "달력 대신 표");
+      eq(qa(e2, "#view [data-print-btn]").length, 1, "인쇄 단추 하나(모듈 것)");
+      eq(qa(e2, "#view .pl-table th").map(x => x.textContent).join(","), Array.from({ length: 12 }, (_, i) => (i + 1) + "월").join(","));
+      eq(qa(e2, "#view .pl-table tbody tr").length, C2.planData(2027).rows.length);
+      const it = q(e2, '#view .pl-it[data-pl-ev="q1"][data-pl-occ="2027-03-01"]');
+      ok(it && it.classList.contains("dn") && /--pl-bs:double/.test(it.getAttribute("style")), "완료 칸 사선 · 색 변수");
+      q(e2, "#pl-next").click(); eq(q(e2, "#view .pl-year b").textContent, "2028년");
+      q(e2, "#pl-prev").click(); q(e2, "#pl-prev").click();
+      ok(/2026년에 연간계획에 추가한 일정이 없습니다/.test(q(e2, "#view .pl-card").textContent), "빈 해 안내");
+      q(e2, "#pl-back").click(); ok(q(e2, "#view .cal-card") && q(e2, "#cal-add"), "일정관리로 돌아감");
+      /* 칸 누르기 → 달력의 그 회차로 옮기고 수정 창 */
+      q(e2, "#cal-plan").click();
+      q(e2, '#view .pl-it[data-pl-ev="q1"][data-pl-occ="2027-06-01"]').click();
+      ok(q(e2, "#view .cal-card") && C2.getAnchor() === "2027-06-01", "달력 · 그 날로: " + C2.getAnchor());
+      for (let i = 0; i < 80 && !q(e2, "#f-title"); i++) await tick(10);
+      eq(q(e2, "#f-title") && q(e2, "#f-title").value, "위탁업체 정기보안점검", "수정 창");
       e2.S.closeModal();
+      /* 다른 화면에 다녀오면 달력 */
+      q(e2, "#cal-plan").click(); go(e2, "dashboard"); await tick(20); go(e2, "schedule"); await tick(20);
+      ok(q(e2, "#view .cal-card"), "다시 오면 달력");
       eq(e2.errors.length, 0, "오류 없음");
     });
     t("V14 (v1.9.1) 한글 줄바꿈: 본문 전체 어절 단위(keep-all), 글자 단위로 끊는 word-break:break-word 잔재 없음", () => {

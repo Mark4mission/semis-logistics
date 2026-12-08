@@ -1856,7 +1856,7 @@
     $("#cal-today").onclick = () => { anchor = todayISO(); mSel = anchor; SeMIS.renderView(); };
     $$("[data-mview]", root).forEach(b => b.onclick = () => { mView = b.dataset.mview; setUi({ calMView: mView }); SeMIS.renderView(); });
     if (canWrite) $("#cal-add").onclick = () => eventForm(null, mView === "month" && mSel ? mSel : todayISO());
-    $("#cal-plan").onclick = planDialog;
+    $("#cal-plan").onclick = openPlan;
     $$(".cal-fchip[data-assignee]", root).forEach(b => b.onclick = () => { setFilter(b.dataset.assignee, undefined); SeMIS.renderView(); });
     $("#cal-hidedone").onclick = () => { setFilter(undefined, !fHideDone); SeMIS.renderView(); };
     renderMobileWire(body, canWrite);
@@ -1879,8 +1879,16 @@
   }
 
   /* ── 월간업무일정(연간계획표) — '연간계획에 추가' 일정을 달 칸에 모아 A4 가로 한 장 ── */
-  const PLAN_HEX = { red: "#d42a1e", orange: "#f58220", yellow: "#e2b100", green: "#178236", teal: "#0f766e", sky: "#3aa3dc",
-    blue: "#1f4fd6", purple: "#9b35c4", pink: "#d0306a", rose: "#e26a8d", brown: "#6f4323", gray: "#646b73" };
+  /* 흑백 인쇄에서도 갈리게 — 바탕 밝기 4단(L* 95 · 90 · 84 · 78) × 왼쪽 띠 모양(실선 · 긴 점선 · 점선 · 겹선), 글자 대비 8:1 이상.
+     [바탕, 띠 색, 띠 모양] — 자주 쓰는 빨강(점검) · 청록 · 초록 · 파랑 · 하늘 · 갈색은 밝기나 띠 모양이 서로 다르다 */
+  const PLAN_STYLE = {
+    red: ["#fbc5b9", "#ab3425", "solid"], orange: ["#f3c9ae", "#964902", "dashed"], yellow: ["#f9f0da", "#6c5e01", "solid"],
+    green: ["#cdeace", "#036e29", "dotted"], teal: ["#d6f8f3", "#0b6a63", "dashed"], sky: ["#c1e8ff", "#286580", "solid"],
+    blue: ["#c1bde5", "#4954b7", "double"], purple: ["#e5c8ed", "#8541a0", "dotted"], pink: ["#fed9e0", "#b32058", "double"],
+    rose: ["#ffecf1", "#79545e", "dotted"], brown: ["#e2b99e", "#825433", "dashed"], gray: ["#bac2cb", "#585f67", "solid"]
+  };
+  const planStyle = (e) => PLAN_STYLE[pickColor(e.color)] || PLAN_STYLE.blue;
+  const planVars = (e) => { const [bg, bd, bs] = planStyle(e); return `--pl-bg:${bg};--pl-bd:${bd};--pl-bs:${bs};--pl-bw:${bs === "double" ? 4 : 3}px`; };
   const PLAN_PART = /\s*\((계속|종료|시작)\)\s*$/;                     // '위험성평가(계속)'은 '위험성평가'와 한 줄
   const planRank = (e) => {
     const f = freqOf(e);
@@ -1916,13 +1924,19 @@
     });
     return { y: Number(y), rows, count: units.reduce((n, u) => n + new Set(Object.values(u.c)).size, 0) };
   }
-  /* 칸 아랫줄 — 한 달에 여러 번이면 주기, 한 번이면 날짜 */
-  function planSub(it, k) {
-    const ds = it.m[k], f = freqOf(it.e);
-    if (ds.length > 1) return f === "daily" ? "매일" : (f === "weekly" ? "매주 " : f === "2week" ? "2주마다 " : "") + (f === "weekly" || f === "2week" ? DOW[fromISO(it.e.start).getDay()] : ds.length + "회");
-    return Number(ds[0].slice(8)) + "일(" + dowName(ds[0]) + ")";
+  /* 달 칸 하나 — 아랫줄(한 달에 여러 번이면 주기, 한 번이면 날짜) · 완료(그 달 회차 모두면 사선) · 누르면 열 회차(남은 첫 회차) */
+  function planCell(it, k) {
+    const e = it.e, ds = it.m[k], f = freqOf(e);
+    const done = ds.filter(d => occDone(e, d)).length, all = done === ds.length;
+    let sub = ds.length > 1
+      ? (f === "daily" ? "매일" : f === "weekly" || f === "2week" ? (f === "weekly" ? "매주 " : "2주마다 ") + DOW[fromISO(e.start).getDay()] : ds.length + "회")
+      : Number(ds[0].slice(8)) + "일(" + dowName(ds[0]) + ")";
+    if (all) sub += " · 완료"; else if (done) sub += " · " + done + "/" + ds.length + " 완료";
+    return { e, title: String(e.title || ""), sub, all, occ: ds.find(d => !occDone(e, d)) || ds[0] };
   }
-  const tint = (hex, a) => { const n = parseInt(hex.slice(1), 16); const m = (v) => Math.round(255 - (255 - v) * a); return "rgb(" + m(n >> 16) + "," + m((n >> 8) & 255) + "," + m(n & 255) + ")"; };
+  const CI_SVG = `<svg viewBox="0 0 200 40" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="AIRZETA">
+      <g transform="translate(-4 -5.5) scale(.5)"><polygon points="84.6,15.1 61.3,15.1 10.9,55.1 37.2,55.1 37.2,38.9 65,38.9" fill="#df4552"/><polygon points="86.1,41.8 67.3,41.8 67.3,63.2 39.5,63.2 12.6,87.9 52.4,87.9" fill="#1b3088"/></g>
+      <text x="46" y="31" textLength="150" lengthAdjust="spacingAndGlyphs" font-family="'Arial Black', Arial, Helvetica, sans-serif" font-size="30" font-weight="900" font-style="italic" fill="#1b3088">AIRZETA</text></svg>`;
   /* 인쇄 높이 어림 — 칸 폭(≈20mm)에 한글 1em · 그 밖 0.58em 으로 낱말 단위 줄바꿈을 셈 */
   function planLines(text, fs) {
     const cap = 20 / (fs * 0.3528), w = (t) => Array.from(t).reduce((n, ch) => n + (/[\u3131-\uD7A3\u4E00-\u9FFF]/.test(ch) ? 1.02 : 0.6), 0);
@@ -1943,25 +1957,29 @@
     const d = new Date(), st = d.getFullYear() + "." + p2(d.getMonth() + 1) + "." + p2(d.getDate());
     const cell = (it, k) => {
       if (!it) return "<td></td>";
-      const hx = PLAN_HEX[pickColor(it.e.color)] || PLAN_HEX.blue;
-      return `<td style="background:${tint(hx, .16)};border-left:3px solid ${hx}"><b>${esc(it.e.title)}</b><small>${esc(planSub(it, k))}</small></td>`;
+      const c = planCell(it, k), [bg, bd, bs] = planStyle(it.e);
+      return `<td class="${c.all ? "dn" : ""}" style="background-color:${bg};border-left:${bs === "double" ? 4 : 3}px ${bs} ${bd}"><b>${esc(c.title)}</b><small>${esc(c.sub)}</small></td>`;
     };
     const css = `@page{size:A4 landscape;margin:9mm 10mm}*{box-sizing:border-box}
 body{margin:0;font-family:"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;color:#1d2a2f;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .h{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2.5px solid #1d2a2f;padding-bottom:5px;margin-bottom:7px}
-h1{font-size:15pt;margin:0;letter-spacing:-.01em}.m{font-size:8pt;color:#56656b;text-align:right}
+h1{font-size:15pt;margin:0;letter-spacing:-.01em}.lg svg{display:block;height:6.2mm;width:auto;opacity:.82}
 table{width:100%;border-collapse:collapse;table-layout:fixed}th{background:#1d2a2f;color:#fff;font-size:9.5pt;padding:4px 2px;border:1px solid #1d2a2f}
 td{border:1px solid #c3cecc;padding:3px 4px;vertical-align:middle;text-align:center;font-size:${fs}pt;line-height:1.25;word-break:keep-all;overflow-wrap:anywhere;height:${R > 18 ? 8 : 10}mm}
 td b{display:block;font-weight:600}td small{display:block;font-size:.84em;color:#56656b;margin-top:1px}
-tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}.f{margin-top:5px;font-size:7.4pt;color:#7b898e;text-align:right}
+td.dn{background-image:linear-gradient(to top right,transparent calc(50% - .45px),#1d2a2f calc(50% - .45px),#1d2a2f calc(50% + .45px),transparent calc(50% + .45px))}
+td.dn b,td.dn small{color:#56656b}
+tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}
+.f{display:flex;justify-content:space-between;margin-top:5px;font-size:7.4pt;color:#56656b}
+.f svg{width:5mm;height:3.2mm;vertical-align:-.6mm;margin-right:4px}
 .z{zoom:${zoom}}`;
     const months = Array.from({ length: 12 }, (_, i) => i + 1);
     return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${esc(y)}년 월간업무일정</title><style>${css}</style></head><body>
-      <div class="h"><h1>ICNKF ${esc(y)}년 월간 안전 · 보안 업무 일정</h1><div class="m">${esc(SeMIS.APP_NAME || "H:drive")} 일정관리<br>출력 ${esc(st)}</div></div>
+      <div class="h"><h1>ICNKF ${esc(y)}년 월간 안전 · 보안 업무 일정</h1><div class="lg">${CI_SVG}</div></div>
       ${R ? `<div class="z"><table><thead><tr>${months.map(m => `<th>${m}월</th>`).join("")}</tr></thead>
         <tbody>${P.rows.map(r => `<tr>${months.map(m => cell(r[m], m)).join("")}</tr>`).join("")}</tbody></table></div>`
         : '<p class="none">이 해에 연간계획에 추가한 일정이 없습니다.</p>'}
-      <div class="f">일정 등록 창에서 '연간계획에 추가'를 고른 일정 ${P.count}건</div></body></html>`;
+      <div class="f"><span><svg viewBox="0 0 20 13" aria-hidden="true"><rect x=".5" y=".5" width="19" height="12" fill="#fff" stroke="#8a979c"/><line x1=".5" y1="12.5" x2="19.5" y2=".5" stroke="#1d2a2f" stroke-width="1"/></svg>사선 = 완료</span><span>출력 ${esc(st)}</span></div></body></html>`;
   }
   function printPlanDoc(html) {
     try {
@@ -1975,23 +1993,57 @@ tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}.f{ma
       setTimeout(() => { try { fr.remove(); } catch (err) { /* 이미 닫힘 */ } }, 60000);
     } catch (err) { toast("인쇄 대화상자를 열 수 없습니다.", true); }
   }
-  function planDialog() {
-    const ay = Number(anchor.slice(0, 4)), ys = [ay - 1, ay, ay + 1, ay + 2];
-    const cnt = {};
-    ys.forEach(y => { cnt[y] = planItems(y).length; });
-    const def = cnt[ay] ? ay : (ys.find(y => y > ay && cnt[y]) || ay);
-    openModal(`
-      <h3>월간업무일정 인쇄</h3>
-      <div class="form-row"><label for="pl-year">연도</label>
-        <select id="pl-year">${ys.map(y => `<option value="${y}" ${y === def ? "selected" : ""}>${y}년${cnt[y] ? " (" + cnt[y] + "건)" : ""}</option>`).join("")}</select></div>
-      <div class="modal-actions"><button class="btn btn-ghost" id="pl-cancel">취소</button><button class="btn btn-primary" id="pl-print">인쇄</button></div>`);
-    $("#pl-cancel").onclick = closeModal;
+  /* 월간업무일정 화면 — 일정관리 안의 다른 보기(주소는 그대로, 다른 화면으로 옮기면 달력으로). planYear 0 = 달력 */
+  let planYear = 0;
+  if (typeof window !== "undefined") window.addEventListener("hashchange", () => { planYear = 0; });
+  function openPlan() {
+    const ay = Number(anchor.slice(0, 4));
+    planYear = [ay, ay + 1, ay + 2].find(y => planItems(y).length) || ay;
+    SeMIS.renderView();
+  }
+  /* 칸을 누르면 달력의 그 회차로 옮겨 강조하고 수정 창(권한 없으면 상세)을 연다 */
+  function focusOcc(id, occ) {
+    const e = D().schedules.find(x => x.id === id);
+    if (!e || !ISO_RE.test(String(occ))) return;
+    planYear = 0; anchor = occ; mSel = occ;
+    const q = (k, v) => "[" + k + '="' + String(v).replace(/["\\]/g, "") + '"]';
+    if (SeMIS.seek) SeMIS.seek({ route: "schedule", sel: [q("data-ev", id) + q("data-from", occ), q("data-ev", id) + q("data-occ", occ), q("data-more", occ), q("data-ev", id)] });
+    SeMIS.renderView();
+    setTimeout(() => { SeMIS.canEdit() ? eventForm(id, null, occ) : eventDetail(id, occ); }, 450);
+  }
+  function planItemHTML(c) {
+    return `<button type="button" class="pl-it${c.all ? " dn" : ""}" style="${planVars(c.e)}" data-pl-ev="${esc(c.e.id)}" data-pl-occ="${esc(c.occ)}"
+      data-hint="${esc(c.title + " — " + c.sub)}"><b>${esc(c.title)}</b><small>${esc(c.sub)}</small></button>`;
+  }
+  function renderPlan(root) {
+    const y = planYear, P = planData(y), mob = !!(SeMIS.isMobile && SeMIS.isMobile());
+    const months = Array.from({ length: 12 }, (_, i) => i + 1);
+    let body;
+    if (!P.rows.length) body = `<p class="pl-none">${y}년에 연간계획에 추가한 일정이 없습니다.</p>`;
+    else if (mob) body = `<div class="pl-ml">${months.map(m => {
+        const cs = P.rows.map(r => r[m]).filter(Boolean).map(it => planCell(it, m));
+        return `<section class="pl-mo"><h3>${m}월</h3>${cs.length ? cs.map(planItemHTML).join("") : '<p class="pl-none">없음</p>'}</section>`;
+      }).join("")}</div>`;
+    else body = `<div class="pl-scroll"><table class="pl-table tbl-keep" data-no-stack><thead><tr>${months.map(m => `<th>${m}월</th>`).join("")}</tr></thead>
+        <tbody>${P.rows.map(r => `<tr>${months.map(m => r[m] ? `<td>${planItemHTML(planCell(r[m], m))}</td>` : "<td></td>").join("")}</tr>`).join("")}</tbody></table></div>`;
+    root.innerHTML = `
+      <div class="page-head">
+        <div class="page-title">월간업무일정</div>
+        <div class="pl-year" data-keep><button class="btn btn-ghost btn-sm" id="pl-prev" aria-label="이전 해">◀</button><b>${y}년</b><button class="btn btn-ghost btn-sm" id="pl-next" aria-label="다음 해">▶</button></div>
+        <span class="spacer"></span>
+        <button class="btn btn-ghost" id="pl-back" data-keep>${SeMIS.icon("calendar", 16)}<span>일정관리</span></button>
+        <button type="button" class="btn btn-ghost btn-sm no-print" data-print-btn="1" id="pl-print">${SeMIS.icon("print", 17)}<span>인쇄</span></button>
+      </div>
+      <div class="card pl-card">${body}
+        ${P.rows.length ? '<div class="pl-foot"><span><i class="pl-dn-ex"></i>사선 = 완료</span></div>' : ""}</div>`;
+    $("#pl-prev").onclick = () => { planYear = y - 1; SeMIS.renderView(); };
+    $("#pl-next").onclick = () => { planYear = y + 1; SeMIS.renderView(); };
+    $("#pl-back").onclick = () => { planYear = 0; SeMIS.renderView(); };
     $("#pl-print").onclick = () => {
-      const y = Number($("#pl-year").value);
-      if (!planItems(y).length) { toast(y + "년에 연간계획에 추가한 일정이 없습니다.", true); return; }
-      closeModal(); toast("월간업무일정 준비 중…");
+      if (!P.rows.length) { toast(y + "년에 연간계획에 추가한 일정이 없습니다.", true); return; }
       printPlanDoc(planHTML(y));
     };
+    $$(".pl-it", root).forEach(b => b.onclick = () => focusOcc(b.dataset.plEv, b.dataset.plOcc));
   }
   const planBtn = () => `<button class="btn btn-ghost" id="cal-plan">${SeMIS.icon("grid", 16)}<span>월간업무일정</span></button>`;
 
@@ -2001,6 +2053,7 @@ tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}.f{ma
       const canWrite = SeMIS.canEdit();
       inspReset();                                           // 점검 일정은 그릴 때마다 새로 계산
       autoRollIfAllowed();                                   // 화면 진입 시 자동 연기/연장 보정
+      if (planYear) { renderPlan(root); return; }
       const assignees = assigneeList();
       if (SeMIS.isMobile && SeMIS.isMobile()) { renderMobile(root, canWrite, assignees); return; }
       root.innerHTML = `
@@ -2051,7 +2104,7 @@ tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}.f{ma
       $("#cal-next").onclick = () => { moveAnchor(1); SeMIS.renderView(); };
       $$(".cal-viewbtn").forEach(b => b.onclick = () => { setView(b.dataset.view); SeMIS.renderView(); });
       $("#cal-fs").onclick = () => { fullscreen = !fullscreen; SeMIS.renderView(); };
-      $("#cal-plan").onclick = planDialog;
+      $("#cal-plan").onclick = openPlan;
       if (canWrite) {
         $("#cal-add").onclick = () => eventForm(null, view === "day" ? anchor : todayISO());
 
@@ -2118,7 +2171,7 @@ tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}.f{ma
     REPEAT_DEFS, isRepeat, occursOn, nextOccurrence, repeatLabel,
     NTH_DEFS, nthDate, nthInfo, nthRuleOf, nthRule, nthOnOrAfter, firstOcc, firstShown,
     HOLIDAYS, isHoliday, isLeaveFor, shiftOf, baseOf, moveOccurrence, deleteOccurrence, askMoveScope, askDeleteScope,
-    planItems, planData, planHTML, planDialog,
+    planItems, planData, planCell, planHTML, openPlan, focusOcc, PLAN_STYLE,
     mapGcalItem, fetchGcal,
     _setGcalEvents(list) { gcalEvents = list || []; }
   };
