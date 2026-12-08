@@ -144,8 +144,8 @@
     return base + (e.repeat.until ? " (" + e.repeat.until + "까지)" : "");
   };
 
-  /* 특정 일자(iso)를 덮는 occurrence의 시작일을 반환 (없으면 null) */
-  function occursOn(e, iso) {
+  /* 규칙만으로 본 회차(제외 날짜 · 휴일 미루기 전) — 특정 일자(iso)를 덮는 회차의 시작일 (없으면 null) */
+  function baseOccursOn(e, iso) {
     const dur = diffDays(e.start, e.end || e.start);
     if (!isRepeat(e)) return (e.start <= iso && iso <= (e.end || e.start)) ? e.start : null;
     if (iso < e.start) return null;
@@ -239,8 +239,8 @@
     return null;
   }
 
-  /* [fromIso, toIso] 구간에 시작하는 occurrence 시작일 목록 (유한, cap 제한) */
-  function occurrenceStarts(e, fromIso, toIso, cap) {
+  /* 규칙만으로 본 [fromIso, toIso] 구간의 회차 시작일 (유한, cap = 첫 회차부터 센 반복 수 한도) */
+  function baseStarts(e, fromIso, toIso, cap) {
     const out = [];
     if (!e || !toIso || toIso < fromIso) return out;
     if (!isRepeat(e)) {
@@ -256,6 +256,76 @@
     }
     return out;
   }
+
+  /* ── 회차 빼기 · 휴일 미루기 ── */
+  /* repeat.exDates[] = 뺀 회차(이 회차만 삭제 · 이 회차만 옮기기). repeat.shift = 휴일이면 다음 평일로.
+     휴일 = 법정 공휴일(아래 표) · '전사 공동 연차/휴일' 일정 · 그 일정 담당자의 연차 · 휴가 · 휴무 일정(반차 제외) */
+  const HOLIDAYS = {
+    /* 우주항공청 2027년 월력요항(2026-06-29) — 노동절 · 제헌절 공휴일, 대체공휴일 7일 포함. 해마다 월력요항이 나오면 한 줄 */
+    2027: ["01-01", "02-06", "02-07", "02-08", "02-09", "03-01", "05-01", "05-03", "05-05", "05-13", "06-06", "07-17", "07-19",
+      "08-15", "08-16", "09-14", "09-15", "09-16", "10-03", "10-04", "10-09", "10-11", "12-25", "12-27"]
+  };
+  const isHoliday = (iso) => { const l = HOLIDAYS[iso.slice(0, 4)]; return !!(l && l.indexOf(iso.slice(5)) >= 0); };
+  const SHIFT_MAX = 6;
+  const exOf = (e) => (e && e.repeat && Array.isArray(e.repeat.exDates)) ? e.repeat.exDates : [];
+  const hasShift = (e) => !!(isRepeat(e) && e.repeat.shift);
+  const COMPANY_OFF = /전사\s*공동|공동\s*(연차|휴일|휴무|휴가)|전사\s*(휴일|휴무|휴가)/;
+  const LEAVE = /연차|휴가|휴무|공가|병가/;
+  /* x 가 names(담당자) 에게 쉬는 날인 일정인지 — 전사 공동이면 누구에게나 */
+  function isLeaveFor(x, names) {
+    const t = String((x && x.title) || "");
+    if (COMPANY_OFF.test(t)) return true;
+    if (!LEAVE.test(t) || /반차|반가/.test(t) || !names.length) return false;
+    return namesOf(x).some(n => names.indexOf(n) >= 0) || names.some(n => t.indexOf(n) >= 0);
+  }
+  /* d 가 e 에게 쉬는 날인지 — 첫날(규칙이 정한 날)은 주말이어도 일부러 정한 날로 본다 */
+  function dayOff(e, d, first) {
+    const w = fromISO(d).getDay();
+    if (!first && (w === 0 || w === 6)) return true;
+    if (isHoliday(d)) return true;
+    const names = namesOf(e);
+    return (D().schedules || []).some(x => x && x !== e && !hasShift(x) && isLeaveFor(x, names)
+      && (isRepeat(x) ? !!baseOccursOn(x, d) : x.start <= d && d <= (x.end || x.start)));
+  }
+  /* 휴일이면 다음 평일 — 일주일 안에 없으면 그 회차 없음 */
+  function shiftOf(e, b) {
+    let d = b;
+    for (let k = 0; k <= SHIFT_MAX; k++, d = addDays(d, 1)) if (!dayOff(e, d, k === 0)) return d;
+    return null;
+  }
+
+  function occursOn(e, iso) {
+    if (!isRepeat(e)) return baseOccursOn(e, iso);
+    const ex = exOf(e);
+    if (!hasShift(e)) { const o = baseOccursOn(e, iso); return o && ex.indexOf(o) < 0 ? o : null; }
+    const dur = diffDays(e.start, e.end || e.start);
+    const bs = baseStarts(e, addDays(iso, -(dur + SHIFT_MAX)), iso);
+    for (let i = bs.length - 1; i >= 0; i--) {
+      const sd = shiftOf(e, bs[i]);
+      if (sd && sd <= iso && iso <= addDays(sd, dur) && ex.indexOf(sd) < 0 && ex.indexOf(bs[i]) < 0) return sd;
+    }
+    return null;
+  }
+  function occurrenceStarts(e, fromIso, toIso, cap) {
+    if (!isRepeat(e) || !toIso || toIso < fromIso) return baseStarts(e, fromIso, toIso, cap);
+    const ex = exOf(e);
+    if (!hasShift(e)) return baseStarts(e, fromIso, toIso, cap).filter(d => ex.indexOf(d) < 0);
+    const out = [];
+    baseStarts(e, addDays(fromIso, -SHIFT_MAX), toIso, cap).forEach(b => {
+      const sd = shiftOf(e, b);
+      if (sd && sd >= fromIso && sd <= toIso && ex.indexOf(sd) < 0 && ex.indexOf(b) < 0 && out.indexOf(sd) < 0) out.push(sd);
+    });
+    return out;
+  }
+  /* 보이는 회차 occ 의 규칙상 날짜(휴일 미루기 전) */
+  function baseOf(e, occ) {
+    if (!hasShift(e)) return occ;
+    const bs = baseStarts(e, addDays(occ, -SHIFT_MAX), occ);
+    for (let i = bs.length - 1; i >= 0; i--) if (shiftOf(e, bs[i]) === occ) return bs[i];
+    return occ;
+  }
+  /* 처음 보이는 회차 */
+  const firstShown = (e) => (isRepeat(e) ? occurrenceStarts(e, e.start, addDays(e.start, 800), 400)[0] : e.start) || e.start;
 
   /* ── 회차별 완료 ── */
   /* 반복 일정은 마스터 1건이라 완료 상태를 겹쳐 둔다:
@@ -329,6 +399,7 @@
     e.doneDates = sh("doneDates");
     e.undoneDates = sh("undoneDates");
     if (e.doneFrom) e.doneFrom = addDays(e.doneFrom, delta);
+    if (exOf(e).length) e.repeat = Object.assign({}, e.repeat, { exDates: uniqSort(exOf(e).map(d => addDays(d, delta))) });
   }
   function clearDoneMarks(e) { e.doneDates = []; e.undoneDates = []; e.doneFrom = ""; }
 
@@ -758,6 +829,7 @@
     e.doneDates = uniqSort(dList(e, "doneDates").map(map));
     e.undoneDates = uniqSort(dList(e, "undoneDates").map(map));
     if (e.doneFrom) e.doneFrom = map(e.doneFrom);
+    if (exOf(e).length) e.repeat.exDates = uniqSort(exOf(e).map(map));
   }
 
   /* fromOcc = 옮기는 회차(요일 기준 반복만 씀, 없으면 첫 회차) */
@@ -776,6 +848,98 @@
     SeMIS.save(); SeMIS.renderView();
     return true;
   }
+  /* ── 반복 일정의 회차 하나 · 이후만 다루기(옮기기 · 삭제) ── */
+  const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+  function exAdd(e, d) {
+    e.repeat = Object.assign({}, e.repeat, { exDates: uniqSort(exOf(e).concat(d)) });
+    e.doneDates = dList(e, "doneDates").filter(x => x !== d);
+    e.undoneDates = dList(e, "undoneDates").filter(x => x !== d);
+  }
+  /* e 를 occ 전날(규칙상 날짜 기준)까지로 줄인다 */
+  function cutBefore(e, occ) {
+    const before = addDays(baseOf(e, occ), -1), u = e.repeat.until || "";
+    e.repeat = Object.assign({}, e.repeat, { until: u && u < before ? u : before, exDates: exOf(e).filter(d => d < occ) });
+    e.doneDates = dList(e, "doneDates").filter(d => d < occ);
+    e.undoneDates = dList(e, "undoneDates").filter(d => d < occ);
+  }
+  /* occ 부터의 회차를 새 일정으로 떼어 낸다(e 는 그 전까지) */
+  function splitFrom(e, occ) {
+    const b = baseOf(e, occ), dur = diffDays(e.start, e.end || e.start);
+    const c = JSON.parse(JSON.stringify(e));
+    c.id = uid("s");
+    c.start = b; c.end = addDays(b, dur);
+    c.repeat.exDates = exOf(c).filter(d => d >= occ);
+    c.doneDates = dList(c, "doneDates").filter(d => d >= occ);
+    c.undoneDates = dList(c, "undoneDates").filter(d => d >= occ);
+    cutBefore(e, occ);
+    D().schedules.push(c);
+    return c;
+  }
+  function removeEvent(e) {
+    const lk = linkOf(e), api = lk && lk.api();
+    if (api && api.unlinkBySchedule) { try { api.unlinkBySchedule(e.id); } catch (err) { /* 연동 모듈 없음 */ } }
+    D().schedules = D().schedules.filter(x => x.id !== e.id);
+  }
+  /* scope: one = 이 회차만(그 날은 빼고 따로 한 건) · future = 이 회차부터 이후 모두. 돌려줌 = 옮긴 일정 */
+  function moveOccurrence(id, occ, target, scope) {
+    const e = D().schedules.find(x => x.id === id);
+    if (!e || !ISO_RE.test(String(occ)) || !ISO_RE.test(String(target)) || occ === target) return false;
+    if (!isRepeat(e) || isInspEvent(e)) return moveEvent(id, addDays(e.start, diffDays(occ, target))) && e;
+    const dur = diffDays(e.start, e.end || e.start);
+    let moved;
+    if (scope === "one") {
+      const one = Object.assign(JSON.parse(JSON.stringify(e)), { id: uid("s"), start: target, end: addDays(target, dur),
+        repeat: { freq: "none", until: "" }, done: occDone(e, occ), doneFrom: "", doneDates: [], undoneDates: [] });
+      exAdd(e, occ);
+      D().schedules.push(one);
+      moved = one;
+    } else {
+      const t = moved = occ <= firstShown(e) ? e : splitFrom(e, occ);
+      if (isNthFreq(t)) moveNth(t, occ, target);
+      else {
+        const delta = diffDays(occ, target);
+        t.start = addDays(t.start, delta); t.end = addDays(t.start, dur);
+        shiftDoneMarks(t, delta);
+      }
+    }
+    SeMIS.save(); SeMIS.renderView();
+    return moved;
+  }
+  /* scope: one = 이 회차만 · future = 이 회차부터 이후 모두 · all = 전체 */
+  function deleteOccurrence(id, occ, scope) {
+    const e = D().schedules.find(x => x.id === id);
+    if (!e) return false;
+    const iso = ISO_RE.test(String(occ)) ? occ : firstShown(e);
+    if (!isRepeat(e) || scope === "all" || (scope === "future" && iso <= firstShown(e))) removeEvent(e);
+    else if (scope === "one") exAdd(e, iso);
+    else cutBefore(e, iso);
+    SeMIS.save(); SeMIS.renderView();
+    return true;
+  }
+  const mdLabel = (iso) => Number(iso.slice(5, 7)) + "월 " + Number(iso.slice(8)) + "일(" + dowName(iso) + ")";
+  function scopeModal(title, lead, opts, onPick) {
+    openModal(`
+      <h3>${esc(title)}</h3>
+      <p class="sc-lead">${lead}</p>
+      <div class="scope-picker">${opts.map(o => `<button type="button" class="btn ${o.danger ? "btn-danger" : "btn-ghost"}" data-scope="${o.id}">${esc(o.label)}</button>`).join("")}</div>
+      <div class="modal-actions"><button class="btn btn-ghost" id="sc-cancel">취소</button></div>`);
+    $("#sc-cancel").onclick = closeModal;
+    $$("#modal-box [data-scope]").forEach(b => b.onclick = () => { closeModal(); onPick(b.dataset.scope); });
+  }
+  function askMoveScope(e, occ, target) {
+    scopeModal("반복 일정 옮기기", `<b>${esc(e.title)}</b> — ${esc(mdLabel(occ))} → ${esc(mdLabel(target))}`,
+      [{ id: "one", label: "이 회차만" }, { id: "future", label: "이 회차부터 이후 모두" }],
+      (sc) => {
+        const r = moveOccurrence(e.id, occ, target, sc);
+        if (r) toast(sc === "one" ? "이 회차만 옮겼습니다." : "이 회차부터 이후 모두 옮겼습니다 — " + repeatLabel(r) + ".");
+      });
+  }
+  function askDeleteScope(e, occ) {
+    scopeModal("반복 일정 삭제", `<b>${esc(e.title)}</b> — ${esc(mdLabel(occ))}`,
+      [{ id: "one", label: "이 회차만 삭제" }, { id: "future", label: "이 회차부터 이후 모두 삭제" }, { id: "all", label: "전체 삭제", danger: true }],
+      (sc) => { if (deleteOccurrence(e.id, occ, sc)) toast("삭제되었습니다."); });
+  }
+
   function resizeEvent(id, newEnd) {
     const e = D().schedules.find(x => x.id === id);
     if (!e || !/^\d{4}-\d{2}-\d{2}$/.test(String(newEnd))) return false;
@@ -912,10 +1076,9 @@
     if (ik) { inspMove(ik, from, day); return; }
     const e = D().schedules.find(x => x.id === id);
     if (!e) return;
-    if (isNthFreq(e)) {
-      const occ = occursOn(e, from) || firstOcc(e);
-      if (moveEvent(id, addDays(occ, diffDays(from, day)), occ))
-        toast("반복 일정 전체가 이동되었습니다 — " + repeatLabel(e) + ".");
+    if (isRepeat(e) && !isInspEvent(e)) {
+      const occ = occursOn(e, from) || firstShown(e);
+      askMoveScope(e, occ, addDays(occ, diffDays(from, day)));
       return;
     }
     if (moveEvent(id, addDays(e.start, diffDays(from, day))))
@@ -1255,6 +1418,8 @@
               </div>
             </div>
             <p class="evf-rnext" id="f-rnext" aria-live="polite"></p>
+            <div class="evf-inline" id="row-shift" ${rep.freq === "none" ? 'style="display:none"' : ""}>${opt("f-rshift", !!rep.shift, "", "휴일이면 다음 평일로",
+              "공휴일 · 전사 공동 휴일, 담당자의 연차 · 휴가 · 휴무 일정이 있는 날이면 다음 평일로 옮깁니다(반차 제외).")}</div>
           </div>
           <div class="form-row evf-memo"><label>메모</label>
             <div class="nb-toolbar nb-mini">
@@ -1282,6 +1447,7 @@
             <div class="evf-opts">${opt("f-vehicle", e && e.vehicle, "car", "차량")}${opt("f-room", e && e.room, "door", "회의실")}</div></section>
           <section class="evf-sec"><div class="evf-label">표시 · 자동 처리</div>
             <div class="evf-opts evf-opts-col">
+              ${opt("f-plan", e && e.plan, "grid", "연간계획에 추가", "월간업무일정(연간계획표) 인쇄에 들어갑니다.")}
               ${opt("f-priv", e && e.priv, "lock", "나에게만 보이기", "지금 로그인한 계정에서만 보입니다.")}
               ${opt("f-autodefer", e && e.autoDefer, "forward", "자동 연기", "종료일까지 완료하지 않으면 시작일·종료일이 하루씩 밀립니다. 기간은 그대로입니다.")}
               ${opt("f-autoextend", e && e.autoExtend, "stretch", "자동 연장", "완료하지 않으면 종료일만 하루씩 늘어납니다. 반복 일정에는 쓸 수 없습니다.")}
@@ -1358,10 +1524,12 @@
     function syncNth() {
       const f = $("#f-repeat").value, nth = isNthId(f);
       $("#row-nth").style.display = nth ? "" : "none";
+      $("#row-shift").style.display = f === "none" ? "none" : "";
       const s = $("#f-start").value, until = $("#f-runtil").value;
       if (!MONTH_STEP[f] || !/^\d{4}-\d{2}-\d{2}$/.test(String(s))) { $("#f-rnext").textContent = ""; return; }
       if (nth && !nthTouched) { const r0 = nthRuleOf(s); $("#f-nth").value = String(r0.nth); $("#f-dow").value = String(r0.dow); }
-      const tmp = { start: s, end: s, repeat: Object.assign({ freq: f, until }, nth ? nthPick() : {}) };
+      const tmp = { start: s, end: s, assignee: $("#f-assignee").value,
+        repeat: Object.assign({ freq: f, until, shift: $("#f-rshift").checked }, nth ? nthPick() : {}) };
       const all = occurrenceStarts(tmp, s, until || addDays(s, 2000), 4), out = all.slice(0, 3), more = all.length > 3;
       $("#f-rnext").textContent = out.length
         ? "회차 " + out.map((x, i) => (i && x.slice(0, 4) === out[i - 1].slice(0, 4) ? "" : x.slice(0, 4) + ".")
@@ -1370,6 +1538,7 @@
     }
     ["#f-nth", "#f-dow"].forEach(k => $(k).onchange = () => { nthTouched = true; syncNth(); });
     ["#f-start", "#f-runtil"].forEach(k => { $(k).addEventListener("change", syncNth); $(k).addEventListener("input", syncNth); });
+    $("#f-rshift").addEventListener("change", syncNth);
 
     $("#f-repeat").onchange = () => {
       $("#row-until").style.display = $("#f-repeat").value === "none" ? "none" : "";
@@ -1413,17 +1582,15 @@
     $("#m-anyfile").onchange = (ev) => { if (rich) rich.addFiles(ev.target.files); ev.target.value = ""; };
 
     $("#f-cancel").onclick = closeModal;
-    if (e) $("#f-del").onclick = () =>
+    if (e) $("#f-del").onclick = () => {
+      if (isRepeat(e) && !linkOf(e)) { askDeleteScope(e, occ); return; }     // 이 회차만 · 이후 모두 · 전체
       confirmModal("이 일정을 삭제하시겠습니까?"
         + (isRepeat(e) ? " (반복 전체가 삭제됩니다.)" : "")
         + (linkOf(e) ? " (" + linkOf(e).note + ")" : ""), () => {
-        const lk = linkOf(e), api = lk && lk.api();
-        if (api && api.unlinkBySchedule) {
-          try { api.unlinkBySchedule(e.id); } catch (err) {}
-        }
-        D().schedules = D().schedules.filter(x => x.id !== e.id);
+        removeEvent(e);
         SeMIS.save(); closeModal(); SeMIS.renderView(); toast("삭제되었습니다.");
       });
+    };
     $("#f-save").onclick = () => {
       const title = $("#f-title").value.trim();
       let s = $("#f-start").value, en = $("#f-end").value || s;
@@ -1435,6 +1602,7 @@
       const freq = $("#f-repeat").value;
       const runtil = $("#f-runtil").value;
       const repeat = { freq, until: freq === "none" ? "" : runtil };
+      if (freq !== "none" && $("#f-rshift").checked) repeat.shift = true;
       let snapped = "";
       if (isNthId(freq)) {                                     // 시작일은 그 뒤 첫 회차로(기간 유지)
         const r = nthPick(), s2 = nthOnOrAfter(s, r);
@@ -1463,7 +1631,8 @@
         vehicle: $("#f-vehicle").checked,
         room: $("#f-room").checked,
         reminders,
-        repeat
+        repeat,
+        plan: $("#f-plan").checked
       };
       const wantDone = $("#f-done").checked;
       const scEl = $("#f-donescope");
@@ -1472,6 +1641,7 @@
         const oldR = isNthFreq(e) ? nthRule(e) : null;
         const structChanged = e.start !== s || ((e.repeat && e.repeat.freq) || "none") !== freq
           || !!(oldR && (oldR.nth !== repeat.nth || oldR.dow !== repeat.dow));
+        if (!structChanged && freq !== "none" && exOf(e).length) repeat.exDates = exOf(e).slice();   // 뺀 회차는 규칙이 그대로일 때만 남김
         Object.assign(e, rec);
         if (freq === "none") {                                // 반복 해제 → 단일 일정 완료 상태
           e.done = wantDone; clearDoneMarks(e);
@@ -1512,7 +1682,9 @@
         <tr><td style="width:90px;color:var(--text-2)">기간</td><td>${esc(occ)}${occEnd !== occ ? " ~ " + esc(occEnd) : ""}</td></tr>
         <tr><td style="color:var(--text-2)">시간</td><td>${e.allDay ? "종일" : esc(e.time || "") + (e.timeEnd ? " ~ " + esc(e.timeEnd) : "")}</td></tr>
         ${isRepeat(e) ? `<tr><td style="color:var(--text-2)">반복</td><td>${esc(repeatLabel(e))}</td></tr>` : ""}
-        ${e.priv || e.autoDefer || e.autoExtend ? `<tr><td style="color:var(--text-2)">옵션</td><td>${
+        ${e.plan || hasShift(e) || e.priv || e.autoDefer || e.autoExtend ? `<tr><td style="color:var(--text-2)">옵션</td><td>${
+          e.plan ? '<span class="badge badge-blue">연간계획</span> ' : ""}${
+          hasShift(e) ? '<span class="badge badge-gray">휴일이면 다음 평일로</span> ' : ""}${
           e.priv ? '<span class="badge badge-gray">나에게만 보이기</span> ' : ""}${
           e.autoDefer ? '<span class="badge badge-amber">자동 연기 (시작·종료일 이동)</span> ' : ""}${
           e.autoExtend ? '<span class="badge badge-amber">자동 연장 (종료일만 연장)</span>' : ""}</td></tr>` : ""}
@@ -1674,6 +1846,7 @@
         <div class="page-title">안전보안 일정관리</div>
         <span class="spacer"></span>
         ${canWrite ? '<button class="btn btn-primary" id="cal-add">+ 일정 등록</button>' : ""}
+        ${planBtn()}
       </div>
       <div class="card cal-card cal-card-m">${mobileHTML(canWrite, assignees)}</div>`;
     const body = $("#cal-body");
@@ -1683,6 +1856,7 @@
     $("#cal-today").onclick = () => { anchor = todayISO(); mSel = anchor; SeMIS.renderView(); };
     $$("[data-mview]", root).forEach(b => b.onclick = () => { mView = b.dataset.mview; setUi({ calMView: mView }); SeMIS.renderView(); });
     if (canWrite) $("#cal-add").onclick = () => eventForm(null, mView === "month" && mSel ? mSel : todayISO());
+    $("#cal-plan").onclick = planDialog;
     $$(".cal-fchip[data-assignee]", root).forEach(b => b.onclick = () => { setFilter(b.dataset.assignee, undefined); SeMIS.renderView(); });
     $("#cal-hidedone").onclick = () => { setFilter(undefined, !fHideDone); SeMIS.renderView(); };
     renderMobileWire(body, canWrite);
@@ -1704,6 +1878,123 @@
     wireInsp(body);
   }
 
+  /* ── 월간업무일정(연간계획표) — '연간계획에 추가' 일정을 달 칸에 모아 A4 가로 한 장 ── */
+  const PLAN_HEX = { red: "#d42a1e", orange: "#f58220", yellow: "#e2b100", green: "#178236", teal: "#0f766e", sky: "#3aa3dc",
+    blue: "#1f4fd6", purple: "#9b35c4", pink: "#d0306a", rose: "#e26a8d", brown: "#6f4323", gray: "#646b73" };
+  const PLAN_PART = /\s*\((계속|종료|시작)\)\s*$/;                     // '위험성평가(계속)'은 '위험성평가'와 한 줄
+  const planRank = (e) => {
+    const f = freqOf(e);
+    return f === "daily" ? 0 : f === "weekly" || f === "2week" ? 1 : f === "monthly" || f === "monthlyNth" ? 2
+      : f === "quarterly" || f === "quarterlyNth" ? 3 : f === "yearly" ? 4 : 5;
+  };
+  const planItems = (y) => (D().schedules || []).filter(e => e && e.plan && canSeePriv(e)).map((e, i) => {
+    const ds = occurrenceStarts(e, y + "-01-01", y + "-12-31");
+    if (!ds.length) return null;
+    const m = {};
+    ds.forEach(d => { const k = Number(d.slice(5, 7)); (m[k] = m[k] || []).push(d); });
+    return { e, m, i, ks: Object.keys(m).map(Number), key: String(e.title || "").replace(PLAN_PART, "").trim() };
+  }).filter(Boolean);
+  /* 줄 = 같은 이름 묶음, 달이 겹치지 않는 묶음끼리는 한 줄에 함께(엑셀 연간계획표처럼). 자주 하는 일이 위 */
+  function planData(y) {
+    const units = [];
+    planItems(y).forEach(it => {
+      const u = units.find(x => x.key === it.key && it.ks.every(k => !x.c[k]));
+      if (u) { it.ks.forEach(k => { u.c[k] = it; }); u.n += it.ks.length; u.rank = Math.min(u.rank, planRank(it.e)); }
+      else {
+        const c = {};
+        it.ks.forEach(k => { c[k] = it; });
+        units.push({ key: it.key, c, n: it.ks.length, rank: planRank(it.e), first: Math.min(...it.ks), i: it.i });
+      }
+    });
+    units.sort((a, b) => b.n - a.n || a.first - b.first || a.rank - b.rank || a.i - b.i);    // 같으면 등록 순서
+    const rows = [];
+    units.forEach(u => {
+      const ks = Object.keys(u.c);
+      const r = rows.find(row => ks.every(k => !row[k]));
+      if (r) ks.forEach(k => { r[k] = u.c[k]; });
+      else { const row = {}; ks.forEach(k => { row[k] = u.c[k]; }); rows.push(row); }
+    });
+    return { y: Number(y), rows, count: units.reduce((n, u) => n + new Set(Object.values(u.c)).size, 0) };
+  }
+  /* 칸 아랫줄 — 한 달에 여러 번이면 주기, 한 번이면 날짜 */
+  function planSub(it, k) {
+    const ds = it.m[k], f = freqOf(it.e);
+    if (ds.length > 1) return f === "daily" ? "매일" : (f === "weekly" ? "매주 " : f === "2week" ? "2주마다 " : "") + (f === "weekly" || f === "2week" ? DOW[fromISO(it.e.start).getDay()] : ds.length + "회");
+    return Number(ds[0].slice(8)) + "일(" + dowName(ds[0]) + ")";
+  }
+  const tint = (hex, a) => { const n = parseInt(hex.slice(1), 16); const m = (v) => Math.round(255 - (255 - v) * a); return "rgb(" + m(n >> 16) + "," + m((n >> 8) & 255) + "," + m(n & 255) + ")"; };
+  /* 인쇄 높이 어림 — 칸 폭(≈20mm)에 한글 1em · 그 밖 0.58em 으로 낱말 단위 줄바꿈을 셈 */
+  function planLines(text, fs) {
+    const cap = 20 / (fs * 0.3528), w = (t) => Array.from(t).reduce((n, ch) => n + (/[\u3131-\uD7A3\u4E00-\u9FFF]/.test(ch) ? 1.02 : 0.6), 0);
+    let lines = 1, cur = 0;
+    String(text).split(/\s+/).filter(Boolean).forEach(wd => {
+      const ww = w(wd), add = cur ? ww + 0.3 : ww;
+      if (cur && cur + add > cap) { lines++; cur = ww; } else cur += add;
+      while (cur > cap) { lines++; cur -= cap; }
+    });
+    return lines;
+  }
+  function planHTML(y) {
+    const P = planData(y), R = P.rows.length;
+    const fs = R > 24 ? 6.2 : R > 18 ? 6.8 : R > 14 ? 7.4 : 8.2, minH = R > 18 ? 8 : 10;
+    const lh = fs * 1.25 * 0.3528;
+    const tall = P.rows.reduce((t, r) => t + Math.max(minH, 2.4 + lh * 0.84 + lh * Math.max(1, ...Object.values(r).map(it => planLines(it.e.title, fs)))), 0);
+    const zoom = Math.min(1, Math.floor(166 / Math.max(1, tall) * 100) / 100);    // 쪽 높이 192mm − 제목 · 머리 · 꼬리 26mm
+    const d = new Date(), st = d.getFullYear() + "." + p2(d.getMonth() + 1) + "." + p2(d.getDate());
+    const cell = (it, k) => {
+      if (!it) return "<td></td>";
+      const hx = PLAN_HEX[pickColor(it.e.color)] || PLAN_HEX.blue;
+      return `<td style="background:${tint(hx, .16)};border-left:3px solid ${hx}"><b>${esc(it.e.title)}</b><small>${esc(planSub(it, k))}</small></td>`;
+    };
+    const css = `@page{size:A4 landscape;margin:9mm 10mm}*{box-sizing:border-box}
+body{margin:0;font-family:"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;color:#1d2a2f;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.h{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2.5px solid #1d2a2f;padding-bottom:5px;margin-bottom:7px}
+h1{font-size:15pt;margin:0;letter-spacing:-.01em}.m{font-size:8pt;color:#56656b;text-align:right}
+table{width:100%;border-collapse:collapse;table-layout:fixed}th{background:#1d2a2f;color:#fff;font-size:9.5pt;padding:4px 2px;border:1px solid #1d2a2f}
+td{border:1px solid #c3cecc;padding:3px 4px;vertical-align:middle;text-align:center;font-size:${fs}pt;line-height:1.25;word-break:keep-all;overflow-wrap:anywhere;height:${R > 18 ? 8 : 10}mm}
+td b{display:block;font-weight:600}td small{display:block;font-size:.84em;color:#56656b;margin-top:1px}
+tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}.f{margin-top:5px;font-size:7.4pt;color:#7b898e;text-align:right}
+.z{zoom:${zoom}}`;
+    const months = Array.from({ length: 12 }, (_, i) => i + 1);
+    return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${esc(y)}년 월간업무일정</title><style>${css}</style></head><body>
+      <div class="h"><h1>ICNKF ${esc(y)}년 월간 안전 · 보안 업무 일정</h1><div class="m">${esc(SeMIS.APP_NAME || "H:drive")} 일정관리<br>출력 ${esc(st)}</div></div>
+      ${R ? `<div class="z"><table><thead><tr>${months.map(m => `<th>${m}월</th>`).join("")}</tr></thead>
+        <tbody>${P.rows.map(r => `<tr>${months.map(m => cell(r[m], m)).join("")}</tr>`).join("")}</tbody></table></div>`
+        : '<p class="none">이 해에 연간계획에 추가한 일정이 없습니다.</p>'}
+      <div class="f">일정 등록 창에서 '연간계획에 추가'를 고른 일정 ${P.count}건</div></body></html>`;
+  }
+  function printPlanDoc(html) {
+    try {
+      const fr = document.createElement("iframe");
+      fr.style.cssText = "position:fixed;right:0;bottom:0;width:2px;height:2px;border:0;visibility:hidden";
+      document.body.appendChild(fr);
+      const doc = fr.contentWindow.document;
+      doc.open(); doc.write(html); doc.close();
+      const fire = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (err) { /* 인쇄 대화상자를 못 여는 브라우저 */ } };
+      if (doc.readyState === "complete") setTimeout(fire, 300); else fr.onload = () => setTimeout(fire, 300);
+      setTimeout(() => { try { fr.remove(); } catch (err) { /* 이미 닫힘 */ } }, 60000);
+    } catch (err) { toast("인쇄 대화상자를 열 수 없습니다.", true); }
+  }
+  function planDialog() {
+    const ay = Number(anchor.slice(0, 4)), ys = [ay - 1, ay, ay + 1, ay + 2];
+    const cnt = {};
+    ys.forEach(y => { cnt[y] = planItems(y).length; });
+    const def = cnt[ay] ? ay : (ys.find(y => y > ay && cnt[y]) || ay);
+    openModal(`
+      <h3>월간업무일정 인쇄</h3>
+      <div class="form-row"><label for="pl-year">연도</label>
+        <select id="pl-year">${ys.map(y => `<option value="${y}" ${y === def ? "selected" : ""}>${y}년${cnt[y] ? " (" + cnt[y] + "건)" : ""}</option>`).join("")}</select></div>
+      <div class="modal-actions"><button class="btn btn-ghost" id="pl-cancel">취소</button><button class="btn btn-primary" id="pl-print">인쇄</button></div>`);
+    $("#pl-cancel").onclick = closeModal;
+    $("#pl-print").onclick = () => {
+      const y = Number($("#pl-year").value);
+      if (!planItems(y).length) { toast(y + "년에 연간계획에 추가한 일정이 없습니다.", true); return; }
+      closeModal(); toast("월간업무일정 준비 중…");
+      printPlanDoc(planHTML(y));
+    };
+  }
+  const planBtn = () => `<button class="btn btn-ghost" id="cal-plan">${SeMIS.icon("grid", 16)}<span>월간업무일정</span></button>`;
+
   SeMIS.registerModule("schedule", {
     title: "일정관리",
     render(root) {
@@ -1718,6 +2009,7 @@
           <span class="spacer"></span>
           ${canWrite ? '<span class="page-note no-print">일정을 드래그하여 이동 가능</span>' : ""}
           ${canWrite ? '<button class="btn btn-primary" id="cal-add">+ 일정 등록</button>' : ""}
+          ${planBtn()}
         </div>
         <div class="card cal-card${fullscreen ? " cal-fullscreen" : ""}">
           <div class="cal-toolbar">
@@ -1759,6 +2051,7 @@
       $("#cal-next").onclick = () => { moveAnchor(1); SeMIS.renderView(); };
       $$(".cal-viewbtn").forEach(b => b.onclick = () => { setView(b.dataset.view); SeMIS.renderView(); });
       $("#cal-fs").onclick = () => { fullscreen = !fullscreen; SeMIS.renderView(); };
+      $("#cal-plan").onclick = planDialog;
       if (canWrite) {
         $("#cal-add").onclick = () => eventForm(null, view === "day" ? anchor : todayISO());
 
@@ -1823,7 +2116,9 @@
     get TEAM() { return team(); },
     REMINDER_DEFS, eventStartMs, eventStartMsFor, dueReminders, checkReminders, startReminders, stopReminders,
     REPEAT_DEFS, isRepeat, occursOn, nextOccurrence, repeatLabel,
-    NTH_DEFS, nthDate, nthInfo, nthRuleOf, nthRule, nthOnOrAfter, firstOcc,
+    NTH_DEFS, nthDate, nthInfo, nthRuleOf, nthRule, nthOnOrAfter, firstOcc, firstShown,
+    HOLIDAYS, isHoliday, isLeaveFor, shiftOf, baseOf, moveOccurrence, deleteOccurrence, askMoveScope, askDeleteScope,
+    planItems, planData, planHTML, planDialog,
     mapGcalItem, fetchGcal,
     _setGcalEvents(list) { gcalEvents = list || []; }
   };

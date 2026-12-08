@@ -2756,6 +2756,99 @@ function makeServer(opts = {}) {
       eq(C2.repeatLabel(sv) + "/" + sv.start + "/" + sv.doneDates.join(","), "매분기 셋째 주 목요일 (3·6·9·12월)/2027-03-18/2027-06-17");
       eq(e2.errors.length, 0, "오류 없음");
     });
+    await ta("V21 휴일이면 다음 평일로(2027 공휴일 · 대체공휴일 · 전사 공동 연차 · 담당자 연차, 반차 · 다른 사람 연차 제외) · 회차 하나/이후만 옮기기 · 삭제(이 회차만 · 이후 · 전체) · 연간계획 표시 · 월간업무일정(줄 묶기 · A4 가로) · 등록 창 · 단추 자리", async () => {
+      const e2 = makeEnv(); loginAs(e2, "hq");
+      const C2 = e2.w.SemisCalendar, D2 = e2.S.data;
+      const ev = (id, title, start, rep, o) => Object.assign({ id, title, start, end: start, allDay: true, color: "red", done: false, assignee: "",
+        repeat: Object.assign({ freq: "none", until: "" }, rep || {}), doneFrom: "", doneDates: [], undoneDates: [] }, o || {});
+      D2.schedules = [
+        ev("chk", "화물산업안전보건 현장점검 Check list", "2027-01-04", { freq: "weekly", shift: true }, { assignee: "가나다", plan: true }),
+        ev("lv1", "가나다 파트장 연차", "2027-03-08"), ev("lv2", "라마바 연차", "2027-03-15", null, { assignee: "라마바" }),
+        ev("lv3", "전사 공동연차", "2027-03-22"), ev("lv4", "가나다 오후 반차", "2027-03-29", null, { assignee: "가나다" })];
+      const chk = D2.schedules[0], occ = (x, f, t) => C2.occurrenceStarts(x, f, t).join(",");
+      eq(C2.HOLIDAYS[2027].length, 24, "2027 공휴일 24일(대체 7일 포함)");
+      ok(C2.isHoliday("2027-05-03") && C2.isHoliday("2027-07-19") && !C2.isHoliday("2027-05-04"), "노동절 · 제헌절 대체공휴일");
+      eq(occ(chk, "2027-02-01", "2027-02-28"), "2027-02-01,2027-02-10,2027-02-15,2027-02-22", "설(2/8 월) · 대체(2/9 화) → 수요일");
+      eq(occ(chk, "2027-03-01", "2027-03-31"), "2027-03-02,2027-03-09,2027-03-15,2027-03-23,2027-03-29", "삼일절 · 담당자 연차 · 전사 공동 → 화, 다른 사람 연차 · 반차는 그대로");
+      eq(occ(chk, "2027-10-01", "2027-10-15"), "2027-10-05,2027-10-12");
+      eq(C2.occursOn(chk, "2027-02-08") + "/" + C2.occursOn(chk, "2027-02-10") + "/" + C2.baseOf(chk, "2027-02-10"), "null/2027-02-10/2027-02-08");
+      const scan = (x, f, to) => { const o = []; for (let d = f; d <= to; d = C2.addDays(d, 1)) if (C2.occursOn(x, d) === d) o.push(d); return o.join(","); };
+      eq(scan(chk, "2027-01-01", "2027-12-31"), occ(chk, "2027-01-01", "2027-12-31"), "날마다 훑기 = 회차 목록(미루기 포함)");
+      const sat = ev("sat", "토요 점검", "2027-01-02", { freq: "weekly", shift: true });
+      eq(occ(sat, "2027-01-01", "2027-01-31"), "2027-01-02,2027-01-09,2027-01-16,2027-01-23,2027-01-30", "규칙이 정한 주말은 그대로");
+
+      /* 옮기기 · 삭제 */
+      const m = ev("m1", "월간 회의", "2027-01-07", { freq: "monthlyNth", nth: 1, dow: 4 }, { plan: true, doneDates: ["2027-02-04", "2027-05-06"] });
+      D2.schedules.push(m);
+      const one = C2.moveOccurrence("m1", "2027-03-04", "2027-03-11", "one");
+      eq(JSON.stringify(m.repeat.exDates) + "/" + one.start + "/" + one.repeat.freq + "/" + one.plan, '["2027-03-04"]/2027-03-11/none/true', "이 회차만 = 그 날 빼고 따로 한 건");
+      eq(occ(m, "2027-01-01", "2027-05-31"), "2027-01-07,2027-02-04,2027-04-01,2027-05-06");
+      const fut = C2.moveOccurrence("m1", "2027-04-01", "2027-04-08", "future");
+      eq(m.repeat.until + "|" + occ(m, "2027-01-01", "2027-12-31") + "|" + m.doneDates.join(","), "2027-03-31|2027-01-07,2027-02-04|2027-02-04", "앞 일정 = 그 전날까지");
+      eq(C2.repeatLabel(fut) + "|" + fut.start + "|" + fut.doneDates.join(",") + "|" + (fut.id !== "m1"), "매월 둘째 주 목요일|2027-04-08|2027-05-13|true", "이후 = 새 일정(규칙 · 완료 표시 따라감)");
+      C2.deleteOccurrence(fut.id, "2027-06-10", "one");
+      eq(occ(fut, "2027-04-01", "2027-08-31"), "2027-04-08,2027-05-13,2027-07-08,2027-08-12", "이 회차만 삭제");
+      C2.deleteOccurrence(fut.id, "2027-08-12", "future");
+      eq(occ(fut, "2027-04-01", "2027-12-31") + "|" + fut.repeat.until, "2027-04-08,2027-05-13,2027-07-08|2027-08-11", "이후 삭제");
+      C2.deleteOccurrence(fut.id, "2027-04-08", "future");
+      ok(!D2.schedules.some(x => x.id === fut.id), "첫 회차부터 이후 = 전체 삭제");
+      const ychk = C2.moveOccurrence("chk", "2027-01-04", "2027-01-05", "future");
+      eq(ychk.id + "|" + occ(ychk, "2027-01-01", "2027-01-31"), "chk|2027-01-05,2027-01-12,2027-01-19,2027-01-26", "첫 회차부터 이후 = 전체 이동(나누지 않음)");
+      C2.moveOccurrence("chk", "2027-01-05", "2027-01-04", "future");
+
+      /* 끌어 놓기 → 범위 묻기 */
+      C2.setAnchor("2027-01-15"); C2.setView("month"); go(e2, "schedule");
+      C2.askMoveScope(m, "2027-02-04", "2027-02-05");
+      eq(qa(e2, "#modal-box [data-scope]").map(b => b.textContent).join("/"), "이 회차만/이 회차부터 이후 모두");
+      ok(/월간 회의.*2월 4일\(목\) → 2월 5일\(금\)/.test(q(e2, "#modal-box .sc-lead").textContent));
+      q(e2, '#modal-box [data-scope="one"]').click();
+      ok(D2.schedules.some(x => x.title === "월간 회의" && x.start === "2027-02-05" && x.repeat.freq === "none") && m.repeat.exDates.indexOf("2027-02-04") >= 0, "고른 범위로 옮김");
+
+      /* 등록 창 — 연간계획 · 휴일 미루기 칸, 수정해도 뺀 회차 유지 */
+      C2.eventForm("m1", null, "2027-01-07");
+      ok(q(e2, "#f-plan").checked && q(e2, "#f-plan").closest(".evf-side"), "연간계획에 추가 = 오른쪽 표시 · 자동 처리");
+      eq(q(e2, "#row-shift").style.display, "", "반복이면 휴일 미루기 칸");
+      q(e2, "#f-rshift").checked = true; q(e2, "#f-rshift").dispatchEvent(new e2.w.Event("change"));
+      q(e2, "#f-title").value = "월간 회의(고침)"; q(e2, "#f-save").click();
+      eq(m.title + "|" + m.repeat.shift + "|" + m.repeat.exDates.join(","), "월간 회의(고침)|true|2027-02-04,2027-03-04", "규칙 그대로면 뺀 회차 유지");
+      C2.eventForm(null, "2027-01-04");
+      eq(q(e2, "#row-shift").style.display + "|" + q(e2, "#f-plan").checked, "none|false", "새 일정 기본 = 반복 없음 · 연간계획 아님");
+      q(e2, "#f-repeat").value = "weekly"; q(e2, "#f-repeat").dispatchEvent(new e2.w.Event("change"));
+      eq(q(e2, "#row-shift").style.display, "");
+      q(e2, "#f-title").value = "주간"; q(e2, "#f-plan").checked = true; q(e2, "#f-save").click();
+      const wk = D2.schedules.find(x => x.title === "주간");
+      eq(wk.plan + "|" + JSON.stringify(wk.repeat), 'true|{"freq":"weekly","until":""}', "미루기 끄면 저장 안 함");
+      /* 반복 일정 삭제 단추 = 범위 묻기 */
+      C2.eventForm(wk.id, null, "2027-01-11");
+      q(e2, "#f-del").click();
+      eq(qa(e2, "#modal-box [data-scope]").map(b => b.textContent).join("/"), "이 회차만 삭제/이 회차부터 이후 모두 삭제/전체 삭제");
+      q(e2, '#modal-box [data-scope="one"]').click();
+      eq(wk.repeat.exDates.join(","), "2027-01-11");
+
+      /* 월간업무일정 */
+      [ev("y1", "위험성평가", "2027-07-01", { freq: "yearly" }, { plan: true }), ev("y2", "위험성평가(계속)", "2027-08-01", { freq: "yearly" }, { plan: true }),
+       ev("y3", "위험성평가(종료)", "2027-10-01", { freq: "yearly" }, { plan: true }), ev("q1", "위탁업체 정기보안점검", "2027-03-01", { freq: "quarterly" }, { plan: true, color: "blue" }),
+       ev("y4", "PROSCOM 불시보안점검", "2027-02-01", { freq: "yearly" }, { plan: true }), ev("np", "계획 아님", "2027-02-01", { freq: "monthly" })].forEach(x => D2.schedules.push(x));
+      D2.schedules = D2.schedules.filter(x => x.title !== "주간");
+      const P = C2.planData(2027);
+      const rowIds = P.rows.map(r => Object.keys(r).map(Number).sort((a, b) => a - b).map(k => k + ":" + r[k].e.id).join(" "));
+      eq(rowIds[0], Array.from({ length: 12 }, (_, i) => (i + 1) + ":chk").join(" "), "매주 = 첫 줄");
+      ok(rowIds.some(r => ["3:q1", "6:q1", "9:q1", "12:q1", "7:y1", "8:y2", "10:y3"].every(x => r.split(" ").indexOf(x) >= 0)), "달이 겹치지 않으면 한 줄(위험성평가 시작 · 계속 · 종료 포함): " + rowIds.join(" / "));
+      ok(!rowIds.some(r => /np/.test(r)), "연간계획 아닌 일정 제외");
+      const html = C2.planHTML(2027);
+      ok(/size:A4 landscape/.test(html) && /ICNKF 2027년 월간 안전 · 보안 업무 일정/.test(html), "A4 가로 · 제목");
+      eq((html.match(/<small>매주 월<\/small>/g) || []).length, 12, "매주 = '매주 월'");
+      ok(/위탁업체 정기보안점검<\/b><small>1일\(월\)/.test(html) && /border-left:3px solid #1f4fd6/.test(html), "한 번이면 날짜 · 일정 색");
+      ok(/이 해에 연간계획에 추가한 일정이 없습니다/.test(C2.planHTML(2026)), "없는 해");
+      /* 단추 자리 = 일정 등록과 인쇄 사이 */
+      go(e2, "schedule");
+      const head = q(e2, "#view .page-head"), btns = Array.from(head.querySelectorAll("button")).map(b => b.id || b.textContent.trim());
+      ok(btns.indexOf("cal-add") >= 0 && btns.indexOf("cal-plan") === btns.indexOf("cal-add") + 1, "일정 등록 바로 뒤: " + btns.join(","));
+      q(e2, "#cal-plan").click();
+      ok(/월간업무일정 인쇄/.test(q(e2, "#modal-box h3").textContent) && /2027년 \(\d+건\)/.test(q(e2, "#pl-year").selectedOptions[0].textContent), "연도 고르기(건수)");
+      e2.S.closeModal();
+      eq(e2.errors.length, 0, "오류 없음");
+    });
     t("V14 (v1.9.1) 한글 줄바꿈: 본문 전체 어절 단위(keep-all), 글자 단위로 끊는 word-break:break-word 잔재 없음", () => {
       const css = read("css/main.css");
       ok(/body \{[^}]*word-break: keep-all;[^}]*overflow-wrap: break-word;/.test(css));

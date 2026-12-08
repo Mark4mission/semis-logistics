@@ -844,7 +844,9 @@ body.cal-dragging .cal-cell { cursor: grabbing !important; }
 .cal-chip.done .chip-title { text-decoration: line-through; }
 .cal-more { border: none; background: none; font-size: max(var(--fs-min), .82rem); color: var(--primary); font-weight: 700; text-align: left; padding: 1px 4px; margin-top: auto; align-self: flex-start; pointer-events: auto; }
 /* 반복 일정 완료 범위 선택 */
-.scope-picker .btn { padding: 11px 14px; font-size: .87rem; }
+.scope-picker { display: flex; flex-direction: column; gap: 8px; }
+.scope-picker .btn { padding: 11px 14px; font-size: .87rem; justify-content: flex-start; text-align: left; }
+.sc-lead { font-size: .92rem; color: var(--text-2); margin: 0 0 12px; }
 .scope-picker .btn:hover { border-color: var(--primary); color: var(--primary); }
 .nb-toolbar.nb-mini button { font-size: max(var(--fs-min), .82rem); padding: 3px 8px; }
 .nb-memo { min-height: 110px; }
