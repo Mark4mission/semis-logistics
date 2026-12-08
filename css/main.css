@@ -970,6 +970,7 @@ a.nb-file:hover { border-color: var(--primary); color: var(--primary); }
   .view, .view.view-wide, .view.view-mid { padding: 18px 14px 24px; }
   .page-title { font-size: 1.5rem; }
   .form-grid { grid-template-columns: 1fr; }
+  .form-grid.evf-nthgrid { grid-template-columns: 1fr 1fr; }
 
   /* 하단 떠 있는 탭 */
   .tabbar {
@@ -1890,6 +1891,8 @@ a.ct-tel:hover { color: var(--primary); }
 .evf-group { padding: 14px 16px 2px; margin: 4px 0 16px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); }
 .evf-group .form-row { margin-bottom: 12px; }
 .evf-inline { display: flex; gap: 10px; margin: -2px 0 12px; }
+.evf-rnext { margin: -4px 0 12px; font-size: max(var(--fs-min), .86rem); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.evf-rnext:empty { display: none; }
 .evf-label { display: flex; align-items: center; gap: 4px; font-size: .86rem; font-weight: 700; color: var(--text-2); margin-bottom: 7px; }
 .evf-side input:not([type=checkbox]), .evf-side select {
   width: 100%; padding: 9px 12px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); outline: none; }

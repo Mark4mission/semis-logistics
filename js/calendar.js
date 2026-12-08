@@ -71,13 +71,62 @@
     { id: "weekly",  label: "매주" },
     { id: "2week",   label: "2주마다" },
     { id: "monthly", label: "매월 (같은 날짜)" },
+    { id: "monthlyNth", label: "매월 (요일 기준)" },
     { id: "yearly",  label: "매년" }
   ];
   const isRepeat = (e) => !!(e && e.repeat && e.repeat.freq && e.repeat.freq !== "none");
+
+  /* 매월 요일 기준 — repeat { nth: 1~4 | -1(마지막), dow: 0(일)~6(토) }. '첫째 주 목요일' = 그 달의 첫 번째 목요일
+     (대형마트 '둘째 · 넷째 주 일요일' 휴무와 같은 셈법). 모든 달에 회차가 하나씩 있다 */
+  const NTH_DEFS = [
+    { id: 1, label: "첫째 주" }, { id: 2, label: "둘째 주" }, { id: 3, label: "셋째 주" },
+    { id: 4, label: "넷째 주" }, { id: -1, label: "마지막 주" }
+  ];
+  const isNthFreq = (e) => !!(e && e.repeat && e.repeat.freq === "monthlyNth");
+  const daysIn = (y, m) => new Date(y, m, 0).getDate();               // m = 1~12
+  /* y년 m월(1~12, 범위를 넘으면 해를 넘김)의 nth번째 dow 요일 */
+  function nthDate(y, m, nth, dow) {
+    const d0 = new Date(y, m - 1, 1);
+    y = d0.getFullYear(); m = d0.getMonth() + 1;
+    if (nth === -1) {
+      const last = daysIn(y, m);
+      return y + "-" + p2(m) + "-" + p2(last - ((new Date(y, m - 1, last).getDay() - dow + 7) % 7));
+    }
+    return y + "-" + p2(m) + "-" + p2(1 + ((dow - d0.getDay() + 7) % 7) + (nth - 1) * 7);
+  }
+  /* 날짜가 그 달의 몇째 요일인지 — nth 1~5, last = 그 달 마지막 그 요일 */
+  function nthInfo(iso) {
+    const d = fromISO(iso), day = d.getDate();
+    return { nth: Math.ceil(day / 7), last: day + 7 > daysIn(d.getFullYear(), d.getMonth() + 1), dow: d.getDay() };
+  }
+  /* 날짜로 규칙 만들기 — 다섯째는 마지막, preferLast 면 마지막 주 안의 날짜를 '마지막'으로 */
+  function nthRuleOf(iso, preferLast) {
+    const i = nthInfo(iso);
+    return { nth: (i.nth === 5 || (preferLast && i.last)) ? -1 : i.nth, dow: i.dow };
+  }
+  /* 저장값이 틀리면 시작일로 대신 */
+  function nthRule(e) {
+    const r = (e && e.repeat) || {};
+    const nth = Number(r.nth), dow = Number(r.dow);
+    if (NTH_DEFS.some(x => x.id === nth) && Number.isInteger(dow) && dow >= 0 && dow <= 6) return { nth, dow };
+    return nthRuleOf(e.start);
+  }
+  const monthIdx = (iso) => Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7)) - 1;
+  const nthAt = (mi, r) => nthDate(Math.floor(mi / 12), (mi % 12) + 1, r.nth, r.dow);
+  /* iso 와 같거나 뒤의 첫 회차 */
+  function nthOnOrAfter(iso, r) {
+    const d = nthAt(monthIdx(iso), r);
+    return d >= iso ? d : nthAt(monthIdx(iso) + 1, r);
+  }
+  const nthLabel = (r) => "매월 " + (NTH_DEFS.find(x => x.id === r.nth) || NTH_DEFS[0]).label + " " + DOW[r.dow] + "요일";
+  /* 첫 회차 — 시작일이 규칙에 맞지 않으면(다른 경로로 바뀐 경우) 그 뒤 첫 회차 */
+  const firstOcc = (e) => isNthFreq(e) ? nthOnOrAfter(e.start, nthRule(e)) : e.start;
+
   const repeatLabel = (e) => {
     if (!isRepeat(e)) return "";
     const def = REPEAT_DEFS.find(r => r.id === e.repeat.freq);
-    return (def ? def.label : e.repeat.freq) + (e.repeat.until ? " (" + e.repeat.until + "까지)" : "");
+    const base = isNthFreq(e) ? nthLabel(nthRule(e)) : (def ? def.label : e.repeat.freq);
+    return base + (e.repeat.until ? " (" + e.repeat.until + "까지)" : "");
   };
 
   /* 특정 일자(iso)를 덮는 occurrence의 시작일을 반환 (없으면 null) */
@@ -111,6 +160,14 @@
         if (day > new Date(y, m, 0).getDate()) continue; // 그 날짜가 없는 달은 건너뜀
         const r = valid(y + "-" + p2(m) + "-" + p2(day));
         if (r) return r;
+      }
+      return null;
+    }
+    if (freq === "monthlyNth") {
+      const r = nthRule(e), mi = monthIdx(iso);
+      for (let off = 0; off <= Math.ceil(dur / 28) + 1; off++) {     // 여러 날 일정은 앞 달 회차가 덮을 수 있음
+        const v = valid(nthAt(mi - off, r));
+        if (v) return v;
       }
       return null;
     }
@@ -155,6 +212,7 @@
       }
       return null;
     }
+    if (freq === "monthlyNth") return nthAt(monthIdx(occ) + 1, nthRule(e));
     if (freq === "yearly") {
       const md = e.start.slice(5);
       let y = Number(occ.slice(0, 4));
@@ -178,7 +236,7 @@
     }
     const lim = cap || 3000;
     const until = e.repeat.until || "";
-    let occ = e.start, n = 0;
+    let occ = firstOcc(e), n = 0;
     while (occ && occ <= toIso && (!until || occ <= until) && n++ < lim) {
       if (occ >= fromIso) out.push(occ);
       occ = stepOccurrence(e, occ);
@@ -673,14 +731,34 @@
   }
   const isInspEvent = (e) => !!linkOf(e);
 
-  function moveEvent(id, newStart) {
+  /* 요일 기준 반복 — 회차 occ 를 target 날짜로 옮기면 규칙을 target 으로 다시 정한다(마지막 주 규칙은 마지막 주 안이면 유지).
+     날짜 차이는 달마다 달라 하루 단위로 밀지 않고, 시작일 · 회차별 완료 표시를 옮긴 달 수만큼 새 규칙의 회차로 옮긴다 */
+  function moveNth(e, occ, target) {
+    const r = nthRuleOf(target, nthRule(e).nth === -1);
+    const md = monthIdx(target) - monthIdx(occ);
+    const dur = diffDays(e.start, e.end || e.start);
+    const map = (d) => nthAt(monthIdx(d) + md, r);
+    const s0 = firstOcc(e);
+    e.repeat = Object.assign({}, e.repeat, r);
+    e.start = map(s0);
+    e.end = addDays(e.start, dur);
+    e.doneDates = uniqSort(dList(e, "doneDates").map(map));
+    e.undoneDates = uniqSort(dList(e, "undoneDates").map(map));
+    if (e.doneFrom) e.doneFrom = map(e.doneFrom);
+  }
+
+  /* fromOcc = 옮기는 회차(요일 기준 반복만 씀, 없으면 첫 회차) */
+  function moveEvent(id, newStart, fromOcc) {
     const e = D().schedules.find(x => x.id === id);
     if (!e || !/^\d{4}-\d{2}-\d{2}$/.test(String(newStart))) return false;
-    const dur = diffDays(e.start, e.end || e.start);
-    const delta = diffDays(e.start, newStart);
-    e.start = newStart;
-    e.end = addDays(newStart, dur);
-    if (isRepeat(e)) shiftDoneMarks(e, delta);              // 회차별 완료 표시도 함께 이동
+    if (isNthFreq(e)) moveNth(e, /^\d{4}-\d{2}-\d{2}$/.test(String(fromOcc)) ? fromOcc : firstOcc(e), newStart);
+    else {
+      const dur = diffDays(e.start, e.end || e.start);
+      const delta = diffDays(e.start, newStart);
+      e.start = newStart;
+      e.end = addDays(newStart, dur);
+      if (isRepeat(e)) shiftDoneMarks(e, delta);              // 회차별 완료 표시도 함께 이동
+    }
     backSyncInsp(e);
     SeMIS.save(); SeMIS.renderView();
     return true;
@@ -821,6 +899,12 @@
     if (ik) { inspMove(ik, from, day); return; }
     const e = D().schedules.find(x => x.id === id);
     if (!e) return;
+    if (isNthFreq(e)) {
+      const occ = occursOn(e, from) || firstOcc(e);
+      if (moveEvent(id, addDays(occ, diffDays(from, day)), occ))
+        toast("반복 일정 전체가 이동되었습니다 — " + nthLabel(nthRule(e)) + ".");
+      return;
+    }
     if (moveEvent(id, addDays(e.start, diffDays(from, day))))
       toast(isRepeat(e) ? "반복 일정 전체가 이동되었습니다." : "일정이 이동되었습니다.");
   }
@@ -1116,6 +1200,7 @@
     const rems = e && Array.isArray(e.reminders) ? e.reminders : [];
     const rep = (e && e.repeat) || { freq: "none", until: "" };
     const wasRepeat = !!(e && isRepeat(e));
+    const nthR = isNthFreq(e) ? nthRule(e) : nthRuleOf(start);
     const occ = (wasRepeat && /^\d{4}-\d{2}-\d{2}$/.test(String(occIso))) ? occIso : (e ? e.start : start);
     const occWasDone = e ? occDone(e, occ) : false;
     const I = (n) => SeMIS.icon(n, 17);
@@ -1147,6 +1232,15 @@
                   `<option value="${r.id}" ${rep.freq === r.id ? "selected" : ""}>${r.label}</option>`).join("")}</select></div>
               <div class="form-row" id="row-until" ${rep.freq === "none" ? 'style="display:none"' : ""}>
                 <label for="f-runtil">반복 종료일</label><input type="date" id="f-runtil" value="${esc(rep.until || "")}"></div>
+            </div>
+            <div id="row-nth" ${rep.freq === "monthlyNth" ? "" : 'style="display:none"'}>
+              <div class="form-grid evf-nthgrid">
+                <div class="form-row"><label for="f-nth">몇째 주</label>
+                  <select id="f-nth">${NTH_DEFS.map(x => `<option value="${x.id}" ${x.id === nthR.nth ? "selected" : ""}>${x.label}</option>`).join("")}</select></div>
+                <div class="form-row"><label for="f-dow">요일</label>
+                  <select id="f-dow">${DOW.map((x, i) => `<option value="${i}" ${i === nthR.dow ? "selected" : ""}>${x}요일</option>`).join("")}</select></div>
+              </div>
+              <p class="evf-rnext" id="f-rnext" aria-live="polite"></p>
             </div>
           </div>
           <div class="form-row evf-memo"><label>메모</label>
@@ -1244,11 +1338,35 @@
     defEl.onchange = () => syncAuto("defer");
     extEl.onchange = () => syncAuto("extend");
 
+    /* 요일 기준: 몇째 주 · 요일을 직접 고르기 전에는 시작일을 따라가고, 고른 뒤에는 시작일 = '언제부터'(저장 때 그 뒤 첫 회차로) */
+    let nthTouched = isNthFreq(e);
+    const nthPick = () => ({ nth: Number($("#f-nth").value), dow: Number($("#f-dow").value) });
+    function syncNth() {
+      const on = $("#f-repeat").value === "monthlyNth";
+      $("#row-nth").style.display = on ? "" : "none";
+      if (!on) return;
+      const s = $("#f-start").value, until = $("#f-runtil").value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s))) { $("#f-rnext").textContent = ""; return; }
+      if (!nthTouched) { const r0 = nthRuleOf(s); $("#f-nth").value = String(r0.nth); $("#f-dow").value = String(r0.dow); }
+      const r = nthPick(), out = [];
+      let d = nthOnOrAfter(s, r);
+      while (out.length < 3 && (!until || d <= until)) { out.push(d); d = nthAt(monthIdx(d) + 1, r); }
+      const more = out.length === 3 && (!until || d <= until);
+      $("#f-rnext").textContent = out.length
+        ? "회차 " + out.map((x, i) => (i && x.slice(0, 4) === out[i - 1].slice(0, 4) ? "" : x.slice(0, 4) + ".")
+            + Number(x.slice(5, 7)) + "." + Number(x.slice(8)) + "(" + dowName(x) + ")").join(" · ") + (more ? " …" : "")
+        : "반복 종료일 전에 회차가 없습니다.";
+    }
+    ["#f-nth", "#f-dow"].forEach(k => $(k).onchange = () => { nthTouched = true; syncNth(); });
+    ["#f-start", "#f-runtil"].forEach(k => { $(k).addEventListener("change", syncNth); $(k).addEventListener("input", syncNth); });
+
     $("#f-repeat").onchange = () => {
       $("#row-until").style.display = $("#f-repeat").value === "none" ? "none" : "";
+      syncNth();
       syncAuto();
       if (wasRepeat) syncDoneScope();
     };
+    syncNth();
     syncAuto();
 
     /* 반복 일정: 완료 체크 상태가 바뀌면 적용 범위 선택을 노출 */
@@ -1305,7 +1423,16 @@
       const reminders = $$("#modal-box [data-rem]").filter(x => x.checked).map(x => x.dataset.rem);
       const freq = $("#f-repeat").value;
       const runtil = $("#f-runtil").value;
-      if (freq !== "none" && runtil && runtil < s) { toast("반복 종료일이 시작일보다 빠릅니다.", true); return; }
+      const repeat = { freq, until: freq === "none" ? "" : runtil };
+      let snapped = "";
+      if (freq === "monthlyNth") {                             // 시작일은 그 뒤 첫 회차로(기간 유지)
+        const r = nthPick(), s2 = nthOnOrAfter(s, r);
+        if (s2 !== s) { en = addDays(s2, diffDays(s, en)); s = s2; snapped = s2; }
+        Object.assign(repeat, r);
+      }
+      if (freq !== "none" && runtil && runtil < s) {
+        toast(snapped ? "반복 종료일이 첫 회차(" + snapped + ")보다 빠릅니다." : "반복 종료일이 시작일보다 빠릅니다.", true); return;
+      }
       const sanitize = window.SemisNotice ? SemisNotice.sanitizeHtml : (h) => h;
       const memoHtml = sanitize(med.innerHTML);
       const tmp = document.createElement("div");
@@ -1325,13 +1452,15 @@
         vehicle: $("#f-vehicle").checked,
         room: $("#f-room").checked,
         reminders,
-        repeat: { freq, until: freq === "none" ? "" : runtil }
+        repeat
       };
       const wantDone = $("#f-done").checked;
       const scEl = $("#f-donescope");
       const scope = (scEl && DONE_SCOPES.some(x => x.id === scEl.value)) ? scEl.value : "one";
       if (e) {
-        const structChanged = e.start !== s || ((e.repeat && e.repeat.freq) || "none") !== freq;
+        const oldR = isNthFreq(e) ? nthRule(e) : null;
+        const structChanged = e.start !== s || ((e.repeat && e.repeat.freq) || "none") !== freq
+          || !!(oldR && (oldR.nth !== repeat.nth || oldR.dow !== repeat.dow));
         Object.assign(e, rec);
         if (freq === "none") {                                // 반복 해제 → 단일 일정 완료 상태
           e.done = wantDone; clearDoneMarks(e);
@@ -1351,7 +1480,8 @@
           Notification.requestPermission();
       } catch (err) {}
       if (e) backSyncInsp(e);
-      SeMIS.save(); closeModal(); SeMIS.renderView(); toast("저장되었습니다.");
+      SeMIS.save(); closeModal(); SeMIS.renderView();
+      toast(snapped ? "저장되었습니다. 첫 회차는 " + snapped + "(" + dowName(snapped) + ")입니다." : "저장되었습니다.");
     };
   }
 
@@ -1682,6 +1812,7 @@
     get TEAM() { return team(); },
     REMINDER_DEFS, eventStartMs, eventStartMsFor, dueReminders, checkReminders, startReminders, stopReminders,
     REPEAT_DEFS, isRepeat, occursOn, nextOccurrence, repeatLabel,
+    NTH_DEFS, nthDate, nthInfo, nthRuleOf, nthRule, nthOnOrAfter, firstOcc,
     mapGcalItem, fetchGcal,
     _setGcalEvents(list) { gcalEvents = list || []; }
   };
