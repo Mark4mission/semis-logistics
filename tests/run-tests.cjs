@@ -2699,6 +2699,63 @@ function makeServer(opts = {}) {
       eq(JSON.stringify(sv.repeat), '{"freq":"weekly","until":""}');
       eq(e2.errors.length, 0, "오류 없음");
     });
+    await ta("V20 매분기 반복(같은 날짜 · 요일 기준): 첫 회차의 달부터 3개월마다 · 이름에 도는 달 · 없는 날짜는 건너뜀 · 날마다 훑기 = 회차 목록 · 여러 날 일정 · 매월 회의와 같은 날 · 등록 창(선택지 · 몇째 주 칸 · 회차 미리보기 · 저장 때 첫 회차로 = 도는 달도 바뀜) · 끌어 옮기기 · 상세", async () => {
+      const e2 = makeEnv(); loginAs(e2, "hq");
+      const C2 = e2.w.SemisCalendar;
+      ["quarterly:매분기 (같은 날짜)", "quarterlyNth:매분기 (요일 기준)"].forEach(x => { const [id, lb] = x.split(":"); ok(C2.REPEAT_DEFS.some(r => r.id === id && r.label === lb), lb); });
+      const mk = (id, start, freq, extra, end) => ({ id, title: id, start, end: end || start, allDay: true, color: "blue", done: false, repeat: Object.assign({ freq, until: "" }, extra || {}) });
+      const qn = mk("qn", "2027-01-20", "quarterlyNth", { nth: 3, dow: 3 }), qd = mk("qd", "2026-12-31", "quarterly");
+      eq(C2.repeatLabel(qn), "매분기 셋째 주 수요일 (1·4·7·10월)");
+      eq(C2.occurrenceStarts(qn, "2027-01-01", "2028-01-31").join(","), "2027-01-20,2027-04-21,2027-07-21,2027-10-20,2028-01-19");
+      eq(C2.repeatLabel(qd), "매분기 31일 (3·6·9·12월)");
+      eq(C2.occurrenceStarts(qd, "2026-12-01", "2027-12-31").join(","), "2026-12-31,2027-03-31,2027-12-31", "31일이 없는 6 · 9월은 건너뜀(매월과 같은 규칙)");
+      eq(C2.repeatLabel(Object.assign(mk("u", "2027-03-26", "quarterlyNth", { nth: -1, dow: 5 }), { repeat: { freq: "quarterlyNth", until: "2027-12-31", nth: -1, dow: 5 } })), "매분기 마지막 주 금요일 (3·6·9·12월) (2027-12-31까지)");
+      const scan = (x, f, to) => { const o = []; for (let d = f; d <= to; d = C2.addDays(d, 1)) if (C2.occursOn(x, d) === d) o.push(d); return o.join(","); };
+      [qn, qd, mk("m31", "2026-01-31", "monthly"), mk("ql", "2026-03-27", "quarterlyNth", { nth: -1, dow: 5 })].forEach(x =>
+        eq(scan(x, "2025-12-01", "2029-12-31"), C2.occurrenceStarts(x, "2025-12-01", "2029-12-31").join(","), "날마다 훑기 = 회차 목록 " + x.id));
+      const mq = mk("mq", "2026-02-10", "quarterly", {}, "2026-02-14");
+      eq(["2026-02-12", "2026-03-12", "2026-05-12", "2026-05-15"].map(d => C2.occursOn(mq, d)).join(","), "2026-02-10,,2026-05-10,", "5일 일정 · 분기 사이 달은 없음");
+      /* 매월 회의(셋째 주 수요일) + 분기 점검(같은 규칙, 1월부터) = 1 · 4 · 7 · 10월만 같은 날 */
+      e2.S.data.schedules = [mk("meet", "2027-01-20", "monthlyNth", { nth: 3, dow: 3 }), Object.assign(qn, { color: "red" })];
+      const both = ["2027-01-20", "2027-02-17", "2027-03-17", "2027-04-21"].map(d => C2.eventsOnDay(d).map(x => x.id).filter(x => x === "meet" || x === "qn").sort().join("+")).join(" ");
+      eq(both, "meet+qn meet meet meet+qn", "회의는 매월 · 점검은 분기마다 같은 날");
+
+      /* 등록 창 */
+      C2.setAnchor("2027-01-20"); C2.setView("month"); go(e2, "schedule");
+      C2.eventForm(null, "2027-01-20");
+      const f = (x) => q(e2, x), fire = (el) => el.dispatchEvent(new e2.w.Event("change", { bubbles: true }));
+      f("#f-repeat").value = "quarterlyNth"; fire(f("#f-repeat"));
+      eq(f("#row-nth").style.display, "", "요일 기준 = 몇째 주 칸");
+      eq(f("#f-nth").value + "/" + f("#f-dow").value, "3/3");
+      eq(f("#f-rnext").textContent, "회차 2027.1.20(수) · 4.21(수) · 7.21(수) …");
+      f("#f-repeat").value = "quarterly"; fire(f("#f-repeat"));
+      eq(f("#row-nth").style.display, "none", "같은 날짜 = 몇째 주 칸 없음");
+      eq(f("#f-rnext").textContent, "회차 2027.1.20(수) · 4.20(화) · 7.20(화) …", "같은 날짜도 미리보기");
+      f("#f-repeat").value = "weekly"; fire(f("#f-repeat"));
+      eq(f("#f-rnext").textContent, "", "주 단위는 미리보기 없음");
+      f("#f-repeat").value = "quarterlyNth"; fire(f("#f-repeat"));
+      f("#f-nth").value = "3"; fire(f("#f-nth"));
+      f("#f-start").value = "2027-01-25"; f("#f-end").value = "2027-01-25"; fire(f("#f-start"));
+      eq(f("#f-rnext").textContent, "회차 2027.2.17(수) · 5.19(수) · 8.18(수) …", "시작일 뒤 첫 회차부터 3개월마다");
+      f("#f-title").value = "합동안전보건점검";
+      f("#f-save").click();
+      const sv = e2.S.data.schedules.find(x => x.title === "합동안전보건점검");
+      ok(sv, "저장됨");
+      eq(sv.start + "/" + JSON.stringify(sv.repeat), '2027-02-17/{"freq":"quarterlyNth","until":"","nth":3,"dow":3}');
+      eq(C2.repeatLabel(sv), "매분기 셋째 주 수요일 (2·5·8·11월)");
+      ok(f("#toast-wrap").textContent.includes("첫 회차는 2027-02-17(수)입니다"));
+      C2.eventForm(sv.id, null, "2027-05-19");
+      eq(f("#f-repeat").value + "/" + f("#row-nth").style.display + "/" + f("#f-nth").value + "/" + f("#f-dow").value, "quarterlyNth//3/3", "수정 창 = 저장된 규칙");
+      e2.S.closeModal();
+
+      /* 끌어 옮기기 — 같은 달 안(셋째 수 → 목), 다음 달로(도는 달이 한 달 밀림) */
+      sv.doneDates = ["2027-05-19"];
+      ok(C2.moveEvent(sv.id, "2027-05-20", "2027-05-19"));
+      eq(C2.repeatLabel(sv) + "/" + sv.start + "/" + sv.doneDates.join(","), "매분기 셋째 주 목요일 (2·5·8·11월)/2027-02-18/2027-05-20");
+      ok(C2.moveEvent(sv.id, "2027-06-17", "2027-05-20"));
+      eq(C2.repeatLabel(sv) + "/" + sv.start + "/" + sv.doneDates.join(","), "매분기 셋째 주 목요일 (3·6·9·12월)/2027-03-18/2027-06-17");
+      eq(e2.errors.length, 0, "오류 없음");
+    });
     t("V14 (v1.9.1) 한글 줄바꿈: 본문 전체 어절 단위(keep-all), 글자 단위로 끊는 word-break:break-word 잔재 없음", () => {
       const css = read("css/main.css");
       ok(/body \{[^}]*word-break: keep-all;[^}]*overflow-wrap: break-word;/.test(css));
