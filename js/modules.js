@@ -232,6 +232,12 @@
       if (d) rows.push(todayRow({ go: "learn", id: "td-ln", icon: "notes", color: d.near ? "amber" : "green", title: "교육 전파",
         sub: SemisLearn.todaySub(d), val: `<b class="mono">${d.pct == null ? "·" : d.pct + "%"}</b>`, tone: d.near ? "warn" : "" }));
     }
+    if (menuOk("safe-check", "SemisSafeCheck")) {
+      let d = null;
+      try { d = SemisSafeCheck.todayData(); } catch (e) { d = null; }
+      if (d && (d.fresh || d.open || d.week)) rows.push(todayRow({ go: "safe-check", id: "td-skc", icon: "hardhat", color: d.fresh ? "amber" : "teal", title: "안전점검",
+        sub: SemisSafeCheck.todaySub(d), val: `<b class="mono">${d.fresh || d.open}</b>`, tone: d.fresh ? "warn" : "" }));
+    }
     if (actions.length) rows.push(todayRow({ go: "minutes", icon: "notes", color: late ? "rose" : "slate", title: "회의 결정사항",
       sub: "미완료 " + actions.length + (late ? " · <em>기한 경과 " + late + "</em>" : ""), val: `<b class="mono">${actions.length}</b>`, tone: late ? "bad" : "" }));
     /* 보안교육 자격 — 만료·미이수(빨강) · DUE_DAYS 안 갱신(주황), 있을 때만 */

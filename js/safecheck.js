@@ -249,7 +249,7 @@
   }
 
   /* ── 목록 ── */
-  const thumbs = (r, k, ps) => (ps.length ? `<span class="skc-th">${ps.map((p, i) => `<button type="button" class="skc-tn" data-skcimg="${esc(r.id)}|${k}|${i}" data-hint="사진 크게 보기"><img src="${esc(p.th || p.url)}" alt=""${monF ? "" : ' loading="lazy"'}></button>`).join("")}</span>` : "");
+  const thumbs = (r, k, ps) => (ps.length ? `<span class="skc-th">${ps.map((p, i) => `<button type="button" class="skc-tn" data-skcimg="${esc(r.id)}|${k}|${i}" data-hint="사진 · 조치 나란히 보기"><img src="${esc(p.th || p.url)}" alt=""${monF ? "" : ' loading="lazy"'}></button>`).join("")}</span>` : "");
   function stageCell(r, k) {
     const s = stageOf(r, k);
     if (!s) return k === "r1" ? '<span class="cell-sub">조치 전</span>' : '<span class="cell-sub">-</span>';
@@ -305,7 +305,98 @@
     const r = list().find(x => x.id === id);
     if (!r || !window.SemisFiles) return;
     const ps = photoList(r, k);
-    SemisFiles.open(ps.map((p, n) => ({ url: p.url, name: (dot(r.date) + " " + SLOT_NAME[k] + " " + (n + 1)).trim() })), Number(i) || 0);
+    /* kind 를 주지 않으면 첨부 뷰어가 '미리보기 지원 안 함'으로 그린다 */
+    SemisFiles.open(ps.map((p, n) => ({ url: p.url, kind: "image", name: (dot(r.date) + " " + SLOT_NAME[k] + " " + (n + 1)).trim() + ".jpg" })), Number(i) || 0);
+  }
+
+  /* ── 나란히 보기 — 지적 사진 · 1차 조치 · 2차 조치를 한 화면에. ◀ ▶(← →) = 목록에 보이는 앞뒤 점검, 사진을 누르면 크게(첨부 뷰어) ── */
+  const cmp = { ids: [], i: 0, pick: {} };
+  function cmpEl() {
+    let d = document.getElementById("skc-cmp");
+    if (d) return d;
+    d = document.createElement("dialog");
+    d.id = "skc-cmp"; d.className = "skc-cmp";
+    d.setAttribute("closedby", "any"); d.setAttribute("aria-labelledby", "skc-cmp-t");
+    document.body.appendChild(d);
+    d.addEventListener("click", (ev) => {
+      if (ev.target === d) { cmpClose(); return; }
+      const b = ev.target.closest("[data-cmp]");
+      if (!b) return;
+      const a = b.dataset.cmp;
+      if (a === "close") cmpClose();
+      else if (a === "prev") cmpStep(-1);
+      else if (a === "next") cmpStep(1);
+      else if (a === "pick") { cmp.pick[b.dataset.k] = Number(b.dataset.i) || 0; cmpPaint(); }
+      else if (a === "zoom") openPhoto(cmp.ids[cmp.i], b.dataset.k, b.dataset.i);
+      else if (a === "edit" || a === "act") {
+        const id = cmp.ids[cmp.i], r = list().find(x => x.id === id);
+        cmpClose(); closeModal();
+        if (r) form(id, a === "act" ? { focus: stageOf(r, "r1") ? "r2" : "r1" } : null);
+      }
+    });
+    d.addEventListener("keydown", (ev) => {
+      if (ev.target && /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)) return;
+      if (ev.key === "ArrowLeft") { ev.preventDefault(); cmpStep(-1); }
+      else if (ev.key === "ArrowRight") { ev.preventDefault(); cmpStep(1); }
+    });
+    d.addEventListener("close", () => document.documentElement.classList.remove("skc-cmp-open"));
+    return d;
+  }
+  function cmpClose() {
+    const d = document.getElementById("skc-cmp");
+    if (!d) return;
+    try { if (typeof d.close === "function" && d.open) d.close(); } catch (e) { /* noop */ }
+    d.removeAttribute("open");
+    document.documentElement.classList.remove("skc-cmp-open");
+  }
+  function cmpStep(n) {
+    if (cmp.ids.length < 2) return;
+    cmp.i = (cmp.i + n + cmp.ids.length) % cmp.ids.length;
+    cmp.pick = {};
+    cmpPaint();
+  }
+  function cmpPaint() {
+    const d = cmpEl();
+    const r = list().find(x => x.id === cmp.ids[cmp.i]);
+    if (!r) { cmpClose(); return; }
+    const f = final(r), kd = kindById(kindOf(r)), canW = SeMIS.canEdit();
+    const cols = [["p0", "지적 사진"], ["r1", "1차 조치"]].concat(stageOf(r, "r2") ? [["r2", "2차 조치"]] : []);
+    const col = ([k, lb]) => {
+      const s = k === "p0" ? null : stageOf(r, k), ps = photoList(r, k);
+      const at = Math.min(cmp.pick[k] || 0, Math.max(0, ps.length - 1)), p = ps[at];
+      const head = k === "p0" ? `<span class="skc-cmp-d mono">${esc(dot4(r.date))}</span>`
+        : s ? `${ui.chip(ST[s.st].label, ST[s.st].tone)}${s.date ? `<span class="skc-cmp-d mono">${esc(dot4(s.date))}</span>` : ""}` : `<span class="skc-cmp-d">조치 전</span>`;
+      return `<section class="skc-cmp-c" data-col="${k}"><div class="skc-cmp-ch"><b>${lb}</b>${head}</div>
+        <div class="skc-cmp-ph">${p ? `<button type="button" class="skc-cmp-img" data-cmp="zoom" data-k="${k}" data-i="${at}" data-hint="크게 보기"><img src="${esc(p.url)}" alt="${esc(lb + " " + (at + 1))}"></button>`
+          : `<div class="skc-cmp-none">${icon("image", 28)}<span>${k !== "p0" && !s ? "조치 전" : "사진 없음"}</span></div>`}</div>
+        ${ps.length > 1 ? `<div class="skc-cmp-ths">${ps.map((x, i) => `<button type="button" class="skc-cmp-tn${i === at ? " on" : ""}" data-cmp="pick" data-k="${k}" data-i="${i}" aria-pressed="${i === at}" aria-label="${esc(lb + " " + (i + 1))}"><img src="${esc(x.th || x.url)}" alt=""></button>`).join("")}</div>` : ""}
+        ${s && s.note ? `<p class="skc-cmp-n">${esc(s.note)}</p>` : ""}</section>`;
+    };
+    const many = cmp.ids.length > 1;
+    d.innerHTML = `<div class="skc-cmp-bar">
+        <div class="skc-cmp-tt"><b id="skc-cmp-t">${esc(dot4(r.date))} (${wday(r.date)}) · ${esc(r.who || "점검자 미기재")}</b>${ui.chip(ST[f.st].label, ST[f.st].tone)}${r.chk ? ui.chip("확인 필요", "red") : ""}</div>
+        <div class="fv-acts">${many ? `<button type="button" class="fv-btn fv-ico skc-cmp-prev" data-cmp="prev" aria-label="이전 점검">${icon("chevron", 20)}</button><span class="fv-pos mono" aria-live="polite">${cmp.i + 1} / ${cmp.ids.length}</span><button type="button" class="fv-btn fv-ico" data-cmp="next" aria-label="다음 점검">${icon("chevron", 20)}</button>` : ""}
+          ${canW ? (f.st === "done" ? `<button type="button" class="fv-btn" data-cmp="edit">${icon("edit", 16)}<span>수정</span></button>` : `<button type="button" class="fv-btn fv-primary" data-cmp="act">${icon("plus", 16)}<span>조치 입력</span></button>`) : ""}
+          <button type="button" class="fv-btn fv-ico" data-cmp="close" aria-label="닫기">${icon("x", 20)}</button></div>
+      </div>
+      <p class="skc-cmp-x">${esc(norm(r.text))}${kd ? ` <span class="skc-kind">${esc(kd.label)}</span>` : ""}</p>
+      <div class="skc-cmp-g" style="--n:${cols.length}">${cols.map(col).join("")}</div>`;
+  }
+  /* 목록에 보이는 순서대로 앞뒤 이동 — 목록 밖에서 열면 그 한 건만 */
+  function openCompare(id, k, i) {
+    if (!list().some(x => x.id === id)) return;
+    const ids = Array.from(document.querySelectorAll("#skc-list tr[data-skr]")).map(tr => tr.dataset.skr);
+    cmp.ids = ids.indexOf(id) >= 0 ? ids : [id];
+    cmp.i = cmp.ids.indexOf(id);
+    cmp.pick = {};
+    if (k) cmp.pick[k] = Number(i) || 0;
+    const d = cmpEl();
+    cmpPaint();
+    if (!d.open) {
+      try { if (typeof d.showModal === "function") d.showModal(); else d.setAttribute("open", ""); } catch (e) { d.setAttribute("open", ""); }
+    }
+    document.documentElement.classList.add("skc-cmp-open");
+    const nb = d.querySelector('[data-cmp="close"]'); if (nb && nb.focus) nb.focus();
   }
 
   /* ── 상세 ── */
@@ -330,7 +421,7 @@
       </div>
       <div class="modal-actions">${canW ? '<button type="button" class="link-btn" data-act="edit">수정</button><span class="spacer" style="flex:1"></span>' : ""}
         <button type="button" class="btn btn-ghost" data-act="cancel">닫기</button>${canW && f.st !== "done" ? '<button type="button" class="btn btn-primary" data-act="act">조치 입력</button>' : ""}</div>`, { wide: true });
-    $$("#modal-box [data-skcimg]").forEach(b => b.onclick = () => { const [a, k, i] = b.dataset.skcimg.split("|"); openPhoto(a, k, i); });
+    $$("#modal-box [data-skcimg]").forEach(b => b.onclick = () => { const [a, k, i] = b.dataset.skcimg.split("|"); openCompare(a, k, i); });
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     const e = $("#modal-box [data-act=edit]"); if (e) e.onclick = () => form(id);
     const ac = $("#modal-box [data-act=act]"); if (ac) ac.onclick = () => form(id, { focus: stageOf(r, "r1") ? "r2" : "r1" });
@@ -474,8 +565,8 @@
     if (del) del.onclick = () => confirmModal("이 점검 기록을 지울까요?", () => {
       const i = list().indexOf(c);
       D()[KEY] = list().filter(x => x !== c); SeMIS.save();
-      toast("지웠습니다.", false, { label: "되돌리기", run: () => { const a = list(); a.splice(Math.min(i < 0 ? a.length : i, a.length), 0, c); D()[KEY] = a; SeMIS.save(); SeMIS.renderView(); } });
-      SeMIS.renderView();
+      toast("지웠습니다.", false, { label: "되돌리기", run: () => { const a = list(); a.splice(Math.min(i < 0 ? a.length : i, a.length), 0, c); D()[KEY] = a; SeMIS.save(); soft("all"); } });
+      closeModal(); soft("all");
     });
     const save = async (more) => {
       read();
@@ -505,8 +596,8 @@
       SeMIS.save();
       yearF = date.slice(0, 4); monF = date.slice(5, 7);
       toast("저장했습니다.");
-      if (more) { form("", { keep: { date, who: rec.who, cat: rec.cat } }); SeMIS.renderView(); return; }
-      closeModal(); SeMIS.renderView();
+      if (more) { form("", { keep: { date, who: rec.who, cat: rec.cat } }); soft("all"); return; }
+      closeModal(); soft("all");
     };
     $("#modal-box [data-act=ok]").onclick = () => save(false);
     const mo = $("#modal-box [data-act=more]"); if (mo) mo.onclick = () => save(true);
@@ -930,7 +1021,7 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
         if (last) { yearF = last.slice(0, 4); monF = last.slice(5, 7); stF = ""; kindF = ""; q = ""; }
         const msg = "가져왔습니다 — 새로 " + res.added.length + "건" + (res.updated.length ? " · 조치 바뀜 " + res.updated.length + "건" : "") + " · 사진 " + res.photos + "장" + (res.fail ? " (못 올린 사진 " + res.fail + "장)" : "");
         toast(msg, !!res.fail, { label: "되돌리기", run: () => undoImport(res) });
-        SeMIS.renderView();
+        soft("all");
       } catch (e) {
         running = false; okb.disabled = false; $("#skc-imcancel").disabled = false;
         pt.textContent = "가져오지 못했습니다. 다시 시도하세요.";
@@ -941,7 +1032,7 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
     const add = new Set(res.added);
     D()[KEY] = list().filter(r => !add.has(r.id));
     res.updated.forEach(u => { const r = list().find(x => x.id === u.id); if (r) { Object.keys(r).forEach(k => { delete r[k]; }); Object.assign(r, u.before); } });
-    SeMIS.save(); toast("가져오기를 되돌렸습니다."); SeMIS.renderView();
+    SeMIS.save(); toast("가져오기를 되돌렸습니다."); soft("all");
   }
 
   /* ── 화면 ── */
@@ -954,15 +1045,15 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
   }
   function wire(root) {
     $$("[data-skr]", root).forEach(el => el.onclick = (e) => { if (e.target.closest("[data-skcimg]")) return; view(el.dataset.skr); });
-    $$("[data-skcimg]", root).forEach(b => b.onclick = (e) => { e.stopPropagation(); const [a, k, i] = b.dataset.skcimg.split("|"); openPhoto(a, k, i); });
-    $$("[data-skcy]", root).forEach(b => b.onclick = () => { yearF = b.dataset.skcy; monF = null; kindF = ""; ensureState(); SeMIS.renderView(); });
-    $$("[data-skcm]", root).forEach(b => b.onclick = () => { monF = b.dataset.skcm; SeMIS.renderView(); });
-    $$("[data-skcs]", root).forEach(b => b.onclick = () => { stF = b.dataset.skcs; SeMIS.renderView(); });
+    $$("[data-skcimg]", root).forEach(b => b.onclick = (e) => { e.stopPropagation(); const [a, k, i] = b.dataset.skcimg.split("|"); openCompare(a, k, i); });
+    $$("[data-skcy]", root).forEach(b => b.onclick = () => { yearF = b.dataset.skcy; monF = null; kindF = ""; ensureState(); soft("all"); });
+    $$("[data-skcm]", root).forEach(b => b.onclick = () => { monF = b.dataset.skcm; soft("list"); });
+    $$("[data-skcs]", root).forEach(b => b.onclick = () => { stF = b.dataset.skcs; soft("list"); });
     $$("[data-skckind]", root).forEach(b => b.onclick = () => {
       kindF = kindF === b.dataset.skckind ? "" : b.dataset.skckind;
       if (kindF) monF = "";
-      SeMIS.renderView();
-      if (kindF) { const l = document.getElementById("skc-listcard"); if (l && l.scrollIntoView) l.scrollIntoView({ block: "start", behavior: "smooth" }); }
+      soft("dash");
+      if (kindF && b.closest("#skc-dash")) { const l = document.getElementById("skc-listcard"); if (l && l.scrollIntoView) l.scrollIntoView({ block: "start", behavior: "smooth" }); }
     });
     const qi = $("#skc-q", root);
     if (qi) qi.oninput = () => {
@@ -974,26 +1065,54 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
     };
     if (window.SemisSecDash && SemisSecDash.wireCharts) { const d = $("#skc-dash", root); if (d) SemisSecDash.wireCharts(d); }
   }
+  function statsHTML() {
+    const s = stats();
+    return ui.stats([
+      { label: s.y + "년 점검", value: s.yr.n + "건", sub: s.prev.n ? (+s.y - 1) + "년 " + s.prev.n + "건" : "이번 달 " + s.mo.n + "건" },
+      { label: "조치 완료율", value: pctTxt(s.yr.rate), sub: "완료 " + s.yr.done + " · 진행 " + s.yr.prog, tone: s.yr.rate != null && s.yr.rate < 90 ? "warn" : "" },
+      { label: "진행 중", value: s.open + "건", sub: s.yr.chk ? "확인 필요 " + s.yr.chk + "건" : "전체 기간", tone: s.open ? "warn" : "ok" },
+      { label: "평균 조치 기간", value: s.yr.avg == null ? "-" : Math.round(s.yr.avg * 10) / 10 + "일", sub: s.yr.dayN ? "점검일 → 완료일 · " + s.yr.dayN + "건" : "" }
+    ]);
+  }
+  const listCardHTML = () => `<section class="card" id="skc-listcard"><h2 class="card-title"><span class="ct-t">점검 내역</span><span class="dc-meta">${esc(scopeLabel())}</span></h2>${tableHTML()}</section>`;
+  /* 화면 안에서 고르기 · 저장 — 바뀐 부분만 바꿔 끼운다(화면 전체를 다시 그리면 비운 순간 스크롤이 맨 위로 감).
+     list = 점검 내역만 · dash = 월별 현황 + 내역 · all = 지표까지. 이 화면이 아니면 평소처럼 다시 그림 */
+  function soft(part) {
+    const root = document.getElementById("view");
+    if (!root || !root.querySelector("#skc-listcard") || SeMIS.currentRoute() !== MOD) { SeMIS.renderView(); return; }
+    ensureState();
+    const swap = (sel, html) => { const el = root.querySelector(sel); if (!el) return; const t = document.createElement("div"); t.innerHTML = html; if (t.firstElementChild) el.replaceWith(t.firstElementChild); };
+    if (part !== "list" && part !== "dash") swap(".stat-row", statsHTML());
+    if (part !== "list") swap("#skc-dash", dashHTML());
+    swap("#skc-listcard", listCardHTML());
+    wire(root);
+    if (part === "all" && SeMIS.renderNav) SeMIS.renderNav();   // 메뉴 배지(진행 중)
+  }
   function render(root) {
     ensureState();
     const canW = SeMIS.canEdit();
-    const s = stats();
     root.innerHTML = ui.head({ title: TITLE, actions: (canW ? `<button type="button" class="btn btn-primary btn-sm" id="skc-add">${icon("plus", 16)}<span>점검 등록</span></button>` : "")
         + `<button type="button" class="btn btn-ghost btn-sm" id="skc-rep">${icon("doc", 16)}<span>보고서</span></button>`
         + (canW ? `<button type="button" class="btn btn-ghost btn-sm ph-rare" id="skc-imp">${icon("up", 16)}<span>엑셀 가져오기</span></button>` : "") })
-      + ui.stats([
-        { label: s.y + "년 점검", value: s.yr.n + "건", sub: s.prev.n ? (+s.y - 1) + "년 " + s.prev.n + "건" : "이번 달 " + s.mo.n + "건" },
-        { label: "조치 완료율", value: pctTxt(s.yr.rate), sub: "완료 " + s.yr.done + " · 진행 " + s.yr.prog, tone: s.yr.rate != null && s.yr.rate < 90 ? "warn" : "" },
-        { label: "진행 중", value: s.open + "건", sub: s.yr.chk ? "확인 필요 " + s.yr.chk + "건" : "전체 기간", tone: s.open ? "warn" : "ok" },
-        { label: "평균 조치 기간", value: s.yr.avg == null ? "-" : Math.round(s.yr.avg * 10) / 10 + "일", sub: s.yr.dayN ? "점검일 → 완료일 · " + s.yr.dayN + "건" : "" }
-      ])
-      + dashHTML()
-      + `<section class="card" id="skc-listcard"><h2 class="card-title"><span class="ct-t">점검 내역</span><span class="dc-meta">${esc(scopeLabel())}</span></h2>${tableHTML()}</section>`;
+      + statsHTML() + dashHTML() + listCardHTML();
     const ad = $("#skc-add", root); if (ad) ad.onclick = () => form("");
     $("#skc-rep", root).onclick = reportForm;
     const im = $("#skc-imp", root); if (im) im.onclick = importForm;
     wire(root);
+    markSeen();
   }
+  /* 홈 '오늘' 줄 — 마지막으로 이 화면을 본 뒤 남이 등록한 최근 지적(점검일 14일 안) · 진행 중 · 최근 7일 */
+  function markSeen() { if (SeMIS.setNavPref) SeMIS.setNavPref({ skcSeen: new Date().toISOString() }); }
+  function todayData() {
+    const t = todayISO(), d14 = addDays(t, -13), d7 = addDays(t, -6);
+    const pref = SeMIS.navPrefs ? SeMIS.navPrefs() : {};
+    const seen = typeof pref.skcSeen === "string" ? pref.skcSeen : new Date((dayNo(d7) - 0) * 864e5).toISOString();
+    const mine = me();
+    const rs = list();
+    const fresh = rs.filter(r => isISO(r.date) && r.date >= d14 && String(r.at || "") > seen && (!mine || r.by !== mine)).length;
+    return { fresh, open: rs.filter(r => !isDone(r)).length, week: rs.filter(r => isISO(r.date) && r.date >= d7 && r.date <= t).length };
+  }
+  const todaySub = (d) => (d.fresh ? "<em>새 지적 " + d.fresh + "</em> · " : "") + "진행 " + d.open + (d.week ? " · 최근 7일 " + d.week : "");
 
   SeMIS.registerModule(MOD, { title: TITLE, navBadge() { return list().filter(r => !isDone(r)).length || ""; }, render });
   if (window.SemisSearch) SemisSearch.register({
@@ -1027,7 +1146,7 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
   window.SemisDeep[MOD] = () => { stF = ""; kindF = ""; q = ""; yearF = null; monF = null; };
   window.SemisSafeCheck = {
     KINDS, CATS, MAXP, autoKind, kindOf, stageOf, final, isDone, doneDate, leadDays, agg, monthly, parseResult, recKey,
-    readBook, planImport, importSummary, applyImport, importModal, toRec, reportHTML, period: periodOf, stats, uploadPhoto, form, view,
+    readBook, planImport, importSummary, applyImport, importModal, toRec, reportHTML, period: periodOf, stats, uploadPhoto, form, view, openCompare, closeCompare: cmpClose, todayData, todaySub,
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
     setState(o) { o = o || {}; if (o.yearF !== undefined) yearF = o.yearF; if (o.monF !== undefined) monF = o.monF; if (o.stF !== undefined) stF = o.stF; if (o.kindF !== undefined) kindF = o.kindF; if (o.q !== undefined) q = o.q; },
     get state() { return { yearF, monF, stF, kindF, q }; }

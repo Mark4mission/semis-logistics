@@ -11258,10 +11258,10 @@ function makeServer(opts = {}) {
       const qi = q(e, "#skc-q"); qi.value = "유도자"; fire(e, qi, "input");
       ok(q(e, "#skc-q") === qi, "검색칸 그대로"); eq(qa(e, ".skc-tbl tbody tr").map(tr => tr.dataset.skr).join(","), "k3", "조치 설명까지 검색");
       qi.value = ""; fire(e, qi, "input");
-      let opened = null; e.w.SemisFiles.open = (items, i) => { opened = [items.length, i, items[0].url]; };
       q(e, '.skc-tbl tr[data-skr="k2"] [data-skcimg="k2|p0|1"]').click();
-      ok(opened && opened[0] === 2 && opened[1] === 1 && /p3\.jpg$/.test(opened[2]), "작은 사진 → 원본 보기 " + opened);
+      ok(q(e, "#skc-cmp[open]") && /p4\.jpg$/.test(q(e, '#skc-cmp [data-col="p0"] .skc-cmp-img img').getAttribute("src")), "작은 사진 → 나란히 보기(누른 사진 · 원본 주소)");
       ok(!q(e, "#modal-box h3") || q(e, "#modal-overlay").classList.contains("hidden"), "행 보기 안 열림");
+      e.w.SemisSafeCheck.closeCompare();
       q(e, '.skc-tbl tr[data-skr="k3"]').click();
       ok(/2026\.11\.25/.test(q(e, "#modal-box h3").textContent) && q(e, '#modal-box [data-act="act"]') && q(e, '#modal-box [data-act="edit"]'), "보기 · 조치 입력");
       q(e, '#modal-box [data-act="cancel"]').click();
@@ -11327,6 +11327,7 @@ function makeServer(opts = {}) {
       ok(!e.S.data.safetyChecks.some(x => x.id === "k4"), "삭제");
       const undo = qa(e, "#toast-wrap .toast button").pop(); ok(undo, "되돌리기"); undo.click();
       ok(e.S.data.safetyChecks.some(x => x.id === "k4"), "되돌림");
+      await tick(60);   // 바꿔 끼운 화면 정돈(requestAnimationFrame)이 끝난 뒤 닫기
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
@@ -11421,6 +11422,7 @@ function makeServer(opts = {}) {
       eq(ups.length, n0, "바뀐 줄은 조치 사진만 올림(이 줄은 1차 그림 없음 · 사진자료는 다시 올리지 않음)" + ups.slice(n0).join(","));
       const undo = qa(e, "#toast-wrap .toast button").pop(); undo.click();
       eq(JSON.stringify([e.S.data.safetyChecks[1].r1.st, e.S.data.safetyChecks[1].r1.date]), '["done","2026-01-21"]', "되돌리기");
+      await tick(60);
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
@@ -11444,6 +11446,78 @@ function makeServer(opts = {}) {
       ok(/점검 내역 없음/.test(q(e, "#skc-pinfo").textContent) && q(e, '#modal-box [data-act="pdf"]').disabled, "없는 달");
       q(e, '#modal-box [data-skck="y"]').click(); ok(!q(e, "#skc-pm") && /2026년 · 5건/.test(q(e, "#skc-pinfo").textContent), "연");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("SKC09 나란히 보기: 지적 사진 · 1차 · 2차(있을 때만) 한 화면 · 칸 안 사진 고르기 · 크게(첨부 뷰어 = 그림) · ◀ ▶ · ← → = 목록 순서 · 조치 입력 / 수정 · 보기 창 사진에서도", () => {
+      const e = skEnv(); go(e, "safe-check");
+      q(e, '.skc-m[data-skcm="11"]').click();
+      q(e, '[data-skcimg="k2|p0|0"]').click();
+      const d = () => q(e, "#skc-cmp");
+      ok(d().hasAttribute("open") && e.w.document.documentElement.classList.contains("skc-cmp-open"), "열림 · 뒤 화면 잠금");
+      eq(qa(e, "#skc-cmp .skc-cmp-c").map(c => c.dataset.col).join(","), "p0,r1", "2차가 없으면 두 칸");
+      eq(q(e, "#skc-cmp .fv-pos").textContent, "2 / 3", "목록 순서 k1 · k2 · k3");
+      ok(/현장 즉시 시정/.test(q(e, '#skc-cmp [data-col="r1"]').textContent) && /개선완료/.test(q(e, '#skc-cmp [data-col="r1"]').textContent), "1차 상태 · 설명");
+      ok(/사진 없음/.test(q(e, '#skc-cmp [data-col="r1"]').textContent), "1차 사진 없음");
+      eq(qa(e, '#skc-cmp [data-col="p0"] .skc-cmp-tn').length, 2, "사진 2장 = 고르기");
+      q(e, '#skc-cmp [data-col="p0"] .skc-cmp-tn[data-i="1"]').click();
+      ok(/p4\.jpg$/.test(q(e, '#skc-cmp [data-col="p0"] .skc-cmp-img img').getAttribute("src")), "두 번째 사진");
+      let opened = null; e.w.SemisFiles.open = (items, i) => { opened = items.map(x => x.kind + ":" + /\.jpg$/.test(x.name)).join(",") + "@" + i; };
+      q(e, '#skc-cmp [data-col="p0"] .skc-cmp-img').click();
+      eq(opened, "image:true,image:true@1", "크게 = 그림으로(미리보기 지원 안 함 오류 없음)");
+      q(e, '#skc-cmp [data-cmp="next"]').click(); eq(q(e, "#skc-cmp .fv-pos").textContent, "3 / 3");
+      ok(/조치 전|진행중/.test(q(e, '#skc-cmp [data-col="r1"]').textContent) && q(e, '#skc-cmp [data-cmp="act"]'), "k3 = 진행중 · 조치 입력");
+      d().dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); eq(q(e, "#skc-cmp .fv-pos").textContent, "1 / 3", "→ 끝에서 처음으로");
+      d().dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); eq(q(e, "#skc-cmp .fv-pos").textContent, "3 / 3", "←");
+      q(e, '#skc-cmp [data-cmp="act"]').click();
+      ok(!d().hasAttribute("open") && q(e, "#skc-r1-note") && q(e, "#skc-text").value === "지게차 정면 시야 미확보 충돌 위험", "조치 입력 → 입력 창");
+      q(e, '#modal-box [data-act="cancel"]').click();
+      q(e, '[data-skcm=""]').click(); q(e, '[data-skcimg="k5|r2|0"]').click();
+      eq(qa(e, "#skc-cmp .skc-cmp-c").map(c => c.dataset.col).join(","), "p0,r1,r2", "2차가 있으면 세 칸");
+      ok(/교체/.test(q(e, '#skc-cmp [data-col="r2"]').textContent) && /p6\.jpg$/.test(q(e, '#skc-cmp [data-col="r2"] img').getAttribute("src")));
+      ok(/사진 없음/.test(q(e, '#skc-cmp [data-col="p0"]').textContent), "지적 사진 없는 기록");
+      q(e, '#skc-cmp [data-cmp="edit"]').click(); ok(!d().hasAttribute("open") && /점검 수정/.test(q(e, "#modal-box h3").textContent), "수정");
+      q(e, '#modal-box [data-act="cancel"]').click();
+      q(e, '.skc-tbl tr[data-skr="k1"]').click(); q(e, '#modal-box [data-skcimg="k1|r1|0"]').click();
+      ok(d().hasAttribute("open") && /p2\.jpg$/.test(q(e, '#skc-cmp [data-col="r1"] img').getAttribute("src")), "보기 창 사진 → 나란히 보기");
+      q(e, '#skc-cmp [data-cmp="close"]').click(); ok(!d().hasAttribute("open") && !e.w.document.documentElement.classList.contains("skc-cmp-open"), "닫기");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("SKC10 화면 안 고르기는 바뀐 부분만(스크롤 유지 — 화면 전체를 다시 그리지 않음): 달 · 상태 = 점검 내역만 · 위험 유형 = 현황 + 내역 · 연도 = 지표까지 · 저장도", () => {
+      const e = skEnv(); go(e, "safe-check");
+      let full = 0; const rv = e.S.renderView; e.S.renderView = () => { full++; rv(); };
+      const dash0 = q(e, "#skc-dash"), stat0 = q(e, ".stat-row");
+      q(e, '.skc-m[data-skcm="11"]').click(); q(e, '[data-skcs="prog"]').click();
+      eq(full, 0, "다시 그리지 않음"); ok(q(e, "#skc-dash") === dash0 && q(e, ".stat-row") === stat0, "현황 · 지표 그대로");
+      eq(qa(e, ".skc-tbl tbody tr").map(tr => tr.dataset.skr).join(","), "k3", "11월 · 진행중");
+      q(e, '[data-skcs=""]').click();
+      q(e, '#skc-dash [data-skckind="fire"]').click();
+      eq(full, 0); ok(q(e, "#skc-dash") !== dash0 && q(e, '#skc-dash [data-skckind="fire"]').classList.contains("on") && q(e, ".stat-row") === stat0, "유형 = 현황 다시 · 지표 그대로");
+      eq(qa(e, ".skc-tbl tbody tr").map(tr => tr.dataset.skr).join(","), "k1");
+      q(e, ".skc-kf").click(); q(e, '[data-skcm="11"]').click(); q(e, '.skc-tbl tr[data-skr="k3"]').click(); q(e, '#modal-box [data-act="act"]').click();
+      q(e, '#modal-box [data-skcst="r1|done"]').click(); clickOk(e);
+      eq(full, 0, "저장도 바뀐 부분만"); ok(q(e, ".stat-row") !== stat0 && /1건/.test(qa(e, ".stat-row .stat-value")[2].textContent), "진행 중 2 → 1");
+      ok(q(e, '.skc-tbl tr[data-skr="k3"]') && !q(e, '.skc-tbl tr[data-skr="k3"]').classList.contains("is-open"), "목록에도 반영");
+      eq(q(e, '#nav-menu [data-route="safe-check"] .nav-meta').textContent, "1", "메뉴 배지도");
+      q(e, ".skc-tbl tr[data-skr=\"k1\"]").click(); ok(q(e, "#modal-box h3"), "다시 바꿔 끼운 줄도 누르면 열림");
+      e.S.renderView = rv; eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("SKC11 홈 '오늘' 줄: 안전점검 — 이 화면을 본 뒤 다른 사람이 등록한 최근 지적 = 새 지적(주황) · 본인 등록은 빼고 · 화면을 열면 풀림 · 진행 · 최근 7일 · manager 는 없음", () => {
+      const e = skEnv();
+      e.S.setNavPref({ skcSeen: "2026-12-08T00:00:00.000Z" });
+      e.S.data.safetyChecks.push({ id: "n1", date: "2026-12-08", who: "점검자C", text: "새 지적 하나", photos: [], r1: null, at: "2026-12-08T09:00:00.000Z", by: "다른사람" },
+        { id: "n2", date: "2026-12-08", who: "점검자C", text: "내가 넣은 것", photos: [], r1: null, at: "2026-12-08T09:10:00.000Z", by: e.S.user.name },
+        { id: "n3", date: "2026-10-01", who: "점검자C", text: "오래된 점검을 늦게 입력", photos: [], r1: { st: "done", date: "2026-10-02" }, at: "2026-12-08T09:20:00.000Z", by: "다른사람" });
+      go(e, "dashboard");
+      const row = () => q(e, '#td-skc');
+      ok(row() && row().classList.contains("tone-warn") && row().dataset.go === "safe-check", "새 지적 = 주황");
+      ok(/새 지적 1/.test(row().textContent) && /진행 4/.test(row().textContent) && /최근 7일 3/.test(row().textContent), row().textContent.replace(/\s+/g, " "));
+      eq(row().querySelector(".td-v").textContent, "1");
+      row().click(); e.S.renderView(); eq(e.w.location.hash, "#/safe-check");
+      go(e, "dashboard"); ok(row() && !row().classList.contains("tone-warn") && !/새 지적/.test(row().textContent) && row().querySelector(".td-v").textContent === "4", "열어 본 뒤 = 진행 수");
+      const m = skEnv("manager"); go(m, "dashboard"); ok(!q(m, "#td-skc"), "manager 없음");
+      eq(e.errors.length + m.errors.length, 0, e.errors.concat(m.errors).join("|")); e.w.close(); m.w.close();
     });
 
     t("SKC08 허브 · 검색 · 서버 · 위생: 안전 관리 허브 홈 카드(진행 중 → 그 줄) · 통합 검색 결과 위치 · 메뉴 배지 · 권한표 safetyChecks(3,3) · 메뉴 범위 · 사진 폴더 기본 등급 · 코드에 실명 없음", () => {
