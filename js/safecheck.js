@@ -1025,7 +1025,7 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
     return head.concat(parts).map(p => ({ name: p.name, data: te.encode(p.text) }))
       .concat(Array.from(media.values()).map(m => ({ name: "xl/media/" + m.name, data: m.data, store: true })));
   }
-  /* 사진 받기(서명 주소 · 네 개씩) → Map(url → { data, ext, w, h }) */
+  /* 사진 받기(서명은 한 번에 · 받기는 여섯 개씩) → Map(url → { data, ext, w, h }) */
   async function xlFetch(urls, onStep) {
     const FA = window.SemisFileAuth, map = new Map();
     let i = 0, n = 0, fail = 0;
@@ -1048,7 +1048,8 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
         n++; if (onStep) onStep(n, urls.length);
       }
     };
-    await Promise.all([worker(), worker(), worker(), worker()]);
+    if (FA && FA.resolve) await Promise.all(urls.map(u => Promise.resolve(FA.resolve(u)).catch(() => u)));   // 서명을 한 번에(묶음 요청) — 하나씩이면 수십 번 왕복
+    await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
     return { map, fail };
   }
   const xlName = (p) => "안전점검진행결과_" + (p.kind === "m" ? p.ym.slice(0, 4) + "_" + Number(p.ym.slice(5, 7)) + "월" : p.y) + ".xlsx";
