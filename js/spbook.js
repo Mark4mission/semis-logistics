@@ -101,7 +101,7 @@
     const a = AGENT_AKA.find(x => x[1].test(s));
     return a ? a[0] : s.replace(/㈜|\(주\)|주식회사|\s/g, "");
   }
-  /* 보고서 ULD 칸 — 'RKN 2'(대수)와 'RKN60566PC, RKN61022PC'(번호 나열)가 섞여 들어온다 */
+  /* 보고서 ULD 칸 — 'RKN 2'(대수)와 'RKN11111KJ, RKN22222KJ'(번호 나열)가 섞여 들어온다 */
   function uldOf(s) {
     const o = { rap: 0, rkn: 0 }, t = String(s == null ? "" : s);
     ["rap", "rkn"].forEach(k => {

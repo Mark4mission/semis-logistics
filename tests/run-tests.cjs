@@ -11194,8 +11194,8 @@ function makeServer(opts = {}) {
     const ALL3 = { rpt: true, res: true, exp: true };
     const LK_CASES = () => [
       { id: "c1", type: "special", date: "2026-12-07", ref: "000-12945675", flight: "KJ244", agent: "XXL", uld: "RAP00001KJ", dep: "08:30", arr: "14:17", docs: ALL3, files: [] },
-      { id: "c2", type: "special", date: "2026-12-08", ref: "0P0-222-2222", flight: "KJ244", agent: "(주)익스피다이터스코리아", shipper: "(주)가나바이오", uld: "RKN00624, RKN02207", docs: { rpt: true, res: true, exp: false }, files: [] },
-      { id: "c3", type: "special", date: "2026-12-07", ref: "", flight: "SKD", uld: "RKN60566PC, RKN61022PC", files: [] },
+      { id: "c2", type: "special", date: "2026-12-08", ref: "0P0-222-2222", flight: "KJ244", agent: "(주)익스피다이터스코리아", shipper: "(주)가나바이오", uld: "RKN33333, RKN44444", docs: { rpt: true, res: true, exp: false }, files: [] },
+      { id: "c3", type: "special", date: "2026-12-07", ref: "", flight: "SKD", uld: "RKN11111KJ, RKN22222KJ", files: [] },
       { id: "c9", type: "special", date: "2025-12-05", ref: "000 00000001", flight: "KJ248/5DEC", agent: "AAA", uld: "RKN 2", files: [] },
       { id: "cd", type: "dip", date: "2026-12-07", ref: "000-12345675", files: [] }];
     const closeAll = (e) => { e.S.closeModal(); };
@@ -11207,7 +11207,7 @@ function makeServer(opts = {}) {
       ok(B.awbOk("000-12345675") && B.awbOk("00012345686") && !B.awbOk("000-12945675") && !B.awbOk("0P0-222-2222") && !B.awbOk(""), "검증숫자");
       eq([B.agentKey("(주)익스피다이터스코리아"), B.agentKey("eik"), B.agentKey("K+N 쿠네앤나겔"), B.agentKey("Kintetsu World Express"), B.agentKey("")].join(","), "EIK,EIK,KNK,KWE,");
       eq(JSON.stringify(B.uldOf("RAP 2 · RKN 1")), '{"rap":2,"rkn":1}'); eq(JSON.stringify(B.uldOf("RKN02013P 외 1 (RKN02012)")), '{"rap":0,"rkn":2}');
-      eq(JSON.stringify(B.uldOf("RKN60566PC, RKN61022PC, RKN60566PC")), '{"rap":0,"rkn":2}', "같은 번호 한 번");
+      eq(JSON.stringify(B.uldOf("RKN11111KJ, RKN22222KJ, RKN11111KJ")), '{"rap":0,"rkn":2}', "같은 번호 한 번");
       const bk = (id) => e.S.data.spBook.find(r => r.id === id);
       eq(B.linkScore({ date: "2026-12-07", ref: "000-12345686" }, bk("b1")), 0, "둘 다 맞는 운송장이 다르면 0");
       ok(B.linkScore({ date: "2026-12-01", ref: "000-12345675" }, bk("b1")) === 0, "날짜 3일 넘으면 0");
