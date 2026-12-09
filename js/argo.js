@@ -850,8 +850,8 @@
           log: "contact_update " + p.pl.items.map(i => i.op.s + ":" + i.op.f).join(", ") };
       }
     },
-    /* 표 파일 반영 — 숫자 · 이름은 AI 가 아니라 각 화면의 판독기(window.SemisImporters)가 파일에서 직접 읽어 대조한다.
-       미주행 재보안검색(빈 달 · 빈 칸만) · 연락처 · 명단 · 인원 현황(접수 카운터와 같은 대조) · 위기대응 조직표. target 을 비우면 맞는 화면을 찾는다 */
+    /* 파일 반영 — 숫자 · 이름은 AI 가 아니라 각 화면의 판독기(window.SemisImporters)가 파일에서 직접 읽어 대조한다.
+       미주행 재보안검색(빈 달 · 빈 칸만) · 연락처 · 명단 · 인원 현황(접수 카운터와 같은 대조) · 위기대응 조직표 · 보고 체계도 PDF · 원본 PPT. target 을 비우면 맞는 화면을 찾는다 */
     file_import: {
       label: "파일 반영", verb: "반영하기", min: 3,
       keys: (inp, p) => (p && p.imp ? p.imp.keys : []),
@@ -869,10 +869,10 @@
           if (!d) return { error: "알 수 없는 target 입니다: " + str(inp.target, 30) };
           if (rank() < d.min) return { error: "권한 밖: " + (d.min >= 4 ? "시스템관리자만" : "안전보안파트(hq) 이상이") + " 할 수 있는 작업입니다." };
           if (!impOk(d)) return deny(d.label);
-          if (!d.can(f.name)) return { error: f.name + " 는 " + d.label + " 에 넣을 수 있는 형식이 아닙니다(엑셀 .xlsx)." };
+          if (!d.can(f.name)) return { error: f.name + " 는 " + d.label + " 에 넣을 수 있는 형식이 아닙니다." };
           cands = [d];
         } else cands = importers().filter(d => impOk(d) && d.can(f.name));
-        if (!cands.length) return { error: "H:drive 화면에 바로 넣을 수 있는 표 파일이 아닙니다. 문서 보관 · 판독은 접수 카운터로 보내 주세요." };
+        if (!cands.length) return { error: "H:drive 화면에 바로 넣을 수 있는 파일이 아닙니다. 문서 보관 · 판독은 접수 카운터로 보내 주세요." };
         const hit = [], why = [];
         const opt = { months: arr(inp.months).map(String), keep_missing: inp.keep_missing === true };
         for (const d of cands) {
@@ -1018,7 +1018,7 @@
       try { pl = await d.plan(f.file, {}); } catch (e) { pl = null; }
       if (pl && !pl.error) matches.push({ target: d.id, label: d.label, changes: pl.n, lines: arr(pl.lines).slice(0, 8) });
     }
-    return matches.length ? { file: fid, name: f.name, matches } : { file: fid, name: f.name, matches, note: "H:drive 화면에 바로 넣을 표가 아닙니다 — 문서 보관 · 판독은 접수 카운터" };
+    return matches.length ? { file: fid, name: f.name, matches } : { file: fid, name: f.name, matches, note: "H:drive 화면에 바로 넣을 파일이 아닙니다 — 문서 보관 · 판독은 접수 카운터" };
   }
   const R = {
     argos_find: { min: 1, run: find },

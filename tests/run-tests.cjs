@@ -3328,6 +3328,169 @@ function makeServer(opts = {}) {
       ok(read("js/flowpdf.js").indexOf("supabase.co") < 0);
       ok(read("js/flowpdf.js").indexOf('intent: "print"') > 0, "가려진 탭에서도 렌더 완료(rAF 미사용)");
     });
+
+    /* ── 접수 카운터 · 아르고 '파일 반영' — 체계도 PDF 교체 · 원본 PPT 보관 (가짜 번호 555 · 5555) ── */
+    const PUBX = "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/public/semis-logi-files/";
+    const FLOWS3 = () => [
+      { id: "cf-a", title: "보안사고 비상연락 체계도", short: "보안사고", ver: "26.09", steps: "", memo: "",
+        fileUrl: PUBX + "contacts/old-a.pdf", fileName: "old-a.pdf", imgUrl: PUBX + "contacts/old-a.webp", thumbUrl: PUBX + "contacts/old-a-t.webp", rows: ROWS() },
+      { id: "cf-b", title: "안전 사고 발생시 보고 체계도", short: "안전사고", ver: "26.09", steps: "", memo: "",
+        rows: [{ id: "b1", grp: "보고", role: "인천화물팀장", office: "032-555-0700" }, { id: "b2", grp: "보고", role: "안전보안파트", office: "032-555-0800", mobile: "010-5555-4130" }] },
+      { id: "cf-c", title: "위험물 사고 발생시 보고 체계도", short: "위험물사고", ver: "26.09", steps: "", memo: "",
+        rows: [{ id: "c1", grp: "보고", role: "인천화물팀장", office: "032-555-0700" }, { id: "c2", grp: "유관", role: "EOD", office: "032-555-4949" }] }];
+    t("FP09 체계도 찾기: 제목(본문 · 문서 제목 · 파일 이름) 먼저 · 번호 겹침 · 아니면 오류 · 버전(Ver · 개정 날짜 · 파일 이름) · 날짜 · 글 속 번호", () => {
+      const fl = FLOWS3(), keys = phones.map(p => p.key);
+      eq(P.matchFlow(fl, { text: "위험물 사고 발생시 보고 체계도 032-555-0700 032-555-4949", keys: P.keysOfText("032-555-0700 032-555-4949") }).flow.id, "cf-c");
+      eq(P.matchFlow(fl, { text: "안전 사고 발생시 보고 체계도", keys: P.keysOfText("032-555-0700 555-0800 010-5555-4130") }).flow.id, "cf-b", "위험물 제목과 섞이지 않음");
+      eq(P.matchFlow(fl, { text: "", title: "보안사고 비상연락 체계도(2026.12.09.)", keys }).flow.id, "cf-a", "문서 제목");
+      eq(P.matchFlow(fl, { text: "체계도", name: "보안사고 연락.pdf", keys }).flow.id, "cf-a", "짧은 이름 + 체계도 + 번호 겹침");
+      ok(P.matchFlow(fl, { text: "보안사고 체계도", keys: P.keysOfText("02-555-0000") }).error, "제목이 짧고 번호가 안 맞으면 아님");
+      ok(P.matchFlow(fl, { text: "회의록 032-555-0700", keys }).error, "체계도 아님");
+      const dup = [{ id: "x", title: "보고 체계도 가", rows: [{ office: "032-555-0700" }] }, { id: "y", title: "보고 체계도 나", rows: [{ office: "032-555-0700" }] }];
+      const amb = P.matchFlow(dup, { text: "보고 체계도 가 보고 체계도 나", keys: P.keysOfText("032-555-0700") });
+      ok(amb.error && amb.cands.length === 2, "둘 다 맞으면 정하지 않음");
+      eq(P.versionOf({ items: ITEMS }), "26.12");
+      eq(P.versionOf({ text: "보안사고 개정 · 2026. 12. 09." }), "26.12");
+      eq(P.versionOf({ text: "", name: "위험물사고발생시보고체계도(2026.09).pdf" }), "26.09");
+      eq(P.versionOf({ text: "없음", name: "a.pdf" }), "");
+      eq(P.dateOf({ name: "보안사고_비상연락_체계도(2026.12.09.).pptx" }), "2026-12-09");
+      eq(P.dateOf({ name: "a(2026.12).pptx" }), "");
+      eq(P.keysOfText("☎ 032-555-0700 / 010-5555-4130 (0705)").join(), "0325550700,01055554130");
+    });
+    {
+      const e3 = makeEnv();
+      loginAs(e3, "hq");
+      const P3 = e3.w.SemisFlowPdf, S3 = e3.w.SemisSync;
+      const IMP = (id) => e3.w.SemisImporters.find(d => d.id === id);
+      const deleted = [], uploads = [];
+      let txt = "보안사고 비상연락 체계도 개정 · 2026. 12. 09.", ph = P3.extractPhones(ITEMS), hash = "h1";
+      P3.analyze = async (file, o) => Object.assign({ items: [], text: txt, title: "", phones: ph, ver: P3.versionOf({ text: txt, name: file.name }), pages: 1 },
+        o && o.noImage ? {} : { image: new e3.w.File(["i"], "flow-z.webp", { type: "image/webp" }), thumb: new e3.w.File(["t"], "flow-z-thumb.webp", { type: "image/webp" }) });
+      P3.hashOf = async () => hash;
+      S3.uploadFile = async (file, prefix) => { uploads.push(prefix + "/" + file.name); return { name: file.name, size: file.size, url: PUBX + prefix + "/" + file.name }; };
+      S3.deleteFile = async (p) => { deleted.push(p); return true; };
+      const reset = () => { e3.S.data.contacts = { sections: [], flows: FLOWS3() }; e3.S.data.docs = []; e3.S.saveSilent(); deleted.length = 0; uploads.length = 0; };
+      const pdf = (n) => new e3.w.File(["%PDF-1.4"], n || "보안사고 비상연락 체계도(2026.12.09.).pdf", { type: "application/pdf" });
+
+      await ta("FP10 체계도 PDF 판독기: 어느 탭인지 · 교체 미리보기(버전 · 번호 대조 · PDF에 없음은 그대로) · 반영(그림 올리기 · 번호 · 버전 · 같은 파일 표시) · 옛 파일은 지울 목록(안전보안파트) · 다른 자료가 쓰는 파일은 남김", async () => {
+        reset();
+        const d = IMP("flow-pdf");
+        ok(d && d.min === 3 && d.folder === "contacts" && d.keys.length === 0 && d.noun === "PDF", "등록 · 되돌리기 없음(옛 파일을 지우므로)");
+        ok(d.can("a.PDF") && !d.can("a.pptx") && !d.can("a.xlsx"));
+        e3.S.data.docs = [{ id: "dk-x", mod: "audit", grp: "g", title: "참고", files: [{ name: "t", url: PUBX + "contacts/old-a-t.webp" }] }];
+        const pl = await d.plan(pdf());
+        ok(!pl.error && pl.flowId === "cf-a" && pl.n === 1 + 3 + 2 + 1, JSON.stringify(pl).slice(0, 300));
+        ok(/보안사고 비상연락 체계도 — PDF · 미리보기 그림 교체 · Ver\.26\.09 → 26\.12/.test(pl.lines[0]), pl.lines[0]);
+        ok(pl.lines.some(l => /그대로 5 · 바뀜 2 · 빈 칸 채움 1 · 새 번호 2 · PDF에 없음 1\(그대로 둠\)/.test(l)), pl.lines.join(" | "));
+        ok(pl.lines.some(l => /^PDF에 없음: 없어진기관 유선 032-555-9999/.test(l)) && pl.lines.some(l => /저장소에서 지웁니다/.test(l)));
+        const r = await d.apply(pl, { name: "c.pdf", size: 9, url: PUBX + "contacts/new-a.pdf" }, "보안사고 비상연락 체계도(2026.12.09.).pdf");
+        ok(r && !r.error && r.result.changed === 2 && r.result.filled === 1 && r.result.added === 2 && r.result.kept === 1, JSON.stringify(r));
+        const f = e3.S.data.contacts.flows[0];
+        eq(f.fileUrl, PUBX + "contacts/new-a.pdf"); eq(f.fileName, "보안사고 비상연락 체계도(2026.12.09.).pdf");
+        eq(f.imgUrl, PUBX + "contacts/flow-z.webp"); eq(f.thumbUrl, PUBX + "contacts/flow-z-thumb.webp"); eq(f.ver, "26.12"); eq(f.fileHash, "h1");
+        eq(uploads.sort().join(), "contacts/flow-z-thumb.webp,contacts/flow-z.webp", "미리보기 그림 2장");
+        eq(f.rows.find(x => x.id === "a").office, "032-555-0700"); eq(f.rows.find(x => x.id === "f").mobile, "010-5555-1111");
+        ok(f.rows.find(x => x.id === "e"), "PDF에 없는 번호는 지우지 않음");
+        ok(f.rows.some(x => x.role === "우체국 물류지원팀" && x.office === "032-555-1245"), "새 번호 행");
+        eq(e3.S.data.contacts.trash.map(x => x.path).sort().join(), "contacts/old-a.pdf,contacts/old-a.webp", "옛 PDF · 그림 — 문서함이 쓰는 작은 그림은 남김");
+        eq(deleted.length, 0, "안전보안파트는 지우지 못함 — 목록만");
+        eq(e3.S.data.contacts.flows[1].rows.length, 2, "다른 탭은 그대로");
+        const again = await d.plan(pdf());
+        ok(again.n === 0 && /같은 PDF가 이미/.test(again.lines[0]), "같은 파일 다시 올리면 바뀔 것 없음");
+        txt = "회의록"; ok((await d.plan(pdf("회의록.pdf"))).error, "체계도 아님"); txt = "보안사고 비상연락 체계도 개정 · 2026. 12. 09.";
+        hash = "h0"; txt = "보안사고 비상연락 체계도 개정 · 2026. 10. 01.";
+        ok(/옛 판\(Ver\.26\.10\)/.test((await d.plan(pdf("old.pdf"))).error || ""), "지금보다 옛 판이면 거절");
+        hash = "h1"; txt = "보안사고 비상연락 체계도 개정 · 2026. 12. 09.";
+        loginAs(e3, "admin");
+        eq(await e3.w.SemisContacts.sweep(), 2);
+        eq(deleted.sort().join(), "contacts/old-a.pdf,contacts/old-a.webp", "시스템관리자 세션이 지움");
+        ok(!e3.S.data.contacts.trash, "지울 목록 비움");
+        loginAs(e3, "hq");
+      });
+      await ta("FP11 체계도 원본 PPT 판독기: 어느 체계도인지 · 문서함 '보고 체계도 원본' · 새 판이면 이전 판은 목록에서 뺌(파일은 남김) · 같은 파일은 바뀔 것 없음 · 화면 카드", async () => {
+        reset();
+        const d = IMP("flow-src");
+        ok(d && d.min === 3 && d.folder === "docs" && d.keys.join() === "docs" && d.noun === "PPT");
+        ok(d.can("a.pptx") && !d.can("a.ppt") && !d.can("a.pdf"));
+        const ex0 = e3.w.SemisDocRead.extract;
+        e3.w.SemisDocRead.extract = async () => ({ text: "안전 사고 발생시 보고 체계도\n032-555-0700\n555-0800 / 010-5555-4130" });
+        const f1 = new e3.w.File(["pk1"], "안전_사고_발생시_보고_체계도(2026.09.01.).pptx");
+        const p1 = await d.plan(f1);
+        ok(p1.n === 1 && p1.flowId === "cf-b" && p1.date === "2026-09-01", JSON.stringify(p1));
+        d.apply(p1, { name: f1.name, size: 3, url: PUBX + "docs/s1.pptx" }, f1.name);
+        const f2 = new e3.w.File(["pk22"], "안전_사고_발생시_보고_체계도(2026.12.09.).pptx");
+        const p2 = await d.plan(f2);
+        ok(p2.lines.some(l => /이전 판 1건은 목록에서 뺍니다/.test(l)), p2.lines.join(" | "));
+        const r = d.apply(p2, { name: f2.name, size: 4, url: PUBX + "docs/s2.pptx" }, f2.name);
+        ok(r.result.replaced === 1);
+        const ds = e3.S.data.docs.filter(x => x.mod === "contacts");
+        eq(ds.length, 1, "최신판만 목록에");
+        ok(ds[0].grp === "flow-src" && ds[0].ser === "flow-src:cf-b" && ds[0].date === "2026-12-09" && ds[0].files[0].url === PUBX + "docs/s2.pptx" && !ds[0].ssi);
+        eq((await d.plan(new e3.w.File(["pk22"], f2.name))).n, 0, "같은 파일");
+        const old3 = await d.plan(new e3.w.File(["pk333"], "안전_사고_발생시_보고_체계도(2026.10).pptx"));
+        ok(/더 새 판\(Ver\.26\.12\)/.test(old3.error || ""), "문서함에 더 새 판이 있으면 거절");
+        e3.w.SemisDocRead.extract = async () => ({ text: "점심 메뉴" });
+        ok((await d.plan(new e3.w.File(["x"], "메뉴.pptx"))).error);
+        e3.S.saveSilent(); go(e3, "contacts");
+        const card = q(e3, '[data-dk-card="contacts"]');
+        ok(card && /보고 체계도 원본/.test(card.textContent) && card.querySelector('[data-dk="' + ds[0].id + '"]'), "비상연락망 화면 카드");
+        loginAs(e3, "manager"); go(e3, "contacts");
+        ok(q(e3, '[data-dk-card="contacts"]') && !q(e3, '[data-dk-card="contacts"] [data-dk-add]'), "manager 는 보기만");
+        loginAs(e3, "hq");
+        e3.w.SemisDocRead.extract = ex0;
+      });
+      await ta("FP12 접수 카운터: 체계도 PDF → AI 없이 확인 카드('보고 체계도 PDF입니다') · 저장 = 원본 사본(contacts) · 탭 교체 / 체계도가 아닌 PDF 는 AI 판독으로", async () => {
+        reset();
+        const DK = e3.w.SemisDesk, calls = [];
+        e3.S.data.desk = { cfg: {}, log: [] };
+        S3.filesCall = async (b) => { calls.push(b.op + ":" + (b.prefix || "")); if (b.op === "copy") return { ok: true, url: PUBX + b.prefix + "/cp.pdf" };
+          if (b.op === "desk-read") return { ok: true, data: { type: "other", title: "기타", summary: "" } }; throw new Error("op " + b.op); };
+        DK.open("up");
+        await DK.intake([pdf()]);
+        for (let i = 0; i < 80 && e3.S.data.desk.log[0].status === "reading"; i++) await tick(10);
+        await tick(30);
+        const lg = e3.S.data.desk.log[0];
+        ok(lg.type === "import" && lg.imp[0].id === "flow-pdf" && lg.imp[0].n > 0, JSON.stringify(lg).slice(0, 300));
+        ok(!calls.some(c => /^desk-read/.test(c)), "AI 판독 안 부름");
+        const card = q(e3, '.dk-item[data-dk="' + lg.id + '"]');
+        ok(/보고 체계도 PDF입니다/.test(card.textContent) && /파일을 바로 읽었습니다/.test(card.textContent) && /PDF · 미리보기 그림 교체/.test(card.textContent), card.textContent);
+        await DK.apply(lg.id);
+        eq(lg.status, "done");
+        ok(calls.indexOf("copy:contacts") >= 0, "원본 사본 = contacts 폴더");
+        eq(e3.S.data.contacts.flows[0].fileUrl, PUBX + "contacts/cp.pdf"); eq(e3.S.data.contacts.flows[0].ver, "26.12");
+        eq(lg.acts[0].route, "contacts");
+        txt = "점검 결과 보고"; calls.length = 0;
+        await DK.intake([pdf("점검결과.pdf")]);
+        for (let i = 0; i < 80 && e3.S.data.desk.log[0].status === "reading"; i++) await tick(10);
+        ok(calls.some(c => /^desk-read/.test(c)) && e3.S.data.desk.log[0].type !== "import", "체계도 아니면 AI 판독");
+        txt = "보안사고 비상연락 체계도 개정 · 2026. 12. 09.";
+        DK.close();
+      });
+      await ta("FP13 체계도 편집: 이미지 첨부 단추 없음(PDF 에서 자동) · 저장하면 바뀐 옛 파일 · 취소하면 올린 파일을 지울 목록에", async () => {
+        reset();
+        go(e3, "contacts");
+        q(e3, '[data-ctf-panel="cf-a"] [data-ctf-edit]').click();
+        ok(q(e3, "#cfe-pdf") && !q(e3, "#cfe-img"), "이미지 첨부 없음");
+        if (!e3.w.fetch) e3.w.fetch = async () => ({ ok: true });
+        const inp = q(e3, "#cfe-pdf");
+        Object.defineProperty(inp, "files", { value: [pdf("rev.pdf")], configurable: true });
+        inp.dispatchEvent(new e3.w.Event("change"));
+        await tick(60);
+        q(e3, "#cfe-cancel").click();
+        eq((e3.S.data.contacts.trash || []).map(x => x.path).sort().join(), "contacts/flow-z-thumb.webp,contacts/flow-z.webp,contacts/rev.pdf", "취소 = 올린 파일");
+        e3.S.data.contacts.trash = []; e3.S.saveSilent(); go(e3, "contacts");
+        q(e3, '[data-ctf-panel="cf-a"] [data-ctf-edit]').click();
+        Object.defineProperty(q(e3, "#cfe-pdf"), "files", { value: [pdf("rev2.pdf")], configurable: true });
+        q(e3, "#cfe-pdf").dispatchEvent(new e3.w.Event("change"));
+        await tick(60);
+        q(e3, "#cfe-save").click();
+        const f = e3.S.data.contacts.flows[0];
+        eq(f.fileUrl, PUBX + "contacts/rev2.pdf");
+        eq(e3.S.data.contacts.trash.map(x => x.path).sort().join(), "contacts/old-a-t.webp,contacts/old-a.pdf,contacts/old-a.webp", "저장 = 바뀐 옛 파일");
+        eq(e3.errors.length, 0, e3.errors.join(" | "));
+        e3.w.close();
+      });
+    }
   }
 
   /* ══════════ [SC] v1.12 화물 보안 — CARES 연동 · 보안검색 현황 · 검색장비 유지관리 · 대시보드 요약 띠 ══════════ */
@@ -13702,7 +13865,7 @@ function makeServer(opts = {}) {
       const again = await A.runTool("file_import", { file: "f1" }, ctx);
       ok(/바뀔 것이 없습니다/.test(again.error) && again.summary.same.join() === "2026-08,2026-09", "다시 하면 바뀔 것 없음");
       ctx.files.f8 = { fid: "f8", name: "a.txt", kind: "text", text: "x", file: new e.w.File(["x"], "a.txt") };
-      ok(/바로 넣을 수 있는 표 파일이 아닙니다/.test((await A.runTool("file_import", { file: "f8" }, ctx)).error), "표 아님");
+      ok(/바로 넣을 수 있는 파일이 아닙니다/.test((await A.runTool("file_import", { file: "f8" }, ctx)).error), "표 아님");
       ok(/형식이 아닙니다/.test((await A.runTool("file_import", { file: "f8", target: "us-rescreen" }, ctx)).error), "대상을 정해도 형식 검사");
       const fc = await A.runTool("file_check", { file: "f1" }, ctx);
       eq(fc.matches.map(m => m.target + ":" + m.changes).join(), "us-rescreen:0", "미리 보기 — 쓰지 않음");

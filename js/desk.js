@@ -4,7 +4,8 @@
    보안 처리 보고서 → 보안 처리 대장 / 기록부 · 대장 스캔 → 하드카피 집계 + 문서함 / 그 밖 → 문서함.
    연락처 · 명단(엑셀 · CSV · 한글 · 워드 표)은 AI 없이 표를 읽어 업무 연락처 · 인원 관리와 대조한다(SemisContactIn) — 새로 · 빈 칸 채움만이면 바로 저장(되돌리기),
    바뀜 · 파일에 없음이 있거나 직원 접수 · AI 판독(PDF · 사진)이면 확인 뒤 저장.
-   그 밖의 표 파일(미주행 재보안검색 실적 · 위기대응 조직표)도 AI 없이 각 화면 판독기(window.SemisImporters)로 읽어 확인 카드로 — 저장 · 되돌리기는 아르고 file_import 와 같은 규칙.
+   그 밖의 표 파일(미주행 재보안검색 실적 · 위기대응 조직표) · 비상연락망 보고 체계도 PDF · 그 원본 PPT 도 AI 없이 각 화면 판독기(window.SemisImporters)로 읽어
+   확인 카드로 — 저장 · 되돌리기는 아르고 file_import 와 같은 규칙(판독기가 아니라고 하면 아래 AI 판독으로).
    DATA.desk = { cfg{ areas{ security, safety, industrial, dg } — 분야별 일정 담당(이름은 공용 DB 에만) },
      log[{ id, at, by, inbox?(직원 접수 id), file{ name, size, url, type }, status(reading|wait|done|kept), err, type, title, summary, ai(대기 중 판독 결과),
            acts[{ k, label, route }], doneAt, doneBy }] }
@@ -43,7 +44,7 @@
 
   const TYPES = {
     cert: ["교육 이수증", "green"], notice: ["공문 · 회의 · 행사", "blue"], dissem: ["전파 통보", "amber"], audit: ["점검 결과", "red"],
-    special: ["보안 처리 보고서", "blue"], hardcopy: ["기록부 · 대장 스캔", "gray"], contact: ["연락처 · 명단", "blue"], import: ["표 파일", "blue"], other: ["기타 문서", "gray"]
+    special: ["보안 처리 보고서", "blue"], hardcopy: ["기록부 · 대장 스캔", "gray"], contact: ["연락처 · 명단", "blue"], import: ["파일 반영", "blue"], other: ["기타 문서", "gray"]
   };
   const AREAS = [["security", "보안"], ["safety", "안전"], ["industrial", "산업안전"], ["dg", "위험물"]];
   /* 일정 색 — 회의 파랑 · 교육 초록 · 점검 · 심사 빨강 · 규정 · 절차 갈색 · 견학 · 참고 회색(일정관리 운영 기준) */
@@ -59,7 +60,7 @@
     shelf: { label: "문서함", save: "문서함에 저장", folder: "docs", route: "" },
     task: { label: "할 일", save: "Task 관리에 할 일로 저장", folder: "tasks", route: "tasks" },
     cx: { label: "연락처 · 명단", save: "연락처에 저장", folder: "", route: "phonebook" },
-    imp: { label: "표 파일 반영", save: "표 반영", folder: "", route: "" },
+    imp: { label: "파일 반영", save: "반영", folder: "", route: "" },
     sp: { label: "특별보안검색", save: "특별보안검색", folder: "", route: "sp-book" }
   };
   const ST = { reading: ["내용 확인 중", "amber"], wait: ["확인 대기", "blue"], done: ["저장됨", "green"], kept: ["보관", "gray"] };
@@ -378,7 +379,7 @@
   const saveOf = (a) => (a.k === "imp" ? impName(a.label) + "에 반영" : KINDS[a.k].save);
   const impName = (s) => String(s || "").replace(/\s*\(.*\)\s*$/, "").trim();
 
-  /* ── 표 파일 바로 반영 — 화면 판독기(window.SemisImporters, 연락처 · 명단은 위 SemisContactIn 길이라 뺌).
+  /* ── 파일 바로 반영 — 화면 판독기(window.SemisImporters, 연락처 · 명단은 위 SemisContactIn 길이라 뺌).
      숫자 · 이름은 AI 없이 판독기가 파일에서 직접 읽어 지금 자료와 대조한다. 대조 결과(plan)는 이 탭 메모리에만 —
      새로 고친 뒤 · 다른 탭에서 저장하면 원본을 다시 받아 다시 대조한다(그 사이 바뀐 자료 기준) ── */
   const impMem = {};        // 접수 id → { 판독기 id: plan }
@@ -395,9 +396,9 @@
     }
     return out;
   }
-  const impInfo = (d, pl) => ({ id: d.id, label: str(d.label, 80), route: d.route || "", folder: d.folder || "", note: str(d.note, 200), n: Math.max(0, Number(pl.n) || 0),
+  const impInfo = (d, pl) => ({ id: d.id, label: str(d.label, 80), route: d.route || "", folder: d.folder || "", note: str(d.note, 200), noun: str(d.noun, 20), n: Math.max(0, Number(pl.n) || 0),
     lines: (Array.isArray(pl.lines) ? pl.lines : []).slice(0, 30).map(s => String(s).slice(0, 300)), danger: !!pl.danger });
-  const impAct = (x, on) => ({ id: aid(), k: "imp", on, imp: x.id, label: x.label, route: x.route, folder: x.folder, note: x.note, n: x.n, lines: x.lines, danger: x.danger });
+  const impAct = (x, on) => ({ id: aid(), k: "imp", on, imp: x.id, label: x.label, route: x.route, folder: x.folder, note: x.note, noun: x.noun || "", n: x.n, lines: x.lines, danger: x.danger });
   const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
   const pickColor = (cat) => (CATS[cat] || CATS.other)[1];
   function schedRec(o) {
@@ -568,13 +569,13 @@
     return out;
   }
 
-  /* 표 반영 한 줄 — 판독기 apply(원본 사본은 판독기 폴더). 실패하면 { error } */
-  function runImp(a, files, e) {
+  /* 표 반영 한 줄 — 판독기 apply(원본 사본은 판독기 폴더 · 미리보기 그림을 올리는 판독기는 비동기). 실패하면 { error } */
+  async function runImp(a, files, e) {
     const d = impOf(a.imp), pl = a._pl;
     if (!d || !pl) return { error: impName(a.label) + ": 반영하지 못했습니다." };
     let r;
-    try { r = d.apply(pl, files[folderFor(a)] || null, e && e.file ? e.file.name : ""); } catch (er) { r = null; }
-    if (!r || r.error || typeof r.then === "function") return { error: impName(a.label) + ": " + ((r && r.error) || "반영하지 못했습니다.") };
+    try { r = await d.apply(pl, files[folderFor(a)] || null, e && e.file ? e.file.name : ""); } catch (er) { r = null; }
+    if (!r || r.error) return { error: impName(a.label) + ": " + ((r && r.error) || "반영하지 못했습니다.") };
     const g = Array.isArray(r.go) && r.go[0] && r.go[0].route ? r.go[0].route : a.route;
     const head = r.label || (Array.isArray(r.lines) && r.lines[0]) || (pl.lines && pl.lines[0]) || "";
     return { k: "imp", label: impName(a.label) + (head ? " · " + String(head).slice(0, 80) : ""), route: g && goOk(g) ? g : "", what: impName(a.label) };
@@ -658,7 +659,7 @@
       delete busy[id];
       if (cx) { contactRead(id, e0, cx); return; }
     }
-    /* 화면에 바로 넣는 표(미주행 재보안검색 · 위기대응 조직표) — 맞는 판독기가 있으면 AI 를 부르지 않는다 */
+    /* 화면에 바로 넣는 파일(미주행 재보안검색 · 위기대응 조직표 · 보고 체계도 PDF · 원본 PPT) — 맞는 판독기가 있으면 AI 를 부르지 않는다 */
     const nm = e0.file && e0.file.name;
     if (x.file && importers().some(d => impOk(d) && d.can(nm))) {
       busy[id] = "read"; repaint();
@@ -821,7 +822,7 @@
     ikeys.forEach(k => { before[k] = clone(D()[k]); });
     const idone = [];
     for (const a of imps) {
-      const r = runImp(a, files, e);
+      const r = await runImp(a, files, e);
       if (r.error) {
         ikeys.forEach(k => { D()[k] = before[k]; });
         delete busy[id]; toast(r.error, true); repaint();
@@ -1137,10 +1138,10 @@
     const ima = acts.filter(a => a.k === "imp");
     if (Array.isArray(e.imp) && e.imp.length && ima.length) {
       const a = ima[0], n = acts.filter(x => x.on).length;
-      const s = k(impName(a.label)) + " 표입니다. " + (a.n ? "지금 자료와 대조한 결과입니다." : "지금 자료와 같습니다. 바뀐 것이 없습니다.")
+      const s = k(impName(a.label)) + " " + (a.noun || "표") + "입니다. " + (a.n ? "지금 자료와 대조한 결과입니다." : "지금 자료와 같습니다. 바뀐 것이 없습니다.")
         + (n ? " 아래 " + k(n + "곳") + "에 저장할까요?" : " 저장할 것이 없으면 '보관만 하기'를 누르세요.");
       return `<div class="dkc-say"><span class="dkc-owl" aria-hidden="true">${window.SemisOwl ? SemisOwl.svg("idle", 36) : ""}</span><div><p class="dkc-s">${s}</p>
-        <p class="dkc-sum">표를 바로 읽었습니다(AI 사용 안 함).${a.note ? " " + esc(a.note) : ""}</p></div></div>`;
+        <p class="dkc-sum">${a.noun ? "파일을" : "표를"} 바로 읽었습니다(AI 사용 안 함).${a.note ? " " + esc(a.note) : ""}</p></div></div>`;
     }
     const ai = e.ai;
     if (!ai) return "";

@@ -1,5 +1,5 @@
 /* 보고 체계도 개정 PDF 분석 — 1쪽 글자 · 위치에서 번호와 라벨을 뽑아 등록 연락처와 대조(그대로 · 바뀜 · 새 번호 · 못 찾음)하고 미리보기 이미지를 만든다.
-   반영은 사람이 고른 항목만(contacts.js 편집 모달). pdf.js(assets/vendor/pdfjs, legacy 빌드)는 필요할 때만 불러온다. */
+   어느 체계도의 문서인지(matchFlow)도 찾는다 — 접수 카운터 · 아르고 '파일 반영'(contacts.js 판독기). pdf.js(assets/vendor/pdfjs, legacy 빌드)는 필요할 때만 불러온다. */
 "use strict";
 
 (() => {
@@ -116,6 +116,82 @@
     const t = (items || []).map(i => i.s).join(" ");
     const m = /Ver\s*\.?\s*(\d{2}\s*\.\s*\d{2})/i.exec(t.replace(/\s+/g, " "));
     return m ? m[1].replace(/\s+/g, "") : "";
+  }
+  /* 버전(YY.MM) — 본문 'Ver.26.12' → 본문 '개정 · 2026. 12. 09.' → 파일 이름 '(2026.12.09.)' · '(2026.12)' → 문서 제목 */
+  const yymm = (y, mo) => { const n = Number(mo); return n >= 1 && n <= 12 ? String(y).slice(-2) + "." + String(n).padStart(2, "0") : ""; };
+  function versionOf(o) {
+    o = o || {};
+    const v = detectVersion(o.items);
+    if (v) return v;
+    /* PowerPoint PDF 는 '2026. 1' · '2' 처럼 숫자를 조각내기도 한다 → 조각을 붙인 글을 먼저 */
+    const tight = (o.items || []).map(i => i.s).join("");
+    const t = String(o.text || (o.items || []).map(i => i.s).join(" ")).replace(/\s+/g, " ");
+    let m;
+    for (const src of [tight, t]) {
+      m = /개정\s*[·:.\-]?\s*(20\d{2})\s*[.\-/년]\s*(\d{1,2})(?!\d)/.exec(src);
+      if (m && yymm(m[1], m[2])) return yymm(m[1], m[2]);
+    }
+    for (const s of [o.name, o.title]) {
+      m = /(20\d{2})\s*[.\-_/]\s*(\d{1,2})(?!\d)/.exec(String(s || ""));
+      if (m && yymm(m[1], m[2])) return yymm(m[1], m[2]);
+    }
+    return "";
+  }
+  /* 날짜(YYYY-MM-DD) — 파일 이름 · 본문의 '2026.12.09' 꼴. 없으면 빈 값 */
+  function dateOf(o) {
+    o = o || {};
+    for (const s of [o.name, o.text, o.title]) {
+      const m = /(20\d{2})\s*[.\-_/]\s*(\d{1,2})\s*[.\-_/]\s*(\d{1,2})(?!\d)/.exec(String(s || ""));
+      if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12 && Number(m[3]) >= 1 && Number(m[3]) <= 31) {
+        return m[1] + "-" + String(Number(m[2])).padStart(2, "0") + "-" + String(Number(m[3])).padStart(2, "0");
+      }
+    }
+    return "";
+  }
+  /* 글 속 번호 열쇠(대조용, 위치 없음) — PPT 원본처럼 글자 위치가 없는 문서 */
+  function keysOfText(text) {
+    const out = [];
+    let m;
+    PHONE_RE.lastIndex = 0;
+    const s = String(text || "");
+    while ((m = PHONE_RE.exec(s))) { const k = keyOf(m[0]); if (k.length >= 7) out.push(k); }
+    return out;
+  }
+  /* 어느 체계도의 문서인가 — 제목(본문 · 문서 제목 · 파일 이름)과 번호 겹침으로 점수.
+     flows: [{ id, title, short, rows }] · o: { text, title, name, keys[] }
+     → { flow, ratio } | { error, cands? } — 체계도끼리 번호가 많이 겹치므로(팀장 · 파트장 · 관련팀) 제목이 먼저 */
+  function matchFlow(flows, o) {
+    o = o || {};
+    const hay = nrm([o.text, o.title].join(" ")), nm = nrm(o.name);
+    const keys = (o.keys || []).filter(Boolean);
+    const scored = (flows || []).filter(f => f && f.id).map(f => {
+      const t = nrm(f.title), s = nrm(f.short);
+      let sc = 0;
+      if (t.length >= 4 && hay.indexOf(t) >= 0) sc = 3;
+      else if (t.length >= 4 && nm.indexOf(t) >= 0) sc = 3;
+      else if (s.length >= 2 && (hay.indexOf(s) >= 0 || nm.indexOf(s) >= 0) && (hay.indexOf("체계도") >= 0 || nm.indexOf("체계도") >= 0)) sc = 2;
+      const own = [];
+      (Array.isArray(f.rows) ? f.rows : []).forEach(r => ["office", "mobile"].forEach(k => { const x = keyOf(r[k]); if (x.length >= 7) own.push(x); }));
+      const hit = own.filter(x => keys.some(y => sameNum(x, y))).length;
+      const ratio = own.length ? hit / own.length : 0;
+      return { flow: f, sc, ratio };
+    }).filter(x => (x.sc >= 3 && x.ratio >= 0.2) || (x.sc >= 2 && x.ratio >= 0.4) || (!keys.length && x.sc >= 3))
+      .sort((a, b) => b.sc - a.sc || b.ratio - a.ratio);
+    if (!scored.length) return { error: "보고 체계도 문서가 아닙니다." };
+    const top = scored[0], next = scored[1];
+    if (next && next.sc === top.sc && Math.abs(next.ratio - top.ratio) < 0.1) {
+      return { error: "어느 체계도인지 정하지 못했습니다.", cands: scored.slice(0, 3).map(x => x.flow.id) };
+    }
+    return { flow: top.flow, ratio: top.ratio };
+  }
+  /* 같은 파일인지 — SHA-256(16진). 브라우저 crypto 가 없으면 빈 값 */
+  async function hashOf(file) {
+    try {
+      const c = (typeof crypto !== "undefined" && crypto.subtle) ? crypto : null;
+      if (!c || !file || typeof file.arrayBuffer !== "function") return "";
+      const d = await c.subtle.digest("SHA-256", await file.arrayBuffer());
+      return Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, "0")).join("");
+    } catch (e) { return ""; }
   }
 
   /* 등록 연락처와 대조
@@ -243,7 +319,11 @@
       const tc = await page.getTextContent();
       const items = tc.items.filter(i => i && typeof i.str === "string" && i.str.trim()).map(i => ({
         s: i.str, x: i.transform[4], y: vp.height - i.transform[5], w: i.width, h: i.height || Math.abs(i.transform[3]) }));
-      const res = { items, W: vp.width, H: vp.height, pages: doc.numPages, phones: extractPhones(items), ver: detectVersion(items) };
+      let title = "";
+      try { const md = await doc.getMetadata(); title = String((md && md.info && md.info.Title) || ""); } catch (e) { title = ""; }
+      const text = items.map(i => i.s).join(" ");
+      const res = { items, W: vp.width, H: vp.height, pages: doc.numPages, phones: extractPhones(items), title, text,
+        ver: versionOf({ items, text, name: file && file.name, title }) };
       if (!(opts && opts.noImage)) {
         try {
           const scale = 1800 / vp.width;
@@ -265,6 +345,6 @@
     } finally { try { doc.destroy(); } catch (e) { /* noop */ } }
   }
 
-  window.SemisFlowPdf = { analyze, loadLib, extractPhones, buildSegments, detectVersion, diffRows, formatNum, keyOf, sameNum, similar,
-    LIB_URL, WORKER_URL };
+  window.SemisFlowPdf = { analyze, loadLib, extractPhones, buildSegments, detectVersion, versionOf, dateOf, keysOfText, matchFlow, hashOf,
+    diffRows, formatNum, keyOf, sameNum, similar, LIB_URL, WORKER_URL };
 })();

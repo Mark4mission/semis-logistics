@@ -12,7 +12,9 @@
        type "incidents": rows { id, no, items, to }
        type "people":    rows { id, role, name, mobile, office, duty, note }
        type "emails":    rows { id, name, email }
-       flows: [{ id, title, short, ver, steps, memo, fileUrl, fileName, imgUrl, thumbUrl, rows: [{ id, grp, role, office, mobile, note }] }] */
+       flows: [{ id, title, short, ver, steps, memo, fileUrl, fileName, imgUrl, thumbUrl, imgName, fileHash?, rows: [{ id, grp, role, office, mobile, note }] }]
+       trash?: [{ path, at, n? }] — 지울 옛 체계도 파일(시스템관리자 세션이 지움)
+     체계도 원본 PPT 는 문서함(SeMIS.data.docs — mod contacts · grp flow-src · ser 'flow-src:<체계도 id>') */
   const C = () => (D().contacts && Array.isArray(D().contacts.sections) ? D().contacts : { sections: [] });
   const secs = () => C().sections;
 
@@ -178,9 +180,18 @@
     </div>`;
   }
 
+  /* 보고 체계도 원본(PPT) — 문서함(SemisDocs) 'contacts' 묶음. 검색 중에는 걸리는 문서가 있을 때만 */
+  function srcCardHTML(q, canWrite) {
+    if (!window.SemisDocs || !flows().length) return "";
+    const n = SemisDocs.list("contacts").length;
+    if (!n && !canWrite) return "";
+    if (q && !SemisDocs.count("contacts", q)) return "";
+    return SemisDocs.card("contacts", { title: "보고 체계도 원본", q });
+  }
+
   function bodyHTML(q, canWrite) {
     const list = secs();
-    const flowPart = flowsHTML(q, canWrite);
+    const flowPart = flowsHTML(q, canWrite) + srcCardHTML(q, canWrite);
     if (!list.length) {
       return flowPart + `<div class="card"><div class="empty" style="padding:32px 10px">
         아직 등록된 연락망이 없습니다.<br>
@@ -352,6 +363,53 @@
   const FLOW_DEFS = [["grp", "구분", "input-md"], ["role", "기관 · 직책", "input"], ["office", "유선", "input"],
                      ["mobile", "휴대전화(SMS)", "input"], ["note", "비고", "input"]];
   const FILE_MAX = 25 * 1024 * 1024;
+
+  /* 바뀐 체계도 파일(옛 PDF · 미리보기 그림) 지우기 — 연락망은 최신판만 둔다.
+     파일 지우기는 시스템관리자 세션만 되므로(파일 함수 delete) 그 밖에는 contacts.trash 에 두고 시스템관리자가 이 화면을 열 때 지운다.
+     다른 자료가 같은 파일을 쓰고 있으면 지우지 않는다 */
+  const pathOf = (url) => {
+    const p = (window.SemisSync && SemisSync.PUBLIC_PREFIX) || "", u = String(url || "").split(/[?#]/)[0];
+    if (!p || u.indexOf(p) !== 0) return "";
+    try { return decodeURIComponent(u.slice(p.length)); } catch (e) { return u.slice(p.length); }
+  };
+  function inUse(path) {
+    const c = D().contacts, t = c && c.trash;
+    if (c) delete c.trash;
+    try { return JSON.stringify(D()).indexOf(path) >= 0; } finally { if (c && t) c.trash = t; }
+  }
+  function trashFiles(urls) {
+    const c = D().contacts;
+    if (!c) return;
+    const t = Array.isArray(c.trash) ? c.trash : [];
+    const add = Array.from(new Set((urls || []).map(pathOf).filter(p => /^contacts\//.test(p))))
+      .filter(p => !t.some(x => x && x.path === p) && !inUse(p)).map(p => ({ path: p, at: new Date().toISOString() }));
+    if (!add.length) return;
+    c.trash = t.concat(add);
+    sweep();
+  }
+  let sweeping = false;
+  async function sweep() {
+    const c = D().contacts;
+    if (sweeping || !c || !Array.isArray(c.trash) || !c.trash.length || !SeMIS.isAdmin() || !window.SemisSync || !SemisSync.deleteFile) return 0;
+    sweeping = true;
+    const gone = [];
+    for (const x of c.trash.slice()) {
+      if (!x || !x.path || inUse(x.path)) { gone.push(x && x.path); continue; }
+      try { await SemisSync.deleteFile(x.path); gone.push(x.path); }
+      catch (e) {
+        /* 이미 없는 파일('delete' — 지운 것 없음)은 끝난 것으로, 그 밖 실패는 다음에 다시(5번까지) */
+        if (String(e && e.message) === "delete" || (x.n = (x.n || 0) + 1) >= 5) gone.push(x.path);
+      }
+    }
+    sweeping = false;
+    const cur = D().contacts;
+    if (cur && Array.isArray(cur.trash)) {
+      cur.trash = cur.trash.filter(x => x && gone.indexOf(x.path) < 0);
+      if (!cur.trash.length) delete cur.trash;
+      SeMIS.save();
+    }
+    return gone.length;
+  }
 
   /* 검색: 체계도 제목·탭 이름이 맞으면 그 체계도 전체, 아니면 맞는 행만 */
   function flowVisibleRows(f, q) {
@@ -604,11 +662,8 @@
   }
 
   /* ── 체계도 추가 · 편집(hq+) ── */
-  async function uploadTo(file, kind) {
-    const ok = kind === "pdf"
-      ? (file.type === "application/pdf" || /\.pdf$/i.test(file.name || ""))
-      : (/^image\/(png|jpeg|webp)$/.test(file.type || "") || /\.(png|jpe?g|webp)$/i.test(file.name || ""));
-    if (!ok) { toast(kind === "pdf" ? "PDF 파일만 올릴 수 있습니다." : "PNG · JPG · WebP 이미지만 올릴 수 있습니다.", true); return null; }
+  async function uploadTo(file) {
+    if (!(file.type === "application/pdf" || /\.pdf$/i.test(file.name || ""))) { toast("PDF 파일만 올릴 수 있습니다.", true); return null; }
     if (file.size > FILE_MAX) { toast(file.name + ": 25MB를 초과합니다.", true); return null; }
     if (!window.SemisSync || typeof fetch === "undefined") { toast("오프라인에서는 올릴 수 없습니다.", true); return null; }
     toast("업로드 중: " + file.name);
@@ -627,6 +682,8 @@
     let file = f.fileUrl ? { url: f.fileUrl, name: f.fileName || "체계도.pdf" } : null;
     let img = f.imgUrl ? { url: f.imgUrl, thumb: f.thumbUrl || f.imgUrl, name: f.imgName || "미리보기 이미지" } : null;
     let imgFresh = false;   // 이번 편집에서 이미지를 새로 올렸는지 (PDF만 바꾸면 기존 이미지는 뗀다)
+    const fresh = [];       // 이번 편집에서 올린 파일 — 저장하지 않거나 다시 올려 바뀌면 지운다
+    const prev = [f.fileUrl, f.imgUrl, f.thumbUrl].filter(Boolean);
     const tip = SeMIS.ui.tip;
 
     openModal(`<div class="cfe">
@@ -641,7 +698,6 @@
           <div id="cfe-files" class="cfe-files"></div>
           <div class="cfe-upbtns">
             <label class="btn btn-ghost btn-sm">${SeMIS.icon("doc", 16)}<span>PDF 첨부</span><input type="file" id="cfe-pdf" accept="application/pdf,.pdf" hidden></label>
-            <label class="btn btn-ghost btn-sm">${SeMIS.icon("eye", 16)}<span>이미지 첨부</span><input type="file" id="cfe-img" accept="image/png,image/jpeg,image/webp" hidden></label>
           </div>
           <div id="cfe-review" class="cfe-review" aria-live="polite" hidden></div></div>
         <div class="form-row"><label class="cfe-label" for="cfe-steps">보고 순서 ${tip("최초 발견자부터 한 줄에 한 단계씩 적습니다.", "보고 순서 설명")}</label>
@@ -796,16 +852,18 @@
       setBusy("PDF를 읽는 중…");
       const P = window.SemisFlowPdf;
       const [up, an] = await Promise.all([
-        uploadTo(fl, "pdf"),
+        uploadTo(fl),
         P ? P.analyze(fl).catch(() => null) : Promise.resolve(null)
       ]);
       if (!up) { setBusy(""); const b = reviewBox(); if (b) { b.hidden = true; b.innerHTML = ""; } return; }
       file = up;
+      fresh.push(up.url);
       if (an && an.image && an.thumb) {
         setBusy("미리보기 이미지 업로드 중…");
         try {
           const [a, b] = await Promise.all([SemisSync.uploadFile(an.image, "contacts"), SemisSync.uploadFile(an.thumb, "contacts")]);
           img = { url: a.url, thumb: b.url, name: an.image.name };
+          fresh.push(a.url, b.url);
           imgFresh = true;
         } catch (e) { if (!imgFresh) img = null; toast("미리보기 이미지를 올리지 못했습니다.", true); }
       } else if (!imgFresh) img = null;
@@ -813,24 +871,15 @@
       setBusy("");
       showReview(an);
     };
-    $("#cfe-img").onchange = async (ev) => {
-      const fl = ev.target.files && ev.target.files[0];
-      ev.target.value = "";
-      if (!fl) return;
-      const up = await uploadTo(fl, "img");
-      if (!up) return;
-      img = { url: up.url, thumb: up.url, name: up.name };
-      imgFresh = true;
-      paintFiles();
-    };
     $("#cfe-add").onclick = ed.add;
-    $("#cfe-cancel").onclick = closeModal;
+    $("#cfe-cancel").onclick = () => { trashFiles(fresh); closeModal(); };
     const del = $("#cfe-del");
     if (del) del.onclick = () => {
       closeModal();
       SeMIS.confirmModal(`보고 체계도 "${f.title}"와 그 연락처가 모두 삭제됩니다. 계속하시겠습니까?`, () => {
         D().contacts.flows = flows().filter(x => x.id !== f.id);
         if (flowTab === f.id) flowTab = "";
+        trashFiles([f.fileUrl, f.imgUrl, f.thumbUrl].concat(fresh));
         SeMIS.save(); SeMIS.renderView(); toast("보고 체계도가 삭제되었습니다.");
       });
     };
@@ -846,14 +895,170 @@
       f.rows = rows.filter(r => FLOW_DEFS.some(([k]) => String(r[k] || "").trim()));
       f.fileUrl = file ? file.url : ""; f.fileName = file ? file.name : "";
       f.imgUrl = img ? img.url : ""; f.thumbUrl = img ? (img.thumb || img.url) : ""; f.imgName = img ? (img.name || "") : "";
+      if (fresh.indexOf(f.fileUrl) >= 0) delete f.fileHash;   // 손으로 바꾼 PDF — 같은 파일 판단 기준을 지운다
       if (isNew) {
         if (!Array.isArray(D().contacts.flows)) D().contacts.flows = [];
         D().contacts.flows.push(f);
       }
       flowTab = f.id;
+      const keep = [f.fileUrl, f.imgUrl, f.thumbUrl];
+      trashFiles(prev.concat(fresh).filter(u => keep.indexOf(u) < 0));
       SeMIS.save(); closeModal(); SeMIS.renderView(); toast("저장되었습니다. (실시간 공유)");
     };
   }
+
+  /* ── 접수 카운터 · 아르고 '파일 반영'(window.SemisImporters) ──
+     체계도 PDF → 어느 탭인지 찾아 PDF · 미리보기 그림 교체 + 번호 대조(바뀜 · 빈 칸 채움 · 새 번호 반영, PDF에 없는 번호는 그대로) · 옛 파일 지움.
+     원본 PPT → 문서함 '보고 체계도 원본'(같은 체계도의 이전 판은 목록에서 뺌 — 원본 파일은 저장소에 남음) */
+  const SRC_MOD = "contacts", SRC_GRP = "flow-src";
+  const srcSer = (fid) => "flow-src:" + fid;
+  const srcDocs = (fid) => (Array.isArray(D().docs) ? D().docs : []).filter(d => d && d.mod === SRC_MOD && d.grp === SRC_GRP && d.ser === srcSer(fid));
+  const NUMF = { office: "유선", mobile: "휴대전화" };
+  const nowName = () => { const u = SeMIS.user; return u ? u.name || u.id || "" : ""; };
+  const todayISO = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const cut = (arr, f, n) => arr.slice(0, n || 4).map(f).join(" / ") + (arr.length > (n || 4) ? " …" : "");
+
+  /* 대조 결과를 행에 넣는다 — 편집 창 '선택한 항목 반영'의 기본 선택(바뀜 · 채움 · 새 번호)과 같은 규칙 */
+  function mergeNums(rows, d) {
+    const out = { chg: [], fill: [], add: [] };
+    d.changed.forEach(c => {
+      const r = rows[c.ri];
+      if (!r) return;
+      (c.old ? out.chg : out.fill).push({ role: r.role, f: c.f, old: c.old, num: c.num });
+      r[c.f] = c.num;
+    });
+    const same = (a, b) => { const x = String(a || "").replace(/\s+/g, ""), y = String(b || "").replace(/\s+/g, ""); return x && x === y; };
+    d.added.slice().sort((a, b) => (a.mobile ? 1 : 0) - (b.mobile ? 1 : 0)).forEach(a => {
+      const name = String(a.label || "").trim(), fld = a.mobile ? "mobile" : "office";
+      const host = name && rows.find(x => same(x.role, name) && !String(x[fld] || "").trim());
+      if (host) { host[fld] = a.num; if (a.note && !host.note) host.note = a.note; out.add.push({ role: host.role, f: fld, num: a.num }); return; }
+      const g = String(a.grp || "").trim();
+      const r = { id: uid("ct"), grp: g, role: name || "이름 확인 필요", office: a.mobile ? "" : a.num, mobile: a.mobile ? a.num : "", note: a.note || "" };
+      let at = -1;
+      rows.forEach((x, i) => { if (String(x.grp || "").trim() === g) at = i; });
+      rows.splice(at >= 0 ? at + 1 : rows.length, 0, r);
+      out.add.push({ role: r.role, f: fld, num: a.num });
+    });
+    return out;
+  }
+  function numLines(d, rows) {
+    const chg = d.changed.filter(c => c.old), fill = d.changed.filter(c => !c.old);
+    const who = (c) => (rows[c.ri] || {}).role || "";
+    return ["번호: 그대로 " + d.same.length + (chg.length ? " · 바뀜 " + chg.length : "") + (fill.length ? " · 빈 칸 채움 " + fill.length : "")
+      + (d.added.length ? " · 새 번호 " + d.added.length : "") + (d.missing.length ? " · PDF에 없음 " + d.missing.length + "(그대로 둠)" : "")]
+      .concat(chg.length ? ["바뀜: " + cut(chg, c => who(c) + " " + NUMF[c.f] + " " + c.old + " → " + c.num)] : [],
+        fill.length ? ["빈 칸 채움: " + cut(fill, c => who(c) + " " + NUMF[c.f] + " " + c.num)] : [],
+        d.added.length ? ["새 번호: " + cut(d.added, a => a.num + (a.label ? " " + a.label : "") + (a.grp ? " → " + a.grp : ""))] : [],
+        d.missing.length ? ["PDF에 없음: " + cut(d.missing, m => who(m) + " " + NUMF[m.f] + " " + m.old) + " — 정리는 체계도 편집에서"] : []);
+  }
+  async function planPdf(file) {
+    const P = window.SemisFlowPdf;
+    if (!P) return { error: "PDF를 읽을 수 없습니다." };
+    if (!flows().length) return { error: "등록된 보고 체계도가 없습니다." };
+    if (file.size > FILE_MAX) return { error: "25MB를 초과합니다." };
+    let an;
+    try { an = await P.analyze(file, { noImage: true }); } catch (e) { return { error: "PDF를 읽지 못했습니다." }; }
+    const phones = an.phones || [];
+    const m = P.matchFlow(flows(), { text: an.text, title: an.title, name: file.name, keys: phones.map(p => p.key) });
+    if (m.error) return { error: m.error };
+    const f = m.flow, rows = flowRows(f).map(r => Object.assign({}, r));
+    const hash = await P.hashOf(file);
+    const ver = an.ver || "";
+    const d = P.diffRows(rows, phones);
+    const verChg = !!ver && ver !== f.ver;
+    if (hash && f.fileHash === hash) return { n: 0, lines: [f.title + " — 같은 PDF가 이미 올라가 있습니다."], flowId: f.id };
+    if (ver && f.ver && ver < f.ver) return { error: f.title + ": 지금 판(Ver." + f.ver + ")보다 옛 판(Ver." + ver + ")입니다." };
+    const n = 1 + d.changed.length + d.added.length + (verChg ? 1 : 0);
+    const lines = [f.title + " — PDF · 미리보기 그림 교체" + (verChg ? " · Ver." + (f.ver || "-") + " → " + ver : ver ? " · Ver." + ver : "")]
+      .concat(phones.length ? numLines(d, rows) : ["번호를 읽지 못한 PDF입니다(스캔) — 연락처는 그대로 둡니다."],
+        f.fileUrl || f.imgUrl ? ["이전 PDF · 미리보기 그림은 저장소에서 지웁니다."] : []);
+    return { n, lines, flowId: f.id, phones, ver, hash, file,
+      summary: { flow: f.title, same: d.same.length, changed: d.changed.length, added: d.added.length, missing: d.missing.length, ver } };
+  }
+  async function applyPdf(p, up, fileName) {
+    const P = window.SemisFlowPdf;
+    const f = flows().find(x => x.id === p.flowId);
+    if (!f) return { error: "체계도를 찾지 못했습니다(그 사이 지워졌을 수 있음)." };
+    if (!up || !up.url) return { error: "PDF 원본을 보관하지 못했습니다." };
+    if (!p.file) return { error: "PDF 원본이 없습니다 — 다시 올려 주세요." };
+    let img = null;
+    try {
+      const an = await P.analyze(p.file);
+      if (an.image && an.thumb) {
+        const [a, b] = await Promise.all([SemisSync.uploadFile(an.image, "contacts"), SemisSync.uploadFile(an.thumb, "contacts")]);
+        img = { url: a.url, thumb: b.url, name: an.image.name };
+      }
+    } catch (e) { img = null; }
+    if (!img) { trashFiles([up.url]); return { error: "미리보기 그림을 만들지 못했습니다. 다시 해 주세요." }; }
+    const old = [f.fileUrl, f.imgUrl, f.thumbUrl];
+    if (!Array.isArray(f.rows)) f.rows = [];
+    const d = P.diffRows(f.rows, p.phones || []);
+    const got = mergeNums(f.rows, d);
+    f.fileUrl = up.url; f.fileName = fileName || up.name || "체계도.pdf";
+    f.imgUrl = img.url; f.thumbUrl = img.thumb; f.imgName = img.name;
+    if (p.ver) f.ver = p.ver;
+    if (p.hash) f.fileHash = p.hash; else delete f.fileHash;
+    trashFiles(old.filter(u => u && [f.fileUrl, f.imgUrl, f.thumbUrl].indexOf(u) < 0));
+    flowTab = f.id;
+    const nn = got.chg.length + got.fill.length + got.add.length;
+    return { lines: [f.title + " — PDF · 미리보기 그림 교체" + (f.ver ? " · Ver." + f.ver : "")]
+        .concat(nn ? ["번호 " + nn + "곳 반영" + (got.chg.length ? " — " + cut(got.chg, c => c.role + " " + c.num) : "")] : [],
+          d.missing.length ? ["PDF에 없는 번호 " + d.missing.length + "곳은 그대로 둠"] : []),
+      label: f.title + (f.ver ? " Ver." + f.ver : ""), go: [{ label: "비상연락망", route: "contacts" }],
+      result: { flow: f.title, ver: f.ver || "", changed: got.chg.length, filled: got.fill.length, added: got.add.length, kept: d.missing.length },
+      log: "flow-pdf " + f.id + (f.ver ? " " + f.ver : "") + " 번호 " + nn };
+  }
+  async function planSrc(file) {
+    const P = window.SemisFlowPdf, R = window.SemisDocRead;
+    if (!P || !R || !R.extract) return { error: "PPT를 읽을 수 없습니다." };
+    if (!flows().length) return { error: "등록된 보고 체계도가 없습니다." };
+    let text = "";
+    try { const x = await R.extract(file); text = String((x && x.text) || ""); } catch (e) { text = ""; }
+    if (!text.trim()) return { error: "PPT 글을 읽지 못했습니다." };
+    const m = P.matchFlow(flows(), { text, name: file.name, keys: P.keysOfText(text) });
+    if (m.error) return { error: m.error };
+    const f = m.flow, olds = srcDocs(f.id);
+    const ver = P.versionOf({ text, name: file.name });
+    /* 문서 일자 — 날짜가 없으면 판(YY.MM)의 1일, 그것도 없으면 오늘 */
+    const date = P.dateOf({ name: file.name, text }) || (ver ? "20" + ver.slice(0, 2) + "-" + ver.slice(3, 5) + "-01" : todayISO());
+    const verOf = (d) => { const m = /Ver\.(\d{2}\.\d{2})/.exec(String(d.note || "")); return m ? m[1] : ""; };
+    const newer = ver ? olds.find(d => verOf(d) > ver) : null;
+    if (newer) return { error: f.title + " 원본: 문서함에 더 새 판(Ver." + verOf(newer) + ")이 있습니다." };
+    if (olds.some(d => (d.files || []).some(x => x && x.name === file.name && Number(x.size) === Number(file.size)))) {
+      return { n: 0, lines: [f.title + " 원본 — 같은 파일이 이미 문서함에 있습니다."], flowId: f.id };
+    }
+    return { n: 1, flowId: f.id, ver, date, size: file.size,
+      lines: ["문서함 › 비상연락망 › 보고 체계도 원본 — " + f.title + (ver ? " Ver." + ver : "")]
+        .concat(olds.length ? ["이전 판 " + olds.length + "건은 목록에서 뺍니다(원본 파일은 저장소에 남음)."] : []),
+      summary: { flow: f.title, ver, replaced: olds.length } };
+  }
+  function applySrc(p, up, fileName) {
+    const f = flows().find(x => x.id === p.flowId);
+    if (!f) return { error: "체계도를 찾지 못했습니다(그 사이 지워졌을 수 있음)." };
+    if (!up || !up.url) return { error: "PPT 원본을 보관하지 못했습니다." };
+    if (!Array.isArray(D().docs)) D().docs = [];
+    const olds = srcDocs(f.id).map(d => d.id);
+    const doc = { id: uid("dk"), mod: SRC_MOD, grp: SRC_GRP, title: f.title + " 원본", date: p.date || todayISO(), ser: srcSer(f.id), org: "",
+      note: p.ver ? "Ver." + p.ver : "", ssi: false, mids: [], files: [{ name: fileName || up.name || "체계도.pptx", size: Number(up.size || p.size) || 0, url: up.url }],
+      src: "flow", at: new Date().toISOString(), by: nowName() };
+    D().docs.push(doc);
+    if (olds.length) {
+      if (window.SemisDocs && SemisDocs.dropOld) SemisDocs.dropOld(olds.map(id => ({ old: id, to: doc.id })));
+      else D().docs = D().docs.filter(d => olds.indexOf(d && d.id) < 0);
+    }
+    return { lines: p.lines, label: f.title + " 원본" + (p.ver ? " Ver." + p.ver : ""), go: [{ label: "비상연락망", route: "contacts" }],
+      result: { flow: f.title, ver: p.ver || "", replaced: olds.length }, log: "flow-src " + f.id };
+  }
+  (window.SemisImporters = window.SemisImporters || []).push({
+    id: "flow-pdf", label: "보고 체계도(PDF)", route: "contacts", mod: "contacts", min: 3, keys: [], folder: "contacts", noun: "PDF",
+    can: (name) => /\.pdf$/i.test(String(name || "")),
+    plan: (file) => planPdf(file), apply: applyPdf
+  }, {
+    id: "flow-src", label: "보고 체계도 원본(PPT)", route: "contacts", mod: "contacts", min: 3, keys: ["docs"], folder: "docs", noun: "PPT",
+    can: (name) => /\.pptx$/i.test(String(name || "")),
+    plan: (file) => planSrc(file), apply: applySrc
+  });
+  if (window.SemisDocs) SemisDocs.define(SRC_MOD, [{ id: SRC_GRP, label: "PPT 원본", short: "PPT 원본", aka: "보고 체계도 원본 파워포인트 비상연락망" }]);
 
   /* ── 모듈 렌더 ── */
   SeMIS.registerModule("contacts", {
@@ -885,6 +1090,7 @@
         wireBody(canWrite);
       };
       wireBody(canWrite);
+      sweep();
     }
   });
 
@@ -903,13 +1109,14 @@
     const addFlow = $("#ct-addflow");
     if (addFlow) addFlow.onclick = () => editFlow("");
     wireFlows(canWrite);
+    if (window.SemisDocs) SemisDocs.wire($("#ct-body"), () => SeMIS.renderView());
   }
 
   /* ── 외부 노출(테스트 겸용) ── */
   window.SemisContacts = { seedSections,
     telHref, smsHref, isMobile, matches, rowText,
     sections: secs, editSection,
-    flows, editFlow, openViewer, closeViewer, selectFlowTab, groupRows,
+    flows, editFlow, openViewer, closeViewer, selectFlowTab, groupRows, trashFiles, sweep, mergeNums, srcDocs,
     getFlowTab: () => flowTab, FLOW_DEFS,
     getQuery: () => query, setQuery: (q) => { query = String(q || ""); },
     setFlowTab: (id) => { flowTab = String(id || ""); }

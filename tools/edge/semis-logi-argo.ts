@@ -68,7 +68,9 @@ const SCHED_FIELDS = {
 const IMPORT_TARGETS: [string, number, string][] = [
   ["contacts", 3, "연락처 · 명단 · 인원 현황 표(업무 연락처 · 인원 관리 — 접수 카운터와 같은 대조)"],
   ["crisis", 3, "위기대응 조직표(팀 · 위기대응 업무 · 담당자(정))"],
-  ["us-rescreen", 3, "미주행 재보안검색 월 실적(MIX · THRU) — 빈 달 · 빈 칸만 채우고 다른 값은 덮어쓰지 않음"]
+  ["us-rescreen", 3, "미주행 재보안검색 월 실적(MIX · THRU) — 빈 달 · 빈 칸만 채우고 다른 값은 덮어쓰지 않음"],
+  ["flow-pdf", 3, "비상연락망 보고 체계도 PDF(보안 · 안전 · 위험물사고 — 그 체계도의 PDF · 미리보기 그림 교체 · 바뀐 번호 반영, 옛 파일은 지움)"],
+  ["flow-src", 3, "보고 체계도 원본 PPT(.pptx — 문서함 '보고 체계도 원본'에 최신판 보관)"]
 ];
 const NAMES = (description: string) => ({ type: "array", items: { type: "string" }, description });
 const TASK_FIELDS = {
@@ -140,10 +142,10 @@ function toolList(rank: number): Tool[] {
       input_schema: { type: "object", properties: { name: S("이름"), org: S("소속 · 부서 · 구역(같은 이름이 여럿일 때)"), email: S("이메일"), office: S("전화(사무실 · 직통)"),
         ext: S("내선"), mobile: S("휴대전화"), title: S("직급 · 직책") }, required: ["name"] } },
     { name: "file_check", min: 3,
-      description: "첨부 표 파일(엑셀)이 H:drive 어느 화면 자료인지, 반영하면 무엇이 바뀌는지 미리 본다(쓰지 않음). 결과 matches[] = target · label · changes(바뀔 수) · lines. 비면 화면에 넣을 표가 아님(문서 보관은 접수 카운터).",
+      description: "첨부 표 파일(엑셀) · 보고 체계도 PDF · 그 원본 PPT 가 H:drive 어느 화면 자료인지, 반영하면 무엇이 바뀌는지 미리 본다(쓰지 않음). 결과 matches[] = target · label · changes(바뀔 수) · lines. 비면 화면에 바로 넣을 파일이 아님(문서 보관은 접수 카운터).",
       input_schema: { type: "object", properties: { file: S("첨부 id(f1 …) — 앞 질문의 첨부도 가능") }, required: ["file"] } },
     { name: "file_import", min: 3,
-      description: "첨부 표 파일을 해당 화면에 반영한다. 숫자 · 이름은 화면이 파일에서 직접 읽어 지금 자료와 대조한다(옮겨 적지 않음). 화면이 실행 전에 확인 카드(바뀌는 것 · 저장할 곳)를 띄운다. target: " +
+      description: "첨부 표 파일 · 보고 체계도 PDF · 원본 PPT 를 해당 화면에 반영한다. 숫자 · 이름은 화면이 파일에서 직접 읽어 지금 자료와 대조한다(옮겨 적지 않음). 화면이 실행 전에 확인 카드(바뀌는 것 · 저장할 곳)를 띄운다. target: " +
         IMPORT_TARGETS.filter((x) => x[1] <= rank).map((x) => x[0] + " = " + x[2]).join(" · ") + ". target 을 비우면 맞는 화면을 찾는다(여럿이면 candidates 를 돌려줌)." +
         " months = 미주행 재보안검색에서 그 달만(YYYY-MM, 사용자가 달을 말했을 때)." + " keep_missing true = 연락처 · 명단에서 파일에 없는 사람을 지우거나 퇴직 처리하지 않음(사용자가 그렇게 말했을 때).",
       input_schema: { type: "object", properties: { file: S("첨부 id(f1 …) — 앞 질문의 첨부도 가능"),
@@ -180,7 +182,7 @@ function staticSystem(rank: number): string {
 - 할 일(Task 관리)은 task_* 로 합니다. 날짜는 [지금] 기준 YYYY-MM-DD, 담당 · 관련 팀은 사용자가 말한 이름 그대로 넣습니다. 일정(시간이 정해진 모임)인지 할 일(누가 해야 할 일)인지 헷갈리면 한 문장으로 묻습니다.
 - 실행이 끝나면 무엇을 어디에 했는지 한두 문장으로 말합니다. 화면에 결과 카드와 '되돌리기' 단추가 함께 나옵니다.
 - 사용자 메시지의 [첨부 f1: …] 를 원본으로 보관하려면 도구의 file 에 그 id 를 넣습니다. 이수증 → training_record, 보관 문서 → doc_shelve, 점검 결과 지적사항 → audit_findings_add, 특별보안검색 활동보고서(또는 빠졌던 수출신고필증) → special_report(보고서 칸을 읽어 넣고, 따로 저장 · 연결 · 일정 처리를 묻지 않습니다).
-- 엑셀 표(미주행 재보안검색 실적 · 연락처 · 명단 · 인원 현황 · 위기대응 조직표)를 주며 넣어(반영해) 달라고 하면 숫자 · 이름을 읽어 옮겨 적지 말고 file_import 에 그 첨부 id 를 넣습니다(앞 질문의 첨부도 됩니다). 사용자가 무엇을 할지 말하지 않고 표를 첨부하면 file_check 로 어느 화면 자료인지 · 무엇이 바뀌는지 본 뒤 한두 문장으로 알리고 반영할지 묻습니다. 결과에 덮어쓰지 않은 칸 · 알림이 있으면 함께 알려 줍니다.`
+- 엑셀 표(미주행 재보안검색 실적 · 연락처 · 명단 · 인원 현황 · 위기대응 조직표)나 비상연락망 보고 체계도 PDF · 그 원본 PPT 를 주며 넣어(반영 · 교체 · 보관해) 달라고 하면 숫자 · 이름을 읽어 옮겨 적지 말고 file_import 에 그 첨부 id 를 넣습니다(앞 질문의 첨부도 됩니다). 사용자가 무엇을 할지 말하지 않고 그런 파일을 첨부하면 file_check 로 어느 화면 자료인지 · 무엇이 바뀌는지 본 뒤 한두 문장으로 알리고 반영할지 묻습니다. 결과에 덮어쓰지 않은 칸 · 알림이 있으면 함께 알려 줍니다.`
     : `[자료 등록 · 수정]
 - 이 계정은 조회 · 안내만 할 수 있습니다. 등록 · 수정 요청에는 안전보안파트(hq) 이상이 할 수 있다고 알리고 해당 화면을 안내합니다.`;
   return `당신은 '아르고(Argo)'입니다. 에어제타 인천화물팀 안전보안 종합정보 플랫폼 H:drive(별칭 ARGOS)의 AI 도우미이고, 밤새 화물터미널을 지키는 부엉이 경비대원 캐릭터입니다.

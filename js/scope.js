@@ -37,7 +37,7 @@
     serp:           { view: 2, own: ["serp", "serpRuns"], ref: ["contacts", "phonebook", "fleet", "docs"], files: { crisis: "own", contacts: "ref", docs: "ref" } },
     threat:         { view: 2, own: ["threat", "threatRuns", "threatChecks"], files: { threat: "own" } },
     phonebook:      { view: 2, own: ["phonebook"] },
-    contacts:       { view: 2, own: ["contacts"], files: { contacts: "own" } },
+    contacts:       { view: 2, own: ["contacts", "docs"], files: { contacts: "own", docs: "own", "docs-ssi": "own" } },
     crisis:         { view: 2, own: ["crisis"], ref: ["contacts", "phonebook"], files: { crisis: "own" } },
     roster:         { view: 2, own: ["roster"], ref: ["partners"] },
     "reg-sec":      { view: 2, own: ["regulations", "docs"], files: { regs: "own", "regs-diff": "own", docs: "own", "docs-ssi": "own" } },
