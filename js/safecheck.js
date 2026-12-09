@@ -434,13 +434,40 @@
     return Array.from(m.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko")).map(x => x[0]);
   }
   /* 사진 칸 — st.p[k] 배열을 그리고 고친다. 올리는 중인 사진은 st.busy 로 센다 */
+  const PASTE_KEY = /Mac|iPhone|iPad/i.test((typeof navigator !== "undefined" && (navigator.platform || navigator.userAgent)) || "") ? "⌘V" : "Ctrl+V";
   function slotsHTML(st, k) {
-    const ps = st.p[k], wait = st.wait[k] || 0;
-    return `<div class="skc-slots" data-slots="${k}">
+    const ps = st.p[k], wait = st.wait[k] || 0, room = ps.length + wait < MAXP;
+    return `<div class="skc-slots${st.tgt === k ? " is-tgt" : ""}" data-slots="${k}">
       ${ps.map((p, i) => `<div class="skc-slot has"><img src="${esc(p.th || p.url)}" alt="${esc(SLOT_NAME[k] + " " + (i + 1))}"><button type="button" class="skc-rm" data-skcrm="${k}|${i}" aria-label="${esc(SLOT_NAME[k] + " " + (i + 1))} 빼기">${icon("x", 14)}</button></div>`).join("")}
       ${Array.from({ length: wait }, () => '<div class="skc-slot is-busy" role="status"><span class="cfe-spin" aria-hidden="true"></span><span class="sr-only">올리는 중</span></div>').join("")}
-      ${ps.length + wait < MAXP ? `<button type="button" class="skc-slot add" data-skcadd="${k}">${icon("image", 20)}<span>사진</span></button>` : ""}
+      ${room ? `<button type="button" class="skc-slot add" data-skcadd="${k}">${icon("image", 20)}<span>사진</span></button>
+      <button type="button" class="skc-slot add skc-pst" data-skcpaste="${k}" aria-label="${esc(SLOT_NAME[k])} 붙여넣기(클립보드)">${icon("clipboard", 20)}<span>붙여넣기</span></button>
+      <span class="skc-dz" aria-hidden="true">끌어 놓기 · ${PASTE_KEY}</span>` : ""}
       <input type="file" accept="image/*" multiple hidden data-skcfile="${k}"></div>`;
+  }
+  /* 붙여넣기 · 끌어 놓기 — 문서 전체에서 한 번만 듣고, 지금 열린 점검 입력 창(curPhoto)에 넘김(창 내용이 바뀌면 끊김).
+     창 안 어디에 놓거나 붙여도 받음: 사진 칸 위 = 그 칸, 그 밖 = 마지막에 누른 칸(테두리 표시) */
+  let curPhoto = null;
+  const livePhoto = () => { if (curPhoto && !curPhoto.root.isConnected) curPhoto = null; return curPhoto; };
+  function imgFiles(dt) {
+    if (!dt) return [];
+    let out = Array.from(dt.files || []);
+    if (!out.length) out = Array.from(dt.items || []).filter(it => it && it.kind === "file").map(it => it.getAsFile()).filter(Boolean);
+    return out.filter(f => /^image\//.test(f.type || "") || isImgName(f.name));
+  }
+  const dragHasData = (dt) => !!dt && Array.from(dt.types || []).some(t => t === "Files" || t === "text/uri-list");   // 글자 끌기는 그대로
+  if (typeof document !== "undefined") {
+    document.addEventListener("paste", (e) => {
+      const c = livePhoto();
+      if (!c) return;
+      const fl = imgFiles(e.clipboardData);
+      if (!fl.length) return;                 // 글자 붙여넣기는 그대로
+      e.preventDefault();
+      c.add(fl, e.target);
+    });
+    document.addEventListener("dragover", (e) => { const c = livePhoto(); if (!c || !dragHasData(e.dataTransfer)) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; c.hover(e.target); });
+    document.addEventListener("dragleave", (e) => { const c = livePhoto(); if (c && !e.relatedTarget) c.hover(null); });
+    document.addEventListener("drop", (e) => { const c = livePhoto(); if (!c || !dragHasData(e.dataTransfer)) return; e.preventDefault(); c.hover(null); c.drop(e.dataTransfer, e.target); });
   }
   function stageHTML(st, k, lb) {
     const s = st.s[k];
@@ -463,7 +490,8 @@
       s: { r1: fromStage("r1"), r2: fromStage("r2") },
       on2: !!(c && stageOf(c, "r2")) || opt.focus === "r2",
       on1: true,
-      wait: { p0: 0, r1: 0, r2: 0 }, jobs: []
+      wait: { p0: 0, r1: 0, r2: 0 }, jobs: [],
+      tgt: opt.focus === "r1" || opt.focus === "r2" ? opt.focus : "p0"   // 붙여넣기 · 끌어 놓기 기본 칸
     };
     const v = { date: c ? c.date : (base.date || todayISO()), who: c ? c.who || "" : (base.who || ""), cat: c ? c.cat || "산업안전" : (base.cat || "산업안전"),
       kind: c && kindById(c.kind) ? c.kind : "", text: c ? norm(c.text) : "" };
@@ -481,7 +509,7 @@
       <div class="skc-quick">${[["오늘", t], ["어제", addDays(t, -1)]].map(([lb, d]) => `<button type="button" class="skc-qb" data-skcday="${d}">${lb}</button>`).join("")}
         ${whos.length ? '<span class="skc-qs" aria-hidden="true"></span>' : ""}${whos.slice(0, 6).map(x => `<button type="button" class="skc-qb" data-skcwho="${esc(x)}">${esc(x)}</button>`).join("")}</div>
       <div class="form-row"><label for="skc-text">점검내용</label><textarea id="skc-text" rows="3" maxlength="1000" placeholder="지적 사항과 위험 요인">${esc(v.text)}</textarea></div>
-      <div class="skc-fs"><div class="skc-fs-h">지적 사진</div><div data-slotbox="p0">${slotsHTML(st, "p0")}</div></div>
+      <div class="skc-fs" data-zone="p0"><div class="skc-fs-h">지적 사진<span class="skc-fs-hint">끌어 놓기 · ${PASTE_KEY} 붙여넣기 — 테두리 칸으로</span></div><div data-slotbox="p0">${slotsHTML(st, "p0")}</div></div>
       <div id="skc-stages"></div>
       </div>
       <div class="modal-actions">${c ? '<button type="button" class="link-btn danger" data-act="del">삭제</button><span class="spacer" style="flex:1"></span>' : ""}
@@ -533,9 +561,36 @@
       if (add && inp) add.onclick = () => inp.click();
       if (inp) inp.onchange = () => { const fl = Array.from(inp.files || []); inp.value = ""; addFiles(k, fl); };
       $$("[data-skcrm]", h).forEach(b => b.onclick = () => { st.p[k].splice(Number(b.dataset.skcrm.split("|")[1]), 1); paintSlots(k); });
-      h.ondragover = (e) => { e.preventDefault(); h.classList.add("is-drop"); };
-      h.ondragleave = () => h.classList.remove("is-drop");
-      h.ondrop = (e) => { e.preventDefault(); h.classList.remove("is-drop"); addFiles(k, e.dataTransfer && e.dataTransfer.files); };
+      const pb = $(`[data-skcpaste="${k}"]`, h);
+      if (pb) pb.onclick = () => { setTgt(k); pasteFrom(k); };
+    }
+    /* 붙여넣기 단추 — 클립보드 읽기(브라우저가 허락을 물을 수 있음). 못 읽으면 단축키 안내 */
+    async function pasteFrom(k) {
+      const cb = navigator.clipboard;
+      if (!cb || !cb.read) { toast("이 브라우저에서는 단추로 붙여넣을 수 없습니다 — " + PASTE_KEY + " 를 누르세요.", true); return; }
+      let fl = [];
+      try {
+        const items = await cb.read();
+        for (const it of items) {
+          const ty = (it.types || []).find(x => /^image\//.test(x));
+          if (!ty) continue;
+          const b = await it.getType(ty), nm = "clipboard_" + Date.now() + "." + (ty.split("/")[1] || "png").replace("jpeg", "jpg");
+          try { fl.push(new File([b], nm, { type: ty })); } catch (e) { b.name = nm; fl.push(b); }
+        }
+      } catch (e) { toast("클립보드를 읽지 못했습니다 — " + PASTE_KEY + " 를 누르세요.", true); return; }
+      if (!fl.length) { toast("클립보드에 사진이 없습니다. 사진을 복사(캡처)한 뒤 다시 누르세요.", true); return; }
+      addFiles(k, fl);
+    }
+    const zoneOf = (el) => {
+      if (!el || !el.closest || !box.contains(el)) return "";
+      const sg = el.closest("[data-stage]");
+      if (sg) return sg.dataset.stage;
+      return el.closest('[data-zone="p0"]') ? "p0" : "";
+    };
+    function setTgt(k) {
+      if (!k) return;
+      st.tgt = k;
+      $$("[data-slots]", box).forEach(h => h.classList.toggle("is-tgt", h.dataset.slots === k));
     }
     function wireStages() {
       $$("[data-skcon]", box).forEach(b => b.onclick = () => { if (b.dataset.skcon === "r1") st.on1 = true; else st.on2 = true; paintStages(); const d = $("#skc-" + b.dataset.skcon + "-note"); if (d) d.focus(); });
@@ -550,14 +605,20 @@
     }
     wireSlots("p0");
     paintStages();
-    /* 붙여넣기(캡처 사진) — 포커스가 있는 칸, 없으면 지적 사진 */
-    box.addEventListener("paste", (e) => {
-      const items = Array.from((e.clipboardData && e.clipboardData.files) || []);
-      if (!items.length) return;
-      const fs = e.target && e.target.closest ? e.target.closest("[data-stage]") : null;
-      e.preventDefault();
-      addFiles(fs ? fs.dataset.stage : "p0", items);
-    });
+    const root = $(".skc-form", box);
+    root.addEventListener("pointerdown", (e) => setTgt(zoneOf(e.target)));
+    root.addEventListener("focusin", (e) => setTgt(zoneOf(e.target)));
+    curPhoto = {
+      root,
+      add: (fl, target) => addFiles(zoneOf(target) || st.tgt, fl),
+      hover: (target) => { const k = target ? zoneOf(target) || st.tgt : ""; $$("[data-slots]", box).forEach(h => h.classList.toggle("is-drop", h.dataset.slots === k)); },
+      drop: (dt, target) => {
+        const fl = imgFiles(dt);
+        if (fl.length) { const k = zoneOf(target) || st.tgt; setTgt(k); addFiles(k, fl); return; }
+        if (dt && Array.from(dt.files || []).length) { toast("사진 파일만 올릴 수 있습니다.", true); return; }
+        toast("웹 페이지의 그림은 바로 넣을 수 없습니다 — 파일로 저장해 끌어 놓거나, 그림 복사 후 " + PASTE_KEY + " 로 붙여넣으세요.", true);
+      }
+    };
     $$("[data-skcday]", box).forEach(b => b.onclick = () => { $("#skc-date").value = b.dataset.skcday; });
     $$("[data-skcwho]", box).forEach(b => b.onclick = () => { $("#skc-who").value = b.dataset.skcwho; });
     $("#modal-box [data-act=cancel]").onclick = closeModal;
@@ -664,20 +725,29 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
       setTimeout(() => { try { fr.remove(); } catch (e) { /* 이미 닫힘 */ } }, 120000);
     } catch (e) { toast("인쇄 대화상자를 열 수 없습니다.", true); if (fr) try { fr.remove(); } catch (x) { /* noop */ } }
   }
-  function reportForm() {
+  /* 보고서 · 엑셀 창 — 기간(월 · 연) · 사진 넣기. mode "xlsx" = 엑셀이 주 단추 */
+  function reportForm(mode) {
+    const xl = mode === "xlsx";
     const ys = years().length ? years() : [todayISO().slice(0, 4)];
     const st = { kind: monF ? "m" : "y", y: yearF || ys[0], m: monF || todayISO().slice(5, 7), ph: true };
-    openModal(`<h3>보고서</h3>
+    const bx = `<button type="button" class="btn ${xl ? "btn-primary" : "btn-ghost"}" data-act="xlsx">${icon("down", 16)}<span>엑셀 내려받기</span></button>`;
+    const bp = `<button type="button" class="btn ${xl ? "btn-ghost" : "btn-primary"}" data-act="pdf">${icon("print", 16)}<span>PDF 보고서</span></button>`;
+    openModal(`<h3>${xl ? "엑셀 내려받기" : "보고서"}</h3>
       <div class="seg" role="group" aria-label="기간 단위">${[["m", "월"], ["y", "연"]].map(([k, lb]) => `<button type="button" class="seg-btn" data-skck="${k}" aria-pressed="${k === st.kind}">${lb}</button>`).join("")}</div>
       <div class="form-grid" id="skc-pfs"></div>
       <label class="skc-chk"><input type="checkbox" id="skc-pph" checked> 사진 넣기</label>
       <p class="skc-pinfo" id="skc-pinfo" aria-live="polite"></p>
-      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="cancel">닫기</button><button type="button" class="btn btn-primary" data-act="pdf">${icon("print", 16)}<span>PDF 보고서</span></button></div>`);
+      <p class="skc-pinfo skc-xinfo" id="skc-xinfo"></p>
+      <div class="skc-prog" id="skc-xprog" hidden><div class="skc-prog-t" id="skc-xprog-t" role="status"></div><div class="skc-prog-b"><i id="skc-xprog-i"></i></div></div>
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="cancel">닫기</button>${xl ? bp + bx : bx + bp}</div>`);
+    let busy = false;
     const period = () => periodOf(st.kind, st.y, st.m);
     const info = () => {
       const p = period(), a = agg(p.rows);
       $("#skc-pinfo").textContent = p.label + " · " + (a.n ? a.n + "건 (완료 " + a.done + " · 진행 " + a.prog + ")" : "점검 내역 없음");
-      $("#modal-box [data-act=pdf]").disabled = !a.n;
+      $("#skc-xinfo").textContent = "엑셀 = 가져온 엑셀과 같은 양식 · " + (st.kind === "y" ? st.y + "년 원본 + 1월~12월 시트" : Number(st.m) + "월 시트");
+      $("#modal-box [data-act=pdf]").disabled = busy || !a.n;
+      $("#modal-box [data-act=xlsx]").disabled = busy || !a.n;
     };
     const paint = () => {
       $("#skc-pfs").innerHTML = `<div class="form-row"><label for="skc-py">연도</label><select id="skc-py">${ys.map(y => `<option value="${y}"${y === st.y ? " selected" : ""}>${y}년</option>`).join("")}</select></div>`
@@ -687,11 +757,317 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
       $$("#modal-box [data-skck]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.skck === st.kind)));
       info();
     };
-    $$("#modal-box [data-skck]").forEach(b => b.onclick = () => { st.kind = b.dataset.skck; paint(); });
+    $$("#modal-box [data-skck]").forEach(b => b.onclick = () => { if (!busy) { st.kind = b.dataset.skck; paint(); } });
     paint();
     $("#skc-pph").onchange = () => { st.ph = $("#skc-pph").checked; };
-    $("#modal-box [data-act=cancel]").onclick = closeModal;
+    $("#modal-box [data-act=cancel]").onclick = () => { if (!busy) closeModal(); };
     $("#modal-box [data-act=pdf]").onclick = () => { const p = period(); closeModal(); printDoc(reportHTML(p, st.ph), TITLE + " 보고서"); };
+    $("#modal-box [data-act=xlsx]").onclick = async () => {
+      if (busy) return;
+      const p = period();
+      if (!p.rows.length) return;
+      busy = true; info();
+      $$("#modal-box [data-skck], #skc-py, #skc-pm, #skc-pph, #modal-box [data-act=cancel]").forEach(el => { el.disabled = true; });
+      const pg = $("#skc-xprog"), pt = $("#skc-xprog-t"), pi = $("#skc-xprog-i");
+      pg.hidden = false; pt.textContent = st.ph ? "사진 받는 중…" : "엑셀 만드는 중…";
+      try {
+        const res = await xlsxFile(p, st.ph, (n, t) => { pt.textContent = "사진 받는 중 " + n + " / " + t; pi.style.width = (n / Math.max(1, t) * 100).toFixed(1) + "%"; });
+        pt.textContent = "내려받는 중…";
+        saveBytes(res.u8, res.name);
+        closeModal();
+        toast("엑셀을 내려받았습니다 — " + res.name + (st.ph ? " · 사진 " + res.photos + "장" : "") + (res.fail ? " (못 받은 사진 " + res.fail + "장)" : ""), !!res.fail);
+      } catch (e) {
+        busy = false;
+        $$("#modal-box [data-skck], #skc-py, #skc-pm, #skc-pph, #modal-box [data-act=cancel]").forEach(el => { el.disabled = false; });
+        info();
+        pt.textContent = "엑셀을 만들지 못했습니다. 다시 시도하세요.";
+      }
+    };
+  }
+
+  /* ── 엑셀 내려받기 — 가져온 '안전점검 진행결과' 엑셀과 같은 양식.
+     연 = 'YYYY년 원본'(달별 요약 + 전체 목록) + 1월~12월 시트, 월 = 그 달 시트 하나.
+     칸 폭 · 줄 높이 · 색 · 머리줄 · 틀 고정 · 인쇄(A4 가로 · 폭 맞춤 · 머리줄 반복 · 쪽 번호)를 원본대로.
+     사진은 칸 위 그림(같은 사진은 파일 하나를 함께 씀). 1차 · 2차 칸 = (설명) · 개선완료/진행중 · ('26.11.17) — 사진이 있으면 글자는 오른쪽.
+     이 파일을 다시 가져오면 '이미 있음'으로 맞물린다 ── */
+  const XL_ORG = "인천화물서비스지점", XL_PART = "[안전보안파트]";
+  const XL_W = {
+    mon: [1.1640625, 5.5, 11.1640625, 7.33203125, 14.6640625, 37.33203125, 62, 29.83203125, 29.83203125],
+    src: [1.1640625, 11.6640625, 11.1640625, 7.33203125, 14.6640625, 37.33203125, 62, 29.83203125, 29.83203125, 29.83203125]
+  };
+  const XS = { TITLE: 1, HEAD12: 2, VAL12: 3, PCT12: 4, COLH: 5, NO: 6, DATE: 7, CG: 8, TXT: 9, PIC: 10, RES: 11, RESR: 12, NOW: 13, PICT: 14, RESW: 15, RESWR: 16,
+    SH_GRAY: 17, SH_GREEN: 18, SH_YEL: 19, SM: 20, S_GRAY_PCT: 21, S_GREEN_PCT: 22, S_YEL_PCT: 23 };
+  const EMU = 9525, ROW_PX = 122, ROW_MAX = 545, BOX_H = 112, LINE_PX = 20;   // 맑은 고딕 11pt 한 줄 ≈ 20px          // 91.5pt = 122px · 엑셀 줄 높이 한도 409pt
+  const colPx = (w) => Math.floor((256 * w + Math.floor(128 / 7)) / 256 * 7);   // 가져오기(sheetRecs)와 같은 셈
+  const xesc = (s) => String(s == null ? "" : s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F￾￿]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const serialOf = (iso) => (Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 864e5;
+  const yyd = (iso) => "('" + iso.slice(2, 4) + "." + Number(iso.slice(5, 7)) + "." + iso.slice(8, 10) + ")";
+  const twPx = (s) => Array.from(String(s || "")).reduce((n, ch) => n + (ch.charCodeAt(0) >= 0x1100 ? 15 : ch === " " ? 4 : 8), 0);   // 맑은 고딕 11pt 어림
+  const colName = (i) => String.fromCharCode(65 + i);
+  /* 낱말 사이에서만 줄을 나눔(다시 가져오면 줄바꿈 = 띄어쓰기라 설명이 그대로) */
+  function wrapWords(s, max) {
+    const out = [];
+    let cur = "";
+    norm(s).split(" ").filter(Boolean).forEach(w => { const t = cur ? cur + " " + w : w; if (cur && twPx(t) > max) { out.push(cur); cur = w; } else cur = t; });
+    if (cur) out.push(cur);
+    return out;
+  }
+  /* 그림 바이트 → { ext, w, h } — 엑셀이 바로 여는 JPEG · PNG · GIF 만(나머지는 null → JPEG 로 바꿈) */
+  function imgInfo(u8) {
+    if (!u8 || u8.length < 24) return null;
+    if (u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4E && u8[3] === 0x47) {
+      const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      return { ext: "png", w: dv.getUint32(16), h: dv.getUint32(20) };
+    }
+    if (u8[0] === 0x47 && u8[1] === 0x49 && u8[2] === 0x46) return { ext: "gif", w: u8[6] | (u8[7] << 8), h: u8[8] | (u8[9] << 8) };
+    if (u8[0] === 0xFF && u8[1] === 0xD8) {
+      let p = 2;
+      while (p + 8 < u8.length) {
+        if (u8[p] !== 0xFF) { p++; continue; }
+        const m = u8[p + 1];
+        if (m === 0xFF) { p++; continue; }
+        if (m === 0x01 || (m >= 0xD0 && m <= 0xD8)) { p += 2; continue; }
+        if (m === 0xD9 || m === 0xDA) break;
+        if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) return { ext: "jpeg", h: (u8[p + 5] << 8) | u8[p + 6], w: (u8[p + 7] << 8) | u8[p + 8] };
+        p += 2 + ((u8[p + 2] << 8) | u8[p + 3]);
+      }
+      return { ext: "jpeg", w: 0, h: 0 };
+    }
+    return null;
+  }
+  /* 사진 여러 장 → 칸 안 왼쪽부터 나란히(상자 boxW × BOX_H 안, 줄 가운데) */
+  function placePics(list, x0, boxW, rowPx) {
+    const n = list.length;
+    if (!n || boxW < 24) return [];
+    const gap = 4, slot = (boxW - gap * (n - 1)) / n;
+    let x = x0;
+    return list.map(pi => {
+      const w0 = pi.w || 4, h0 = pi.h || 3;
+      const s = Math.min(slot / w0, BOX_H / h0);
+      const w = Math.max(8, Math.round(w0 * s)), h = Math.max(8, Math.round(h0 * s));
+      const o = { url: pi.url, x: Math.round(x), y: Math.max(2, Math.round((Math.min(rowPx, ROW_PX + 40) - h) / 2)), w, h };
+      x += w + gap;
+      return o;
+    });
+  }
+  const picsOf = (ps, pics) => (pics ? ps.map(p => { const i = pics.get(p.url); return i ? { url: p.url, w: i.w, h: i.h } : null; }).filter(Boolean) : []);
+  /* 1차 · 2차 칸 → { text, lines, pw(사진 자리 폭), pics } */
+  function stageCellXl(s, cw, pics) {
+    if (!s) return { text: "", lines: 0, pw: 0, pics: [] };
+    const base = [ST[s.st].label].concat(s.date ? [yyd(s.date)] : []);
+    const ps = picsOf(s.photos, pics);
+    if (!ps.length) {
+      const nl = s.note ? wrapWords(s.note, cw - 16) : [];
+      return { text: nl.concat(base).join("\n"), lines: nl.length + base.length, pw: 0, pics: [] };
+    }
+    const bw = Math.max.apply(null, base.map(twPx));
+    const nl = s.note ? wrapWords(s.note, Math.min(Math.max(bw, 120), Math.round(cw * 0.6))) : [];
+    const tw = Math.max.apply(null, [bw].concat(nl.map(twPx)));
+    return { text: nl.concat(base).join("\n"), lines: nl.length + base.length, pw: Math.max(40, cw - tw - 18), pics: ps };
+  }
+  /* 시트 모델 — cells: 줄 → [[열 번호, { v, s, f }]] · hts: 줄 → pt · imgs: 그림 자리 */
+  function xlSheet(name, kind) { return { name, kind, cells: {}, hts: {}, merges: [], imgs: [], last: 0, view: {} }; }
+  function put(sh, ref, v, s, f) {
+    const m = /^([A-Z])(\d+)$/.exec(ref), r = Number(m[2]), c = m[1].charCodeAt(0) - 65;
+    (sh.cells[r] = sh.cells[r] || []).push([c, { v, s, f }]);
+    if (r > sh.last) sh.last = r;
+  }
+  /* 기록 줄 하나(번호 · 점검일 · 점검자 · 분류항목 · 점검내용 · 사진자료 · 1차 · 2차 [· 3차]) */
+  function recRow(sh, r, i, rec, pics) {
+    const src = sh.kind === "src", W = XL_W[sh.kind];
+    const g = colPx(W[6]), hw = colPx(W[7]), fw = colPx(W[5]);
+    const s1 = stageCellXl(stageOf(rec, "r1"), hw, pics), s2 = stageCellXl(stageOf(rec, "r2"), hw, pics);
+    const fLines = String(rec.text || "").split(/\n/).reduce((n, p) => n + Math.max(1, Math.ceil(twPx(norm(p)) / (fw - 12))), 0);
+    const px = Math.min(ROW_MAX, Math.max(ROW_PX, fLines * LINE_PX + 12, s1.lines * LINE_PX + 12, s2.lines * LINE_PX + 12));
+    sh.hts[r] = Math.round(px * 0.75 * 4) / 4;
+    put(sh, "B" + r, i + 1, src ? XS.NOW : XS.NO);
+    put(sh, "C" + r, isISO(rec.date) ? serialOf(rec.date) : "", XS.DATE);
+    put(sh, "D" + r, rec.who || "", XS.CG);
+    put(sh, "E" + r, rec.cat || "산업안전", XS.CG);
+    put(sh, "F" + r, String(rec.text || "").trim(), XS.TXT);
+    put(sh, "G" + r, "", src ? XS.PICT : XS.PIC);
+    put(sh, "H" + r, s1.text, s1.pics.length ? XS.RESR : XS.RES);
+    put(sh, "I" + r, s2.text, src ? (s2.pics.length ? XS.RESWR : XS.RESW) : (s2.pics.length ? XS.RESR : XS.RES));
+    if (src) put(sh, "J" + r, "", XS.RESW);
+    const p0 = picsOf(photosOf(rec.photos), pics);
+    [[6, p0, g - 8], [7, s1.pics, s1.pw], [8, s2.pics, s2.pw]].forEach(([c, list, bw]) => {
+      placePics(list, 4, bw, px).forEach(o => sh.imgs.push(Object.assign({ col: c, row: r - 1 }, o)));
+    });
+  }
+  function monthSheet(y, m, pics) {
+    const ym = y + "-" + pad(m), rs = list().filter(r => inYM(r, ym)).sort(byDate), a = agg(rs);
+    const sh = xlSheet(m + "월", "mon");
+    [1, 2, 3].forEach(r => { sh.hts[r] = 34.5; }); sh.hts[4] = 25.5;
+    put(sh, "B1", XL_ORG, XS.TITLE); put(sh, "C1", "", XS.TITLE); put(sh, "D1", "", XS.TITLE);
+    put(sh, "B2", XL_PART, XS.TITLE); put(sh, "C2", "", XS.TITLE); put(sh, "D2", "", XS.TITLE);
+    sh.merges.push("B1:D1", "B2:D2");
+    [["E1", "점검 월"], ["F1", "안전점검 건수(건)"], ["G1", "조치 완료 건수"], ["H1", "진행 건수"], ["I1", "당월 조치 완료율"]].forEach(([ref, v]) => put(sh, ref, v, XS.HEAD12));
+    const last = 4 + rs.length;
+    put(sh, "E2", m + "월", XS.VAL12);
+    put(sh, "F2", a.n, XS.VAL12, a.n ? "COUNTA(C5:C" + last + ")" : "");
+    put(sh, "G2", a.done, XS.VAL12);
+    put(sh, "H2", a.prog, XS.VAL12, "F2-G2");
+    put(sh, "I2", a.n ? a.done / a.n : "", XS.PCT12, a.n ? "G2/F2" : "");   // 원본 엑셀과 같은 식(조치 완료 ÷ 점검)
+    ["번호", "점검일", "점검자", "분류항목", "점검내용", "사진자료", "1차", "2차"].forEach((v, i) => put(sh, colName(i + 1) + "4", v, XS.COLH));
+    rs.forEach((rec, i) => recRow(sh, 5 + i, i, rec, pics));
+    sh.view = { freeze: 4, titles: "$4:$4", n: a.n };
+    return sh;
+  }
+  function sourceSheet(y, pics) {
+    const rs = list().filter(r => inY(r, y)).sort(byDate);
+    const sh = xlSheet(y + "년 원본", "src");
+    sh.hts[1] = 4.5; for (let r = 2; r <= 14; r++) sh.hts[r] = 17; sh.hts[15] = 34.5; sh.hts[16] = 25.5;
+    [["E2", "안전점검(건)", XS.SH_GRAY], ["F2", "조치 완료(건)", XS.SH_GREEN], ["G2", "조치 완료율(%)", XS.SH_GREEN], ["H2", "진행(건)", XS.SH_YEL], ["I2", "진행율(%)", XS.SH_YEL], ["J2", "당월 조치 완료율", XS.SH_GRAY]]
+      .forEach(([ref, v, s]) => put(sh, ref, v, s));
+    for (let m = 1; m <= 12; m++) {
+      const r = m + 2, a = agg(rs.filter(x => inYM(x, y + "-" + pad(m))));
+      put(sh, "D" + r, m + "월", XS.SM);
+      put(sh, "E" + r, a.n || "", XS.SH_GRAY);
+      put(sh, "F" + r, a.n ? a.done : "", XS.SH_GREEN);
+      put(sh, "G" + r, a.n ? a.done / a.n : "", XS.S_GREEN_PCT, a.n ? "F" + r + "/E" + r : "");
+      put(sh, "H" + r, a.n ? a.prog : "", XS.SH_YEL, a.n ? "E" + r + "-F" + r : "");
+      put(sh, "I" + r, a.n ? a.prog / a.n : "", XS.S_YEL_PCT, a.n ? "H" + r + "/E" + r : "");
+      put(sh, "J" + r, a.n ? a.done / a.n : "", XS.S_GRAY_PCT, a.n ? "F" + r + "/E" + r : "");   // 원본 엑셀과 같은 식(조치 완료 ÷ 점검)
+    }
+    ["번호", "점검일", "점검자", "분류항목", "점검내용", "사진자료", "1차", "2차", "3차"].forEach((v, i) => put(sh, colName(i + 1) + "16", v, XS.COLH));
+    rs.forEach((rec, i) => recRow(sh, 17 + i, i, rec, pics));
+    sh.view = { freeze: 0, titles: "$16:$16", n: rs.length };
+    return sh;
+  }
+  /* p = periodOf(…) → 시트 목록 */
+  function xlSheets(p, pics) {
+    if (p.kind === "m") return [monthSheet(p.ym.slice(0, 4), Number(p.ym.slice(5, 7)), pics)];
+    const out = [sourceSheet(p.y, pics)];
+    for (let m = 1; m <= 12; m++) out.push(monthSheet(p.y, m, pics));
+    return out;
+  }
+  const xlUrls = (p) => {
+    const s = new Set();
+    p.rows.forEach(r => { photosOf(r.photos).forEach(x => s.add(x.url)); ["r1", "r2"].forEach(k => { const g = stageOf(r, k); if (g) g.photos.forEach(x => s.add(x.url)); }); });
+    return Array.from(s);
+  };
+  const XL_STYLES = (() => {
+    const font = (b, sz) => `<font>${b ? "<b/>" : ""}<sz val="${sz}"/><color rgb="FF000000"/><name val="맑은 고딕"/><family val="3"/><charset val="129"/></font>`;
+    const fill = (rgb) => `<fill><patternFill patternType="solid"><fgColor rgb="FF${rgb}"/><bgColor indexed="64"/></patternFill></fill>`;
+    const bd = (st) => `<border><left style="${st}"><color indexed="64"/></left><right style="${st}"><color indexed="64"/></right><top style="${st}"><color indexed="64"/></top><bottom style="${st}"><color indexed="64"/></bottom><diagonal/></border>`;
+    const AL = { c: 'horizontal="center" vertical="center"', cw: 'horizontal="center" vertical="center" wrapText="1"', lw: 'horizontal="left" vertical="center" wrapText="1"', rw: 'horizontal="right" vertical="center" wrapText="1"' };
+    /* [숫자 서식, 글꼴, 채움, 테두리, 맞춤] — 글꼴 0 기본 11 · 1 굵게 11 · 2 굵게 12 · 3 12 · 4 9 / 채움 2 연두 · 3 하늘 · 4 회색 · 5 초록 · 6 노랑 · 7 흰색 / 테두리 1 가는 선 · 2 아주 가는 선 */
+    const X = [null, [0, 1, 2, 1, "c"], [0, 2, 2, 1, "cw"], [0, 3, 0, 1, "c"], [9, 3, 0, 1, "c"], [0, 1, 3, 1, "cw"], [0, 0, 0, 1, "c"], [14, 0, 2, 1, "c"], [0, 0, 2, 1, "c"],
+      [0, 0, 2, 1, "lw"], [0, 4, 2, 2, "lw"], [0, 0, 2, 1, "cw"], [0, 0, 2, 1, "rw"], [0, 0, 7, 1, "c"], [0, 0, 2, 1, "lw"], [0, 0, 7, 1, "cw"], [0, 0, 7, 1, "rw"],
+      [0, 1, 4, 1, "c"], [0, 1, 5, 1, "c"], [0, 1, 6, 1, "c"], [0, 1, 0, 1, "c"], [9, 1, 4, 1, "c"], [9, 1, 5, 1, "c"], [9, 1, 6, 1, "c"]];
+    const xfs = X.map(x => (x ? `<xf numFmtId="${x[0]}" fontId="${x[1]}" fillId="${x[2]}" borderId="${x[3]}" xfId="0"${x[0] ? ' applyNumberFormat="1"' : ""} applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${AL[x[4]]}/></xf>`
+      : '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'));
+    return `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="5">${font(false, 11)}${font(true, 11)}${font(true, 12)}${font(false, 12)}${font(false, 9)}</fonts>`
+      + `<fills count="8"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${["E2EFDA", "B4C6E7", "EDEDED", "A9D08E", "FFF2CC", "FFFFFF"].map(fill).join("")}</fills>`
+      + `<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>${bd("thin")}${bd("hair")}</borders>`
+      + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs>`
+      + `<cellStyles count="1"><cellStyle name="표준" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  })();
+  /* 시트 모델 + 사진(media) → zip 항목 */
+  function xlParts(sheets, pics, active) {
+    const XD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+    const NSM = "http://schemas.openxmlformats.org/spreadsheetml/2006/main", NSR = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", PR = "http://schemas.openxmlformats.org/package/2006/relationships";
+    const te = new TextEncoder(), parts = [], media = new Map();
+    const mediaOf = (url) => { if (!media.has(url)) { const pi = pics.get(url); media.set(url, { name: "image" + (media.size + 1) + "." + pi.ext, data: pi.data }); } return media.get(url).name; };
+    sheets.forEach((sh, si) => {
+      const n = si + 1, W = XL_W[sh.kind];
+      let data = "";
+      const rows = Object.keys(Object.assign({}, sh.hts, sh.cells)).map(Number).sort((a, b) => a - b);
+      rows.forEach(r => {
+        const cs = (sh.cells[r] || []).slice().sort((a, b) => a[0] - b[0]);
+        const ht = sh.hts[r] ? ` ht="${sh.hts[r]}" customHeight="1"` : "";
+        data += `<row r="${r}"${ht}>${cs.map(([c, o]) => {
+          const ref = colName(c) + r, st = o.s ? ` s="${o.s}"` : "";
+          if (o.f) return `<c r="${ref}"${st}><f>${xesc(o.f)}</f>${o.v === "" || o.v == null ? "" : `<v>${o.v}</v>`}</c>`;
+          if (typeof o.v === "number") return `<c r="${ref}"${st}><v>${o.v}</v></c>`;
+          if (o.v === "" || o.v == null) return `<c r="${ref}"${st}/>`;
+          return `<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${xesc(o.v)}</t></is></c>`;
+        }).join("")}</row>`;
+      });
+      const lastCol = colName(W.length - 1), dim = "B1:" + lastCol + Math.max(sh.last, 2);
+      const sel = si === active ? ' tabSelected="1"' : "";
+      const pane = sh.view.freeze ? `<pane ySplit="${sh.view.freeze}" topLeftCell="A${sh.view.freeze + 1}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="B${sh.view.freeze + 1}" sqref="B${sh.view.freeze + 1}"/>` : '<selection activeCell="B2" sqref="B2"/>';
+      const src = sh.kind === "src";
+      const imgs = sh.imgs.filter(o => pics && pics.get(o.url));
+      parts.push({ name: `xl/worksheets/sheet${n}.xml`, text: XD + `<worksheet xmlns="${NSM}" xmlns:r="${NSR}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="${dim}"/>`
+        + `<sheetViews><sheetView showGridLines="0"${sel} zoomScale="75" zoomScaleNormal="75" workbookViewId="0">${pane}</sheetView></sheetViews>`
+        + `<sheetFormatPr baseColWidth="10" defaultColWidth="9" defaultRowHeight="91.5" customHeight="1"/>`
+        + `<cols>${W.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>`
+        + `<sheetData>${data}</sheetData>${sh.merges.length ? `<mergeCells count="${sh.merges.length}">${sh.merges.map(m => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>` : ""}`
+        + `<printOptions horizontalCentered="1"/>`
+        + (src ? '<pageMargins left="0.63" right="0.24" top="0.32" bottom="0.32" header="0.16" footer="0.16"/>' : '<pageMargins left="0.63" right="0.63" top="0.79" bottom="0.4" header="0.16" footer="0.16"/>')
+        + `<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;C&amp;P/&amp;N</oddFooter></headerFooter>`
+        + (imgs.length ? '<drawing r:id="rId1"/>' : "") + `</worksheet>` });
+      if (!imgs.length) return;
+      parts.push({ name: `xl/worksheets/_rels/sheet${n}.xml.rels`, text: XD + `<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${NSR}/drawing" Target="../drawings/drawing${n}.xml"/></Relationships>` });
+      const rid = new Map(), rels = [];
+      const anchors = imgs.map((o, k) => {
+        const mn = mediaOf(o.url);
+        if (!rid.has(mn)) { rid.set(mn, "rId" + (rid.size + 1)); rels.push(`<Relationship Id="${rid.get(mn)}" Type="${NSR}/image" Target="../media/${mn}"/>`); }
+        const nm = (o.col === 6 ? "지적 사진" : o.col === 7 ? "1차 사진" : "2차 사진") + " " + (o.row + 1) + "행";
+        return `<xdr:oneCellAnchor><xdr:from><xdr:col>${o.col}</xdr:col><xdr:colOff>${o.x * EMU}</xdr:colOff><xdr:row>${o.row}</xdr:row><xdr:rowOff>${o.y * EMU}</xdr:rowOff></xdr:from><xdr:ext cx="${o.w * EMU}" cy="${o.h * EMU}"/>`
+          + `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${k + 2}" name="${xesc(nm)}" descr="${xesc(nm)}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>`
+          + `<xdr:blipFill><a:blip r:embed="${rid.get(mn)}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${o.w * EMU}" cy="${o.h * EMU}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`;
+      });
+      parts.push({ name: `xl/drawings/drawing${n}.xml`, text: XD + `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${NSR}">${anchors.join("")}</xdr:wsDr>` });
+      parts.push({ name: `xl/drawings/_rels/drawing${n}.xml.rels`, text: XD + `<Relationships xmlns="${PR}">${rels.join("")}</Relationships>` });
+    });
+    const names = sheets.map(s => s.name);
+    const exts = Array.from(new Set(Array.from(media.values()).map(m => m.name.split(".").pop())));
+    const head = [
+      { name: "[Content_Types].xml", text: XD + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${exts.map(e => `<Default Extension="${e}" ContentType="image/${e}"/>`).join("")}<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}${parts.filter(p => /^xl\/drawings\/drawing\d+\.xml$/.test(p.name)).map(p => `<Override PartName="/${p.name}" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
+      { name: "_rels/.rels", text: XD + `<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${NSR}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+      { name: "xl/workbook.xml", text: XD + `<workbook xmlns="${NSM}" xmlns:r="${NSR}"><bookViews><workbookView activeTab="${active}"/></bookViews><sheets>${names.map((nm, i) => `<sheet name="${xesc(nm)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>`
+        + `<definedNames>${sheets.map((s, i) => `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${xesc(s.name.replace(/'/g, "''"))}'!${s.view.titles}</definedName>`).join("")}</definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>` },
+      { name: "xl/_rels/workbook.xml.rels", text: XD + `<Relationships xmlns="${PR}">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${NSR}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="${NSR}/styles" Target="styles.xml"/></Relationships>` },
+      { name: "xl/styles.xml", text: XD + XL_STYLES }
+    ];
+    return head.concat(parts).map(p => ({ name: p.name, data: te.encode(p.text) }))
+      .concat(Array.from(media.values()).map(m => ({ name: "xl/media/" + m.name, data: m.data, store: true })));
+  }
+  /* 사진 받기(서명 주소 · 네 개씩) → Map(url → { data, ext, w, h }) */
+  async function xlFetch(urls, onStep) {
+    const FA = window.SemisFileAuth, map = new Map();
+    let i = 0, n = 0, fail = 0;
+    const one = async (u) => {
+      const src = FA && FA.resolve ? (await FA.resolve(u)) || u : u;
+      const r = await fetch(src);
+      if (!r || !r.ok) throw new Error("http");
+      let data = new Uint8Array(await r.arrayBuffer()), inf = imgInfo(data);
+      if (!inf) {   // HEIC · WebP 등 → JPEG
+        const b = await shrinkTo(await loadImg(new Blob([data])), BIG, 0.85);
+        data = new Uint8Array(await new Response(b).arrayBuffer()); inf = imgInfo(data);
+        if (!inf) throw new Error("fmt");
+      }
+      return Object.assign({ data }, inf);
+    };
+    const worker = async () => {
+      while (i < urls.length) {
+        const u = urls[i++];
+        try { map.set(u, await one(u)); } catch (e) { try { map.set(u, await one(u)); } catch (e2) { fail++; } }
+        n++; if (onStep) onStep(n, urls.length);
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    return { map, fail };
+  }
+  const xlName = (p) => "안전점검진행결과_" + (p.kind === "m" ? p.ym.slice(0, 4) + "_" + Number(p.ym.slice(5, 7)) + "월" : p.y) + ".xlsx";
+  /* p = periodOf(…) → { u8, name, photos, fail } */
+  async function xlsxFile(p, withPhotos, onStep) {
+    if (!window.SemisHwpx || !SemisHwpx.zip) throw new Error("zip");
+    const got = withPhotos ? await xlFetch(xlUrls(p), onStep) : { map: new Map(), fail: 0 };
+    const sheets = xlSheets(p, withPhotos ? got.map : null);
+    let active = 0;
+    if (p.kind === "y") { const lastM = p.rows.length ? Number(p.rows[p.rows.length - 1].date.slice(5, 7)) : 0; active = lastM || 0; }
+    const u8 = await SemisHwpx.zip(xlParts(sheets, got.map, active));
+    return { u8, name: xlName(p), photos: got.map.size, fail: got.fail, sheets: sheets.map(s => s.name) };
+  }
+  function saveBytes(u8, name) {
+    const blob = new Blob([u8], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = name; a.rel = "noopener";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
   /* ── 엑셀 가져오기 — '안전점검 진행결과' 엑셀(시트마다 번호 · 점검일 · 점검자 · 분류항목 · 점검내용 · 사진자료 · 1차 · 2차 머리줄).
@@ -732,10 +1108,13 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
       if (m[2] && m[3]) { const y = m[1].length === 2 ? 2000 + Number(m[1]) : Number(m[1]); date = y + "-" + pad(m[2]) + "-" + pad(m[3]); if (!isISO(date) || isNaN(Date.parse(date + "T00:00:00Z"))) date = ""; }
       s = norm(s.slice(0, m.index));
     }
-    let st = "prog";
-    if (/개선\s*완료|조치\s*완료|시정\s*완료|완료$/.test(s)) st = "done";
-    else if (/^안전\s*교육/.test(s)) st = "done";
-    const note = norm(s.replace(/\s*개선\s*완료\s*$/, ""));
+    let st = "prog", note;
+    if (/진행\s*중$/.test(s)) note = norm(s.replace(/\s*진행\s*중$/, ""));   // 내려받은 엑셀 — (설명) 진행중 (날짜)
+    else {
+      if (/개선\s*완료|조치\s*완료|시정\s*완료|완료$/.test(s)) st = "done";
+      else if (/^안전\s*교육/.test(s)) st = "done";
+      note = norm(s.replace(/\s*개선\s*완료\s*$/, ""));
+    }
     return { st, date, note: note === "개선완료" ? "" : note };
   }
   async function hashOf(u8) {
@@ -1093,10 +1472,12 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
     const canW = SeMIS.canEdit();
     root.innerHTML = ui.head({ title: TITLE, actions: (canW ? `<button type="button" class="btn btn-primary btn-sm" id="skc-add">${icon("plus", 16)}<span>점검 등록</span></button>` : "")
         + `<button type="button" class="btn btn-ghost btn-sm" id="skc-rep">${icon("doc", 16)}<span>보고서</span></button>`
+        + `<button type="button" class="btn btn-ghost btn-sm" id="skc-xls">${icon("down", 16)}<span>엑셀 내려받기</span></button>`
         + (canW ? `<button type="button" class="btn btn-ghost btn-sm ph-rare" id="skc-imp">${icon("up", 16)}<span>엑셀 가져오기</span></button>` : "") })
       + statsHTML() + dashHTML() + listCardHTML();
     const ad = $("#skc-add", root); if (ad) ad.onclick = () => form("");
-    $("#skc-rep", root).onclick = reportForm;
+    $("#skc-rep", root).onclick = () => reportForm("pdf");
+    $("#skc-xls", root).onclick = () => reportForm("xlsx");
     const im = $("#skc-imp", root); if (im) im.onclick = importForm;
     wire(root);
     markSeen();
@@ -1146,7 +1527,7 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
   window.SemisDeep[MOD] = () => { stF = ""; kindF = ""; q = ""; yearF = null; monF = null; };
   window.SemisSafeCheck = {
     KINDS, CATS, MAXP, autoKind, kindOf, stageOf, final, isDone, doneDate, leadDays, agg, monthly, parseResult, recKey,
-    readBook, planImport, importSummary, applyImport, importModal, toRec, reportHTML, period: periodOf, stats, uploadPhoto, form, view, openCompare, closeCompare: cmpClose, todayData, todaySub,
+    readBook, planImport, importSummary, applyImport, importModal, toRec, reportHTML, period: periodOf, reportForm, imgInfo, xlSheets, xlsxFile, xlName, stats, uploadPhoto, form, view, openCompare, closeCompare: cmpClose, todayData, todaySub,
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
     setState(o) { o = o || {}; if (o.yearF !== undefined) yearF = o.yearF; if (o.monF !== undefined) monF = o.monF; if (o.stF !== undefined) stF = o.stF; if (o.kindF !== undefined) kindF = o.kindF; if (o.q !== undefined) q = o.q; },
     get state() { return { yearF, monF, stF, kindF, q }; }
