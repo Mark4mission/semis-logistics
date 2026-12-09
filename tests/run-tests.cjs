@@ -11411,6 +11411,75 @@ function makeServer(opts = {}) {
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
+    t("SB14 예약 등록 → 일정관리: 예정이면 회색 · 담당 · 시각 = 출발 · 나머지는 메모 · 고치면 따라감 · 취소 · 삭제면 지움 · 사람이 적은 일정이 있으면 안 만듦 · 지운 일정은 되살리지 않음 · 완료 등록 · 보고서 예약은 안 만듦 · 마침", () => {
+      const e = lkEnv(); const B = e.w.SemisSpBook, D = e.S.data;
+      D.schedules = [{ id: "m1", title: "[특별보안검색] QQQ", start: "2026-12-22", end: "2026-12-22", allDay: false, time: "10:00", color: "orange", memo: "", repeat: { freq: "none", until: "" }, done: false }];
+      go(e, "sp-book");
+      const set = (k, v) => { const el = q(e, "#sp-" + k); el.value = v; el.dispatchEvent(new e.w.Event("change", { bubbles: true })); };
+      const toastT = () => { const w = q(e, "#toast-wrap"), l = w && w.lastElementChild; return l ? l.textContent : ""; };
+      const add = (o) => { q(e, "#sp-add").click(); Object.keys(o).forEach(k => set(k, o[k])); clickOk(e); return D.spBook[D.spBook.length - 1]; };
+      const sOf = (r) => D.schedules.find(x => x.id === r.sched);
+      const n0 = D.schedules.length;
+      const r = add({ date: "2026-12-21", ref: "000 1111 1116", flight: "kj182/21dec", rap: "1", rkn: "2", agent: "ttt", shipper: "가상화주", region: "송도", dep: "10:30", note: "보세" });
+      const s = sOf(r);
+      ok(s && s.spb === r.id && D.schedules.length === n0 + 1, "일정 하나 · 서로 이음");
+      eq([s.title, s.color, s.assignee, s.start, s.end, s.allDay, s.time, s.done].join("|"), "[특별보안검색] TTT|gray|최상일|2026-12-21|2026-12-21|false|10:30|false");
+      eq(s.memo, "MAWB 000-11111116\n편명 KJ182/21DEC\n수량 RAP 1 · RKN 2\n화주 가상화주\n지역 송도\nICN 터미널 출발 10:30\n비고 보세", "메모 = 나머지");
+      ok(/일정관리에도 등록했습니다/.test(toastT()), toastT());
+      /* 출발이 없으면 종일 · 같은 날 같은 대리점이어도 예약마다 */
+      const r2 = add({ date: "2026-12-21", agent: "TTT", rkn: "1" });
+      ok(sOf(r2) && sOf(r2) !== s && sOf(r2).allDay && sOf(r2).time === "", "출발 없음 = 종일 · 다른 예약의 일정과 따로");
+      eq(B.schedOf(r).map(x => x.id).join() + "|" + B.schedOf(r2).map(x => x.id).join(), s.id + "|" + r2.sched, "마침 찾기 = 이은 일정");
+      /* 고치면 따라감(담당 · 색 · 사람이 바꾼 값은 그대로) */
+      s.assignee = "다른 사람"; s.reminders = ["0"];
+      q(e, '.sp-tbl tr[data-sp="' + r.id + '"]').click(); q(e, '#modal-box [data-act="edit"]').click();
+      set("date", "2026-12-23"); set("dep", "07:45"); set("shipper", ""); clickOk(e);
+      eq([s.start, s.end, s.time, s.allDay, s.assignee, s.reminders.join()].join("|"), "2026-12-23|2026-12-23|07:45|false|다른 사람|0", "날짜 · 시각 따라감");
+      ok(!/화주/.test(s.memo) && /일정관리 일정도 고쳤습니다/.test(toastT()), toastT());
+      q(e, '.sp-tbl tr[data-sp="' + r.id + '"]').click(); q(e, '#modal-box [data-act="edit"]').click(); clickOk(e);
+      ok(!/일정관리/.test(toastT()), "바뀐 것이 없으면 알림 없음: " + toastT());
+      /* 취소 → 지움, 다시 예정 → 다시 만듦 */
+      q(e, '.sp-tbl tr[data-sp="' + r.id + '"]').click(); q(e, '#modal-box [data-act="edit"]').click(); set("status", "cancel"); clickOk(e);
+      ok(!D.schedules.some(x => x.id === s.id) && !("sched" in r) && /일정을 지웠습니다/.test(toastT()), "취소 → 일정 지움");
+      q(e, '.sp-tbl tr[data-sp="' + r.id + '"]').click(); q(e, '#modal-box [data-act="edit"]').click(); set("status", "plan"); clickOk(e);
+      ok(sOf(r) && sOf(r).start === "2026-12-23" && sOf(r).assignee === "최상일", "다시 예정 → 다시 만듦");
+      /* 일정관리에서 지운 일정은 되살리지 않음 */
+      const sid = r.sched; D.schedules = D.schedules.filter(x => x.id !== sid);
+      q(e, '.sp-tbl tr[data-sp="' + r.id + '"]').click(); q(e, '#modal-box [data-act="edit"]').click(); set("dep", "08:00"); clickOk(e);
+      ok(!D.schedules.some(x => x.spb === r.id) && r.sched === sid, "지운 일정 되살리지 않음");
+      /* 삭제 → 그 일정도 */
+      const s2 = sOf(r2);
+      q(e, '.sp-tbl tr[data-sp="' + r2.id + '"]').click(); q(e, '#modal-box [data-act="edit"]').click(); q(e, '#modal-box [data-act="del"]').click();
+      ok(/일정관리 일정도 함께 지웁니다/.test(q(e, "#modal-box").textContent), "삭제 확인에 일정 안내"); clickOk(e);
+      ok(!D.spBook.includes(r2) && !D.schedules.includes(s2) && /일정관리 일정도 지웠습니다/.test(toastT()), "삭제 → 일정 지움");
+      ok(D.schedules.some(x => x.id === "m1"), "사람이 적은 일정은 그대로");
+      /* 사람이 적은 그 날 일정(같은 대리점 · 시각) → 안 만듦, 시각이 다르면 만듦 */
+      const n1 = D.schedules.length;
+      const r3 = add({ date: "2026-12-22", agent: "QQQ", dep: "10:00" });
+      ok(!r3.sched && D.schedules.length === n1 && /이미 있어 새로 만들지 않았습니다/.test(toastT()), toastT());
+      eq(B.schedOf(r3).map(x => x.id).join(), "m1", "마침은 사람이 적은 일정으로");
+      const r4 = add({ date: "2026-12-22", agent: "QQQ", dep: "15:00" });
+      ok(sOf(r4) && D.schedules.length === n1 + 1, "시각이 다르면 만듦");
+      /* 완료로 등록(지난 기록) · 취소로 등록 → 안 만듦 */
+      const r5 = add({ date: "2026-12-01", agent: "TTT", status: "done", arr: "12:00" });
+      const r6 = add({ date: "2026-12-24", agent: "TTT", status: "cancel" });
+      ok(!r5.sched && !r6.sched && D.schedules.length === n1 + 1, "완료 · 취소 등록은 일정 없음");
+      /* 완료 입력 → 이은 일정 마침 */
+      q(e, '.sp-tbl tr[data-sp="' + r4.id + '"]').click(); q(e, '#modal-box [data-act="done"]').click(); set("arr", "18:00"); clickOk(e);
+      ok(sOf(r4).done && /마침으로 바꿨습니다/.test(toastT()), "완료 입력 → 그 일정 마침: " + toastT());
+      /* 보고서로 생긴 예약은 안 만듦 */
+      const n2 = D.schedules.length, nb = D.spBook.length;
+      D.secCases.push({ id: "cx", type: "special", date: "2026-12-25", ref: "000-44444442", agent: "ZZZ", files: [] });
+      B.linkForm("cx"); q(e, '#modal-box input[value="_new"]').checked = true; clickOk(e);
+      ok(D.spBook.length === nb + 1 && D.schedules.length === n2 && !D.spBook[nb].sched, "보고서 → 새 예약 · 일정 없음");
+      /* 일정관리 쓰기 권한이 없으면 건드리지 않음 */
+      const mw = e.S.mayWrite; e.S.mayWrite = (k, l) => (k === "schedules" ? false : mw(k, l));
+      const r7 = add({ date: "2026-12-28", agent: "TTT" }); ok(!r7.sched && D.schedules.length === n2, "권한 없음 → 일정 없음");
+      e.S.mayWrite = mw;
+      go(e, "schedule"); ok(q(e, "#view").textContent.includes("[특별보안검색] QQQ"), "일정관리 화면에 보임");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
     t("SB06 서버 · 범위 · 위생: 권한표 spBook(2,3) · 메뉴 범위 · 검색 · 코드에 운송장 · 화주 실데이터 없음", () => {
       eq(ACL.spBook.join(","), "2,3");
       eq(JSON.stringify(SCOPE.MAP["sp-book"].own), '["spBook","docs"]');

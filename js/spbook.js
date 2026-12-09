@@ -1,6 +1,6 @@
 /* 특별보안검색 — 대리점 예약 신청 일정과 실시 내역(월별 건수 · ULD · 소요시간), 엑셀 · PDF 보고서 출력.
    SeMIS.data.spBook = [{ id, date, ref(MAWB), flight, loose, rap, rkn, agent, shipper, region, dep, arr(ICN 터미널 출발 · 도착 "HH:MM"),
-   status: "plan" | "done" | "cancel", note, at, who }] — 운송장 · 대리점 · 화주는 공용 DB 에만. 집계(건수 · ULD · 소요)는 완료만 센다.
+   status: "plan" | "done" | "cancel", note, at, who, sched?(예약 등록 때 만든 일정관리 일정 id — 일정 쪽 spb = 예약 id) }] — 운송장 · 대리점 · 화주는 공용 DB 에만. 집계(건수 · ULD · 소요)는 완료만 센다.
    활동보고서 = 보안 처리 대장(secCases)의 특별보안검색 기록 { sp: 예약 id | "none", docs: { rpt, res, exp }, dep, arr } — 예약과 이으면 화면 상태는
    서류 3종(활동보고서 · 검색 결과 · 수출신고필증)으로 정한다: 다 있으면 완료, 하나라도 없으면 미완료(저장된 status 는 사람이 넣은 값 그대로) */
 "use strict";
@@ -287,15 +287,26 @@
     const hit = (String(t).toUpperCase().match(/[A-Z][A-Z0-9-]{1,9}/g) || []).find(w => codes.has(w));
     return hit || "";
   }
-  function schedOf(r) {
+  const scheds = () => (Array.isArray(D().schedules) ? D().schedules : []);
+  /* 예약 등록 때 만든 일정(예약 sched = 일정 id, 일정 spb = 예약 id) */
+  const linkedSched = (r) => (r && r.sched ? scheds().find(e => e && e.id === r.sched) || null : null);
+  /* 사람이 적은 그 날 특별보안검색 일정 후보 — 다른 예약이 만든 일정 · 다른 대리점이 적힌 일정은 뺌 */
+  function schedCands(r) {
     const C = window.SemisCalendar;
     if (!r || !isISO(r.date)) return [];
-    const cs = (Array.isArray(D().schedules) ? D().schedules : []).filter(e => e && e.id && isISO(e.start) && !(C && C.isRepeat && C.isRepeat(e))
+    const cs = scheds().filter(e => e && e.id && isISO(e.start) && !(C && C.isRepeat && C.isRepeat(e))
+      && (!e.spb || e.spb === r.id)
       && e.start <= r.date && (isISO(e.end) && e.end >= e.start ? e.end : e.start) >= r.date
       && SCHED_RE.test(String(e.title || "") + " " + String(e.memo || "")) && !SCHED_NOT.test(String(e.title || "")));
     const ak = agentKey(r.agent);
-    const ok = cs.filter(e => { const m = mentionOf(String(e.title || "") + " " + String(e.memo || "")); return !m || !ak || m === ak; });
+    return cs.filter(e => { const m = mentionOf(String(e.title || "") + " " + String(e.memo || "")); return !m || !ak || m === ak; });
+  }
+  function schedOf(r) {
+    const own = linkedSched(r);
+    if (own) return [own];
+    const ok = schedCands(r);
     if (ok.length <= 1) return ok;
+    const ak = agentKey(r.agent);
     const byTime = ok.filter(e => hm(e.time) && hm(e.time) === hm(r.dep));
     if (byTime.length === 1) return byTime;
     const byAgent = ok.filter(e => ak && mentionOf(String(e.title || "") + " " + String(e.memo || "")) === ak);
@@ -312,6 +323,60 @@
     });
   }
   const schedNote = (evs) => (evs.length ? " 일정관리 '" + evs.map(e => e.title).join("' · '") + "'을 마침으로 바꿨습니다." : "");
+
+  /* ── 예약 등록 → 일정관리 일정(Mark 12-09: 회색 · 담당 최상일 · 나머지는 메모) ──
+     예정 예약을 '예약 등록' 창으로 저장하면 만들고, 고치면 따라 바꾸고, 취소 · 삭제하면 지운다.
+     활동보고서로 생긴 예약(접수 카운터 · 아르고 · 보안 처리 대장)은 실시 뒤라 만들지 않는다.
+     그 날 사람이 적은 특별보안검색 일정(같은 대리점 · 시각)이 있으면 새로 만들지 않고, 일정관리에서 지운 일정은 되살리지 않는다 */
+  const SCHED_WHO = "최상일";
+  const SCHED_COLOR = "gray";
+  const canSched = () => (SeMIS.mayWrite ? SeMIS.mayWrite("schedules", true) : true);
+  const schedTitle = (r) => "[특별보안검색] " + (r.agent || r.ref || r.shipper || "예약");
+  function schedMemo(r) {
+    const tm = r.dep || r.arr ? "ICN 터미널 출발 " + (r.dep || "?") + (r.arr ? " · 도착 " + r.arr : "") : "";
+    return [r.ref ? "MAWB " + r.ref : "", r.flight ? "편명 " + r.flight : "", qty(r) ? "수량 " + qty(r) : "",
+      r.shipper ? "화주 " + r.shipper : "", r.region ? "지역 " + r.region : "", tm, r.note ? "비고 " + r.note : ""].filter(Boolean).join("\n");
+  }
+  function fillSched(e, r) {
+    const t = hm(r.dep);
+    Object.assign(e, { title: schedTitle(r), memo: schedMemo(r), memoHtml: "", start: r.date, end: r.date, allDay: !t, time: t, timeEnd: "" });
+    return e;
+  }
+  /* 같은 날 · 같은 대리점 · 시각이 맞는(한쪽이라도 시각이 없으면 맞는 것으로) 사람이 적은 일정 */
+  const manualSched = (r) => schedCands(r).filter(e => !e.spb && (!hm(e.time) || !hm(r.dep) || hm(e.time) === hm(r.dep)));
+  /* 예약 하나의 일정을 맞춤 — "new" 만듦 · "upd" 고침 · "drop" 지움 · "manual" 사람이 적은 일정이 있어 안 만듦 · "" 할 일 없음 */
+  function schedSync(r) {
+    if (!r || !isISO(r.date) || !canSched()) return "";
+    if (!Array.isArray(D().schedules)) D().schedules = [];
+    const e = linkedSched(r);
+    if (stOf(r.status).id === "cancel") {
+      if (e) D().schedules = scheds().filter(x => x !== e);
+      delete r.sched;
+      return e ? "drop" : "";
+    }
+    if (e) {
+      const snap = () => JSON.stringify([e.title, e.memo, e.memoHtml, e.start, e.end, e.allDay, e.time, e.timeEnd]);
+      const b = snap();
+      fillSched(e, r);
+      return snap() !== b ? "upd" : "";
+    }
+    if (r.sched || stOf(r.status).id !== "plan") return "";
+    if (manualSched(r).length) return "manual";
+    const n = fillSched({ id: "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), priv: false, owner: "", autoDefer: false, autoExtend: false,
+      color: SCHED_COLOR, assignee: SCHED_WHO, vehicle: false, room: false, reminders: [], repeat: { freq: "none", until: "" }, plan: false,
+      done: false, doneFrom: "", doneDates: [], undoneDates: [], spb: r.id }, r);
+    D().schedules.push(n);
+    r.sched = n.id;
+    return "new";
+  }
+  /* 예약을 지울 때 그 예약이 만든 일정도 */
+  function schedDrop(r) {
+    const e = canSched() ? linkedSched(r) : null;
+    if (e) D().schedules = scheds().filter(x => x !== e);
+    return !!e;
+  }
+  const SCHED_MSG = { new: " 일정관리에도 등록했습니다.", upd: " 일정관리 일정도 고쳤습니다.", drop: " 일정관리 일정을 지웠습니다.",
+    manual: " 일정관리에 그 날 특별보안검색 일정이 이미 있어 새로 만들지 않았습니다." };
 
   function agg(rows) {
     const o = { n: rows.length, plan: 0, part: 0, done: 0, cancel: 0, rap: 0, rkn: 0, loose: 0, min: 0, minN: 0 };
@@ -547,7 +612,11 @@
     $("#sp-arr").addEventListener("change", () => { const s = $("#sp-status"); if ($("#sp-arr").value && s.value === "plan") s.value = "done"; });
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     const del = $("#modal-box [data-act=del]");
-    if (del) del.onclick = () => confirmModal("이 예약을 지울까요?", () => { D()[KEY] = list().filter(x => x !== c); SeMIS.save(); toast("지웠습니다."); SeMIS.renderView(); });
+    if (del) del.onclick = () => confirmModal("이 예약을 지울까요?" + (canSched() && linkedSched(c) ? " 이 예약으로 만든 일정관리 일정도 함께 지웁니다." : ""), () => {
+      D()[KEY] = list().filter(x => x !== c);
+      const dropped = schedDrop(c);
+      SeMIS.save(); toast("지웠습니다." + (dropped ? " 일정관리 일정도 지웠습니다." : "")); SeMIS.renderView();
+    });
     let warned = false;
     $("#modal-box [data-act=ok]").onclick = () => {
       const g = (k) => $("#sp-" + k).value;
@@ -561,8 +630,9 @@
       if (!Array.isArray(D()[KEY])) D()[KEY] = [];
       let cur = c;
       if (c) Object.assign(c, rec); else D()[KEY].push(cur = Object.assign({ id: uid() }, rec));
+      const sm = schedSync(cur);
       const evs = syncSchedule(cur.id);
-      SeMIS.save(); closeModal(); toast("저장했습니다." + schedNote(evs)); SeMIS.renderView();
+      SeMIS.save(); closeModal(); toast("저장했습니다." + (SCHED_MSG[sm] || "") + schedNote(evs)); SeMIS.renderView();
     };
   }
 
@@ -878,7 +948,7 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
   window.SemisDeep[MOD] = () => { stF = ""; monF = ""; q = ""; yearF = null; };
   window.SemisSpBook = {
     STATUS, hm, mawb, flt, mins, dur, agg, qty, shipKey, sameCargo, dupIds, period: periodOf, rowsIn: inPeriod, monthsIn, sheets: bookSheets, xlsx: xlsxBytes, parts: bookParts, reportHTML, stats,
-    DOCS, awbOk, agentKey, uldOf, linkScore, est, fromCase, docsOf, missText, linkForm, view, schedOf, syncSchedule,
+    DOCS, awbOk, agentKey, uldOf, linkScore, est, fromCase, docsOf, missText, linkForm, view, schedOf, syncSchedule, schedSync, schedDrop, linkedSched,
     docsByName, docsByText, classifyFile, docsFromFiles,
     /* 접수 카운터 · 보안 처리 대장이 쓰는 연결 도우미 — c 는 저장 전 보고서 값이어도 된다 */
     suggest(c) { return candidates(c, 1).slice(0, 8).map(x => ({ id: x.r.id, s: x.s, sure: x.s >= SURE, label: bookLabel(x.r) })); },
