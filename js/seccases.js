@@ -121,12 +121,12 @@
       <div class="form-row"><label>특별보안검색 예약</label>${ln ? `<span>${esc(B.label(ln.bid))} ${ln.auto ? ui.chip("자동 연결", "gray") : ""}</span>
         <button type="button" class="link-btn" data-act="spgo" data-bid="${esc(ln.bid)}">특별보안검색에서 보기</button>` : `<span class="cell-sub">${c.sp === "none" ? "연결하지 않음" : "연결된 예약 없음"}</span>`}</div>`;
   }
-  async function uploadInto(files, fl, done) {
+  async function uploadInto(files, fl, done, onAdd) {
     if (!window.SemisSync || !SemisSync.uploadFile) { toast("오프라인에서는 올릴 수 없습니다.", true); return; }
     for (const file of Array.from(fl || [])) {
       if (file.size > FILE_MAX) { toast(file.name + ": 50MB를 넘습니다.", true); continue; }
       toast("업로드 중: " + file.name);
-      try { const up = await SemisSync.uploadFile(file, "cases"); files.push({ name: up.name || file.name, size: up.size || file.size || 0, url: up.url }); }
+      try { const up = await SemisSync.uploadFile(file, "cases"); const ent = { name: up.name || file.name, size: up.size || file.size || 0, url: up.url }; files.push(ent); if (onAdd) onAdd(ent, file); }
       catch (e) { toast("올리지 못했습니다: " + file.name, true); }
     }
     if (done) done();
@@ -150,22 +150,63 @@
         <button type="button" class="btn btn-ghost btn-sm" id="sf-fbtn">${icon("link", 15)}<span>파일 첨부</span></button></div>
       <div class="modal-actions">${c ? '<button type="button" class="link-btn danger" data-act="del">삭제</button><span class="spacer" style="flex:1"></span>' : ""}
         <button type="button" class="btn btn-ghost" data-act="cancel">취소</button><button type="button" class="btn btn-primary" data-act="ok">저장</button></div>`, { wide: true });
-    $("#sf-type").onchange = () => { $("#sf-sp").hidden = $("#sf-type").value !== "special"; };
-    const paint2 = () => { $("#sf-files").innerHTML = fileChips(files, "sff"); $$("[data-sff]").forEach(b => b.onclick = () => { files.splice(Number(b.dataset.sff), 1); paint2(); }); };
+    /* 구성 서류 = 첨부가 정한다(첨부를 올리면 바로 판정). 첨부 판정이 없던 때의 기록 값은 판정 없는 첨부가 남아 있거나 첨부 없이 연 기록일 때 바탕으로 —
+       그냥 열어 저장해도 이전 기록이 미완료로 바뀌지 않게. 사람이 고친 값(docsHand)에는 그 뒤 새로 판정한 첨부만 더한다 */
+    const B = SB(), isSp = () => { const t = $("#sf-type"); return !!t && t.value === "special"; };
+    const hand0 = !!(c && c.docsHand), noFile0 = !!c && !(c.files || []).length, fresh = new Set(), failed = new Set(), jobs = [];
+    let touched = false, pend = 0;
+    const untagged = () => files.filter(x => !Array.isArray(x.doc));
+    const autoDocs = () => {
+      if (!B) return null;
+      const old = c ? B.docsOf(c) : null;
+      return hand0 ? B.docsFromFiles(files.filter(x => fresh.has(x)), old) : B.docsFromFiles(files, untagged().length || noFile0 ? old : null);
+    };
+    const handBox = (k) => $("#sf-d-" + k);
+    const curDocs = () => (touched ? { rpt: handBox("rpt").checked, res: handBox("res").checked, exp: handBox("exp").checked } : autoDocs());
+    const paintDocs = () => {
+      const box = $("#sf-docs");
+      if (!box || !B) return;
+      const d = curDocs(), un = untagged().length;
+      if (!touched) B.DOCS.forEach(([k]) => { handBox(k).checked = !!(d && d[k]); });
+      const marks = d ? B.DOCS.map(([k, lb]) => `<span class="sp-dm${d[k] ? " ok" : ""}">${icon(d[k] ? "check" : "x", 13)}<span>${esc(lb)}</span></span>`).join("") : "";
+      const nf = files.filter(x => failed.has(x)).length;
+      const why = pend ? "첨부를 읽는 중…" : nf ? "확인 못 한 첨부 " + nf + "개" : touched || hand0 ? "직접 고친 값" : !files.length && !d ? "보고서 · 첨부를 올리면 자동으로 확인합니다" : un && !d ? "첨부에서 확인하지 못했습니다" : "";
+      box.innerHTML = `<span class="sp-dms">${marks}</span>${why ? `<small class="sx-dw${pend ? " is-busy" : ""}">${esc(why)}</small>` : ""}`
+        + (un && !pend && !touched ? '<button type="button" class="link-btn" data-act="redoc">첨부로 확인</button>' : "")
+        + `<button type="button" class="link-btn" data-act="hdoc" aria-expanded="${!$("#sf-dhand").hidden}">서류 고치기</button>`;
+      box.querySelector("[data-act=hdoc]").onclick = () => { $("#sf-dhand").hidden = !$("#sf-dhand").hidden; paintDocs(); };
+      const rd = box.querySelector("[data-act=redoc]"); if (rd) rd.onclick = () => { untagged().forEach(x => tag(x, null)); };
+    };
+    function tag(ent, file) {
+      if (!B || !isSp()) return;
+      pend++; paintDocs();
+      const job = B.classifyFile(ent, file).then(r => { if (r) { ent.doc = r.doc; fresh.add(ent); failed.delete(ent); } else failed.add(ent); }).catch(() => failed.add(ent)).then(() => { pend--; paintDocs(); });
+      jobs.push(job);
+    }
+    if ($("#sf-dhand")) B.DOCS.forEach(([k]) => { handBox(k).onchange = () => { touched = true; paintDocs(); }; });
+    $("#sf-type").onchange = () => { $("#sf-sp").hidden = !isSp(); };
+    const paint2 = () => { $("#sf-files").innerHTML = fileChips(files, "sff"); $$("[data-sff]").forEach(b => b.onclick = () => { files.splice(Number(b.dataset.sff), 1); paint2(); }); paintDocs(); };
     paint2();
     $("#sf-fbtn").onclick = () => $("#sf-file").click();
-    $("#sf-file").onchange = () => { const fl = Array.from($("#sf-file").files || []); $("#sf-file").value = ""; uploadInto(files, fl, paint2); };
+    $("#sf-file").onchange = () => { const fl = Array.from($("#sf-file").files || []); $("#sf-file").value = ""; uploadInto(files, fl, paint2, tag); };
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     const del = $("#modal-box [data-act=del]");
     if (del) del.onclick = () => confirmModal("이 기록을 지울까요?", () => { D().secCases = list().filter(x => x !== c); SeMIS.save(); toast("지웠습니다."); SeMIS.renderView(); });
     let warned = false;
-    $("#modal-box [data-act=ok]").onclick = () => {
+    $("#modal-box [data-act=ok]").onclick = async (ev) => {
+      if (pend) {
+        const btn = ev.currentTarget, lb = btn.textContent;
+        btn.disabled = true; btn.textContent = "서류 확인 중…";
+        await Promise.all(jobs);
+        btn.disabled = false; btn.textContent = lb;
+        if (!btn.isConnected) return;
+      }
       const rec = { type: $("#sf-type").value, date: $("#sf-date").value || "", files: files.slice(), at: new Date().toISOString(), who: me() };
       ["ref", "flight", "pcs", "uld", "agent", "shipper", "region", "start", "end", "by", "result", "note", "chk"].forEach(k => { rec[k] = norm($("#sf-" + k).value); });
       let spPick = null;
       if (rec.type === "special" && $("#sf-dep")) {
         rec.dep = $("#sf-dep").value || ""; rec.arr = $("#sf-arr").value || "";
-        rec.docs = { rpt: $("#sf-d-rpt").checked, res: $("#sf-d-res").checked, exp: $("#sf-d-exp").checked };
+        rec.docs = curDocs(); rec.docsHand = touched || hand0;
         spPick = $("#sf-spb") ? $("#sf-spb").value : null;
       }
       if (!isISO(rec.date)) { toast("일자를 입력하세요.", true); return; }
@@ -173,6 +214,8 @@
       if (!Array.isArray(D().secCases)) D().secCases = [];
       const cur = c ? Object.assign(c, rec) : Object.assign({ id: uid() }, rec);
       if (!c) D().secCases.push(cur);
+      if (cur.docs === null) delete cur.docs;
+      if (!cur.docsHand) delete cur.docsHand;
       let evs = [];
       if (spPick !== null && SB()) {
         if (spPick === "_new") { const b = SB().fromCase(cur); if (!Array.isArray(D().spBook)) D().spBook = []; D().spBook.push(b); cur.sp = b.id; }
@@ -189,8 +232,7 @@
   function spFields(v, c) {
     const B = SB();
     if (!B) return "";
-    const d = B.docsOf(v) || { rpt: false, res: false, exp: false };
-    const ck = (k, lb) => `<label class="dk-ck"><input type="checkbox" id="sf-d-${k}"${d[k] ? " checked" : ""}><span>${esc(lb)}</span></label>`;
+    const ck = (k, lb) => `<label class="dk-ck"><input type="checkbox" id="sf-d-${k}"><span>${esc(lb)}</span></label>`;
     const ln = c ? B.linkOf(c.id) : null;
     const cur = v.sp === "none" ? "none" : v.sp && ln && !ln.auto ? v.sp : "";
     const sg = B.suggest(Object.assign({}, v));
@@ -198,7 +240,8 @@
     const o = (val, lb) => `<option value="${esc(val)}"${val === cur ? " selected" : ""}>${esc(lb)}</option>`;
     return `<div class="form-grid"><div class="form-row"><label for="sf-dep">ICN 터미널 출발</label><input id="sf-dep" type="time" value="${esc(v.dep || "")}"></div>
         <div class="form-row"><label for="sf-arr">ICN 터미널 도착</label><input id="sf-arr" type="time" value="${esc(v.arr || "")}"></div></div>
-      <div class="form-row"><label>구성 서류</label><div class="sx-docs">${B.DOCS.map(([k, lb]) => ck(k, lb)).join("")}</div></div>
+      <div class="form-row"><label>구성 서류</label><div class="sx-auto" id="sf-docs" aria-live="polite"></div>
+        <div class="sx-docs sx-hand" id="sf-dhand" hidden>${B.DOCS.map(([k, lb]) => ck(k, lb)).join("")}</div></div>
       <div class="form-row"><label for="sf-spb">특별보안검색 예약</label><select id="sf-spb">${o("", "자동으로 찾기" + (ln && ln.auto ? " — " + B.label(ln.bid) : ""))}${sg.map(x => o(x.id, x.label)).join("")}${o("_new", "예약 대장에 새로 등록")}${o("none", "연결하지 않음")}</select></div>`;
   }
 

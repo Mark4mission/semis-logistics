@@ -11293,12 +11293,15 @@ function makeServer(opts = {}) {
       ok(!q(e, "#sf-sp").hidden && q(e, "#sf-dep") && q(e, "#sf-d-exp") && q(e, "#sf-spb"), "특별보안검색 칸");
       const ty = q(e, "#sf-type"); ty.value = "dip"; ty.dispatchEvent(new e.w.Event("change")); ok(q(e, "#sf-sp").hidden, "유형 바꾸면 숨김");
       ty.value = "special"; ty.dispatchEvent(new e.w.Event("change"));
-      ["rpt", "res"].forEach(k => { q(e, "#sf-d-" + k).checked = true; }); q(e, "#sf-arr").value = "17:40"; q(e, "#sf-spb").value = "b2"; clickOk(e);
+      ok(q(e, "#sf-dhand").hidden && /자동으로 확인/.test(q(e, "#sf-docs").textContent), "체크 칸은 숨김 — 첨부로 자동");
+      q(e, '#sf-docs [data-act="hdoc"]').click(); ok(!q(e, "#sf-dhand").hidden, "서류 고치기 = 직접 표시");
+      const hc = (k, v) => { const x = q(e, "#sf-d-" + k); x.checked = v; x.dispatchEvent(new e.w.Event("change")); };
+      ["rpt", "res"].forEach(k => hc(k, true)); q(e, "#sf-arr").value = "17:40"; q(e, "#sf-spb").value = "b2"; clickOk(e);
       const c3 = e.S.data.secCases.find(c => c.id === "c3");
-      eq(JSON.stringify(c3.docs) + "|" + c3.sp + "|" + c3.arr, '{"rpt":true,"res":true,"exp":false}|b2|17:40');
+      eq(JSON.stringify(c3.docs) + "|" + c3.sp + "|" + c3.arr + "|" + c3.docsHand, '{"rpt":true,"res":true,"exp":false}|b2|17:40|true');
       eq(e.w.SemisSpBook.est(e.S.data.spBook.find(r => r.id === "b2")), "part");
       row("c3").click(); q(e, '#modal-box [data-act="edit"]').click(); eq(q(e, "#sf-spb").value, "b2", "고른 연결 그대로");
-      q(e, "#sf-d-exp").checked = true; q(e, "#sf-spb").value = ""; clickOk(e);
+      q(e, '#sf-docs [data-act="hdoc"]').click(); hc("exp", true); q(e, "#sf-spb").value = ""; clickOk(e);
       ok(!("sp" in c3), "자동으로 찾기 = 연결 지움"); eq(e.w.SemisSpBook.linkOf("c3"), null);
       C.edit("c3"); q(e, "#sf-spb").value = "_new"; const n0 = e.S.data.spBook.length; clickOk(e);
       eq(e.S.data.spBook.length, n0 + 1); eq(e.w.SemisSpBook.est(e.S.data.spBook[n0]), "done", "새 예약 + 서류 3종 = 완료");
@@ -11322,7 +11325,7 @@ function makeServer(opts = {}) {
       D.schedules.push(ev("s6", "[특별보안검색] KNK 오후", "2026-12-07", { time: "12:30" }));
       eq(B.schedOf(bk("b1")).map(x => x.id).join(), "s1", "여럿이면 출발 시각"); eq(B.schedOf(bk("b2")).map(x => x.id).join(), "s6");
       /* 보안 처리 대장 저장으로 완료 → 일정 마침 */
-      go(e, "sec-cases"); e.w.SemisCases.edit("c2"); q(e, "#sf-d-exp").checked = true; clickOk(e);
+      go(e, "sec-cases"); e.w.SemisCases.edit("c2"); q(e, '#sf-docs [data-act="hdoc"]').click(); const xe = q(e, "#sf-d-exp"); xe.checked = true; xe.dispatchEvent(new e.w.Event("change")); clickOk(e);
       ok(D.schedules.find(x => x.id === "s2").done, "필증을 체크해 완료 → 12-08 일정 마침"); ok(/Expeditors'을 마침으로/.test(q(e, "#toast-wrap").textContent), q(e, "#toast-wrap").textContent);
       /* 연결 창 */
       D.secCases.find(c => c.id === "c3").docs = { rpt: true, res: true, exp: true };
@@ -11332,6 +11335,79 @@ function makeServer(opts = {}) {
       D.schedules.push(ev("s7", "특별보안검색 EIK", "2026-12-14", { time: "13:00" }));
       q(e, '.sp-tbl tr[data-sp="b4"]').click(); q(e, '#modal-box [data-act="done"]').click(); const a = q(e, "#sp-arr"); a.value = "17:00"; a.dispatchEvent(new e.w.Event("change")); clickOk(e);
       ok(D.schedules.find(x => x.id === "s7").done && !D.schedules.find(x => x.id === "s4").done, "완료 입력 → 그 날 일정 마침(반복 제외)");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    await ta("SB13 구성 서류 자동 판정: 파일 이름 · PDF 글자(스캔 쪽이 있으면 AI) · AI · 첨부를 올리면 바로 · 첨부를 빼면 다시 셈 · 판정 중 저장은 기다림 · 서류 고치기(직접 값 + 새 첨부 더함) · 이전 기록은 그대로 · 첨부로 확인", async () => {
+      const e = lkEnv(); const B = e.w.SemisSpBook, Sy = e.w.SemisSync, D = e.S.data, P = Sy.PUBLIC_PREFIX;
+      eq(JSON.stringify([B.docsByName("12345-26-000000X_SBL20260101-1-수출신고필증_0000000000.pdf"), B.docsByName("특별보안 검색 물품 보안통제 활동보고서.pdf"), B.docsByName("09122026100454.pdf")]), '[["exp"],["rpt"],null]');
+      eq(JSON.stringify(B.docsByText("수 출 신 고 필 증(적재전, 갑지)")), '["exp"]'); eq(B.docsByText("무관한 글"), null);
+      eq(JSON.stringify(B.docsFromFiles([{ doc: ["rpt"] }, { doc: ["exp"] }, {}], null)), '{"rpt":true,"res":false,"exp":true}');
+      eq(B.docsFromFiles([{}], null), null, "모르면 null"); eq(JSON.stringify(B.docsFromFiles([], { res: true })), '{"rpt":false,"res":true,"exp":false}', "바탕 값");
+      let pages = [];
+      e.w.SemisFlowPdf.loadLib = async () => ({ getDocument: () => ({ promise: Promise.resolve({ numPages: pages.length, getPage: async (i) => ({ getTextContent: async () => ({ items: [{ str: pages[i - 1] }] }) }), destroy() {} }) }) });
+      const calls = []; let aiAns = { report: true, result: true, export: false }, hold = null;
+      Sy.filesCall = async (b) => { calls.push(b.op + ":" + b.path); if (hold) await hold; return { ok: true, docs: aiAns }; };
+      pages = ["수출신고필증 (적재전, 갑지) 신고번호 수출대행자 수출화주 품명 가나다라마바사"];
+      let r = await B.classifyFile({ name: "a.pdf", url: P + "cases/x_a.pdf" }, new e.w.Blob(["%PDF"]));
+      ok(r && r.by === "text" && r.doc.join() === "exp" && !calls.length, "글자 있는 PDF = AI 안 부름");
+      pages = ["특별보안 검색 물품 보안통제 활동보고서 ULD 번호 운송장 번호 ICN 터미널 출발", ""];
+      r = await B.classifyFile({ name: "b.pdf", url: P + "cases/x_b.pdf" }, new e.w.Blob(["%PDF"]));
+      ok(r.by === "ai" && r.doc.join() === "rpt,res" && calls.pop() === "docs-read:cases/x_b.pdf", "스캔 쪽이 있으면 AI(글자 판정과 합침)");
+      pages = ["활동보고서라는 말이 없는 다른 문서의 글자 — 스무 자를 넘게 적어 둡니다"];
+      aiAns = { report: false, result: false, export: false };
+      r = await B.classifyFile({ name: "c.pdf", url: P + "cases/x_c.pdf" }, new e.w.Blob(["%PDF"]));
+      ok(r.by === "ai" && r.doc.length === 0 && calls.length === 1, "글자에 세 서류 말이 없으면 AI 에게(깨진 글꼴 대비) · 아니라면 빈 배열");
+      e.w.SemisFlowPdf.loadLib = async () => { throw new Error("pdfjs"); };
+      const fc = Sy.filesCall; Sy.filesCall = async () => { throw new Error("files busy"); };
+      r = await B.classifyFile({ name: "수출신고필증.pdf", url: P + "cases/x_q.pdf" }, new e.w.Blob(["%PDF"]));
+      ok(r.by === "name" && r.doc.join() === "exp", "AI 실패 → 이름");
+      eq(await B.classifyFile({ name: "메모.hwp", url: P + "cases/x_m.hwp" }), null, "판정 못 함");
+      e.w.SemisCases.edit("c1"); ok(!/확인 못 한/.test(q(e, "#sf-docs").textContent) && /수출신고필증/.test(q(e, "#sf-docs").textContent), "첨부 없이 서류만 있는 기록은 조용히");
+      Sy.uploadFile = async (file, pre) => ({ name: file.name, size: 5, url: P + pre + "/zz_" + file.name });
+      { const fi = q(e, "#sf-file"); Object.defineProperty(fi, "files", { configurable: true, value: [new e.w.File(["x"], "메모.hwp")] }); fi.dispatchEvent(new e.w.Event("change")); await tick(10); }
+      ok(/확인 못 한 첨부 1개/.test(q(e, "#sf-docs").textContent) && q(e, '#sf-docs [data-act="redoc"]'), "판정 못 한 새 첨부는 알림 · 다시 확인 단추");
+      closeAll(e);
+      Sy.filesCall = fc;
+      /* 입력 창 */
+      const attach = async (name) => { const fi = q(e, "#sf-file"); Object.defineProperty(fi, "files", { configurable: true, value: [new e.w.File(["%PDF"], name)] }); fi.dispatchEvent(new e.w.Event("change")); await tick(10); };
+      e.w.SemisCases.edit("c3");
+      ok(q(e, "#sf-dhand").hidden && /자동으로 확인/.test(q(e, "#sf-docs").textContent), "체크 칸 숨김");
+      aiAns = { report: true, result: true, export: false };
+      await attach("scan.pdf");
+      eq(qa(e, "#sf-docs .sp-dm.ok").length, 2, "보고서 · 결과 ✓"); ok(q(e, "#sf-d-rpt").checked && !q(e, "#sf-d-exp").checked, "숨은 칸도 따라감");
+      aiAns = { report: false, result: false, export: true };
+      let go; hold = new Promise(res => { go = res; });
+      await attach("필증스캔.pdf");
+      ok(/읽는 중/.test(q(e, "#sf-docs").textContent), "판정 중 표시");
+      const btn = q(e, "#modal-box [data-act=ok]"); btn.click(); await tick(5);
+      ok(btn.disabled && /서류 확인 중/.test(btn.textContent), "판정이 끝날 때까지 기다림");
+      go(); hold = null; await tick(20);
+      const c3 = D.secCases.find(c => c.id === "c3");
+      eq(JSON.stringify(c3.docs), '{"rpt":true,"res":true,"exp":true}', "끝나면 저장 = 첨부 합");
+      ok(!c3.docsHand && c3.files.length === 2 && c3.files[1].doc.join() === "exp" && !q(e, "#sf-type"), "첨부에 서류 적음 · 직접 값 아님 · 창 닫힘");
+      e.w.SemisCases.edit("c3"); q(e, '#sf-files [data-sff="1"]').click(); clickOk(e);
+      eq(JSON.stringify(c3.docs), '{"rpt":true,"res":true,"exp":false}', "필증 첨부를 빼면 필증 없음");
+      e.w.SemisCases.edit("c3"); q(e, '#sf-docs [data-act="hdoc"]').click(); ok(!q(e, "#sf-dhand").hidden);
+      const r0 = q(e, "#sf-d-res"); r0.checked = false; r0.dispatchEvent(new e.w.Event("change")); clickOk(e);
+      ok(c3.docsHand && !c3.docs.res && c3.docs.rpt, "직접 고친 값");
+      e.w.SemisCases.edit("c3"); ok(/직접 고친 값/.test(q(e, "#sf-docs").textContent));
+      aiAns = { report: false, result: true, export: true }; await attach("나머지.pdf"); clickOk(e);
+      eq(JSON.stringify(c3.docs), '{"rpt":true,"res":true,"exp":true}', "직접 값 + 새 첨부");
+      /* 이전 기록 */
+      const at2 = D.secCases.find(c => c.id === "c2").at; e.w.SemisCases.edit("c2"); clickOk(e); ok(D.secCases.find(c => c.id === "c2").at !== at2, "저장됨");
+      eq(JSON.stringify(D.secCases.find(c => c.id === "c2").docs), '{"rpt":true,"res":true,"exp":false}', "첨부 없이 연 기록은 그 값 그대로");
+      D.secCases.push({ id: "c8", type: "special", date: "2026-11-03", ref: "000-55555555", files: [{ name: "old.pdf", url: P + "cases/x_old.pdf" }] });
+      D.secCases.push({ id: "c7", type: "special", date: "2026-11-04", ref: "000-66666666", docs: { rpt: true, res: true, exp: true }, files: [{ name: "old2.pdf", url: P + "cases/x_old2.pdf" }] });
+      e.w.SemisCases.edit("c7"); clickOk(e); ok(D.secCases.find(c => c.id === "c7").who, "저장됨"); eq(JSON.stringify(D.secCases.find(c => c.id === "c7").docs), '{"rpt":true,"res":true,"exp":true}', "판정 없는 첨부의 기록 값 그대로");
+      e.w.SemisCases.edit("c8"); ok(/확인하지 못했습니다/.test(q(e, "#sf-docs").textContent) && q(e, '#sf-docs [data-act="redoc"]'), "첨부로 확인 단추");
+      const at8 = D.secCases.find(c => c.id === "c8").at; clickOk(e);
+      ok(D.secCases.find(c => c.id === "c8").at !== at8 && !("docs" in D.secCases.find(c => c.id === "c8")), "그냥 저장하면 서류 칸 없음(완료 기록이 미완료로 바뀌지 않게)");
+      e.w.SemisFileAuth.resolve = async () => { throw new Error("sign"); };
+      e.w.SemisCases.edit("c8"); aiAns = { report: true, result: true, export: true }; q(e, '#sf-docs [data-act="redoc"]').click(); await tick(20);
+      ok(!q(e, '#sf-docs [data-act="redoc"]'), "판정 뒤 단추 사라짐"); clickOk(e);
+      eq(JSON.stringify(D.secCases.find(c => c.id === "c8").docs), '{"rpt":true,"res":true,"exp":true}', "첨부로 확인 → 판정");
+      ok(calls.includes("docs-read:cases/x_old.pdf"), "저장소 원본으로 AI");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
@@ -12067,19 +12143,24 @@ function makeServer(opts = {}) {
       const out = DK.commit([a], { cases: { name: "scan.pdf", size: 5, url: PUB + "cases/x_scan.pdf" } }, {});
       const c = D.secCases[0];
       ok(c.sp === "b1" && c.docs.exp === false && c.arr === "14:17" && c.dep === "08:30" && c.files.length === 1, JSON.stringify(c));
+      eq(JSON.stringify(c.files[0].doc), '["rpt","res"]', "첨부에 그 파일의 서류를 적음");
       eq(B.est(D.spBook[0]), "part"); ok(out.some(x => x.k === "sp" && /필증 없음/.test(x.label)), "요약에 미완료 사유");
       /* 필증만 따로 → 기존 기록에 합침 */
       const a2 = DK.plan(DK.clean(AI({ type: "special", case: { type: "special", date: "2026-12-07", ref: "000-12345675", docs: { report: false, result: false, export: true } } })), "필증.pdf").find(x => x.k === "case");
       ok(a2.sp === "b1" && a2.into === c.id && a2.merge, "같은 예약 기존 기록에 합치기");
       const out2 = DK.commit([a2], { cases: { name: "필증.pdf", size: 5, url: PUB + "cases/x_p.pdf" } }, {});
       eq(D.secCases.length, 1, "새 기록 없이 합침"); eq(c.files.length, 2); eq(JSON.stringify(c.docs), '{"rpt":true,"res":true,"exp":true}');
+      eq(JSON.stringify(c.files[1].doc), '["exp"]', "합친 첨부도");
       eq(B.est(D.spBook[0]), "done", "필증을 더하면 완료"); ok(/기존 기록에 합침/.test(out2[0].label));
       ok(D.schedules.find(x => x.id === "sp-ev").done && out2.some(x => x.k === "event" && /일정 마침 · \[특별보안검색\] BBB/.test(x.label)), "완료가 되면 그 날 일정 마침");
       /* 서류 미확인 · 애매 */
       const a3 = DK.plan(DK.clean(AI({ type: "special", case: { type: "special", date: "2026-12-07", uld: "RKN 2" } })), "c.pdf").find(x => x.k === "case");
       ok(!a3.dk && a3.sp === "", "서류 미확인 · 추천 없음 → 고르기"); ok(/예약을 고르세요/.test(DK.check(a3)));
+      const an = DK.plan(DK.clean(AI({ type: "special", case: { type: "special", date: "2026-12-07", uld: "RKN 2" } })), "SBL20260101-수출신고필증_1.pdf").find(x => x.k === "case");
+      ok(an.dk && an.d_exp && !an.d_rpt, "판독이 서류를 답하지 않으면 파일 이름으로");
       a3.sp = "b2"; DK.commit([a3], { cases: { name: "c.pdf", size: 5, url: PUB + "cases/x_c.pdf" } }, {});
       ok(!("docs" in D.secCases[1]), "확인 안 한 서류는 저장하지 않음"); eq(B.est(D.spBook[1]), "part", "서류 확인 필요 = 미완료");
+      ok(!("doc" in D.secCases[1].files[0]), "확인 안 한 첨부에는 서류를 적지 않음");
       /* 예약 없는 날 */
       const a4 = DK.plan(DK.clean(AI({ type: "special", case: { type: "special", date: "2026-11-01", ref: "000-22222222", docs: { report: true, result: true, export: true } } })), "d.pdf").find(x => x.k === "case");
       eq(a4.sp, "_new");

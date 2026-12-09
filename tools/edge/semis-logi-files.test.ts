@@ -172,3 +172,31 @@ Deno.test("저가 모델 먼저(Haiku 5.5) · 확신 낮음 · JSON 아님 → �
   assertEquals((await read()).d.error, "parse", "너무 큰 답은 그대로 거절");
   assertEquals(aiQueue.length, 0);
 });
+
+Deno.test("구성 서류 판독(docs-read): cases · desk 원본 · 보안 처리 대장 편집 등급 · 세 칸 true/false · 형식이 틀리면 상위 모델 → 그래도 틀리면 parse", async () => {
+  const ok = (o: unknown) => ({ status: 200, body: { content: [{ type: "text", text: typeof o === "string" ? o : JSON.stringify(o) }], usage: { input_tokens: 900, output_tokens: 20 } } });
+  const read = (path: string, name = "scan.pdf") => post({ op: "docs-read", path, name });
+  as("manager", 2);
+  assertEquals((await read("cases/abcdefghijkl_scan.pdf")).d.error, "forbidden", "manager = 보안 처리 대장 편집 아님");
+  as("hq", 3);
+  assertEquals((await read("docs/abcdefghijkl_scan.pdf")).d.error, "path", "다른 폴더");
+  assertEquals((await read("cases/../x.pdf")).d.error, "path", "상위 이동");
+  aiQueue.push(ok({ report: true, result: true, export: false }));
+  let r = await read("cases/abcdefghijkl_scan.pdf");
+  assertEquals([r.status, r.d.ok, JSON.stringify(r.d.docs), r.d.model], [200, true, '{"report":true,"result":true,"export":false}', "claude-haiku-5-5"]);
+  const last = calls.filter((c) => c.url === "https://api.anthropic.com/v1/messages").pop()!.body as Record<string, unknown>;
+  assertEquals([last.max_tokens, /수출신고필증/.test(String(last.system))], [200, true], "짧은 지침 · 짧은 답");
+  assertEquals(calls.filter((c) => c.url.endsWith("/rpc/semis_logi_ai_meter")).pop()!.body.p_fn, "docs-read", "사용량 기록 이름");
+  aiQueue.push(ok({ report: "yes" }), ok({ report: false, result: false, export: true }));
+  r = await read("desk/abcdefghijkl_p.jpg", "p.jpg");
+  assertEquals([JSON.stringify(r.d.docs), r.d.model], ['{"report":false,"result":false,"export":true}', "claude-sonnet-5-5"], "형식이 틀리면 상위 모델");
+  aiQueue.push(ok("모르겠습니다"), ok({ report: 1 }));
+  assertEquals((await read("cases/abcdefghijkl_scan.pdf")).d.error, "parse", "둘 다 틀리면 parse");
+  assertEquals((await read("cases/abcdefghijkl_a.docx", "a.docx")).d.error, "unsupported", "PDF · 사진만");
+  who = { ok: true, kind: "user", rank: 0, role: "hq", who: "s2", scoped: true, fol: { cases: [2, 3] } };
+  aiQueue.push(ok({ report: false, result: false, export: false }));
+  assertEquals((await read("cases/abcdefghijkl_scan.pdf")).d.ok, true, "범위 계정 — 보안 처리 대장 편집이면 됨");
+  who = { ok: true, kind: "user", rank: 0, role: "hq", who: "s3", scoped: true, fol: { cases: [2, 0] } };
+  assertEquals((await read("cases/abcdefghijkl_scan.pdf")).d.error, "forbidden", "열람만이면 거절");
+  assertEquals(aiQueue.length, 0);
+});

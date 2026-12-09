@@ -17,6 +17,8 @@
    - 범위 계정(메뉴 범위): semis_logi_file_auth() 가 rank 0 + fol(폴더별 [열람, 올리기] 등급)을 준다 — 폴더 판정은 fol, 등급만 보는 기능(desk-read · list · delete)은 막힘
    - v1.92 판독 오류: Claude 가 거절하면 오류 본문(종류 · 설명 200자)을 함수 기록(console.error)에 남기고 { error, status, detail } 로 돌려준다.
      error = credit(크레딧 · 사용 한도) · pdf(PDF 처리 실패) · busy · bad_key · too_large · "ai <상태>". 붐빔(500 · 529) · 모델 없음(404)은 다음 모델로
+   - op "docs-read": 보안 처리 대장 특별보안검색 첨부 한 개가 구성 서류(활동보고서 · 검색 결과 · 수출신고필증) 중 무엇인지만 판독
+     → { docs: { report, result, export } }. cases/ · desk/ · desk-in/ 원본, 원본 열람 + cases 올리기 등급(보안 처리 대장 편집)
    - 모델: Haiku 5.5 먼저 · 못 미더우면 Sonnet 5.5 로 한 번 더(askJSON). 호출마다 토큰 수를 public.semis_logi_ai_meter(서비스 권한)로 센다
    - 배포: Supabase MCP deploy_edge_function (verify_jwt false — 위의 세션 확인으로 대신). 이 파일이 원본. */
 
@@ -65,6 +67,13 @@ const AI_SYSTEM = `당신은 항공보안 교육 이수증(수료증 · 이수�
 - date: 교육 기간이 여러 날이면 마지막 날. 서기 YYYY-MM-DD. 이수일 · 수료일 · 발급일 중 이수(수료)일을 우선.
 - 이수증에 없는 값은 null 또는 빈 문자열. 추측하지 않는다.`;
 const DESK_MAX_TEXT = 60000;
+/* 구성 서류 판독 — 화면이 PDF 글자로 가리지 못한 첨부(스캔 · 사진 등)만 보낸다 */
+const DOCS_SYSTEM = `당신은 항공화물 특별보안검색 서류를 가립니다. 첨부 파일에 아래 세 문서가 실제로 들어 있는지만 보고 JSON 객체 하나로만 답합니다. 설명 · 코드펜스 금지.
+형식: {"report": true|false, "result": true|false, "export": true|false}
+- report = '특별보안 검색 물품 보안통제 활동보고서'(ULD 번호 · 운송장 번호 · ICN 터미널 출발/도착 · 점검 내용 표 · 감독관 서명 칸이 있는 양식)
+- result = '특별 보안활동(검색) 결과'(운송 차량 · ETD 검색 활동 · 포장 상태 사진을 모은 쪽)
+- export = '수출신고필증'(관세청 · UNI-PASS 양식, 수출대행자 · 수출화주 · 품명 · 신고번호)
+- 제목이 잘려 보이지 않아도 양식 모양으로 판단합니다. 세 문서가 아니면 모두 false. 쪽이 여러 개면 들어 있는 것을 모두 true.`;
 const DESK_SYSTEM = `당신은 항공화물터미널 안전보안 부서의 문서 접수 담당입니다. 첨부 문서를 읽고 업무 시스템에 반영할 내용을 JSON 객체 하나로만 답합니다. 설명 · 코드펜스 금지.
 문서 구분 type:
 - cert: 교육 이수증 · 수료증 · 수료자 명단
@@ -374,6 +383,33 @@ async function deskRead(w: Who, body: Record<string, unknown>, origin: string): 
   return json({ ok: true, model: r.model, data: r.o }, 200, origin);
 }
 
+const DOC_KEYS = ["report", "result", "export"];
+async function docsRead(w: Who, body: Record<string, unknown>, origin: string): Promise<Response> {
+  const path = cleanPath(body.path);
+  if (!path || !/^(cases|desk|desk-in)\/[A-Za-z0-9._-]{4,160}$/.test(path)) return json({ ok: false, error: "path" }, 400, origin);
+  if (w.kind !== "user" || !canRead(w, path) || !canWrite(w, "cases")) return json({ ok: false, error: "forbidden" }, 403, origin);
+  const apiKey = Deno.env.get("ANTHROPIC_API_KEY") || "";
+  if (!apiKey) return json({ ok: false, error: "no_key" }, 200, origin);
+  const f = await fetch(STORAGE + "/object/" + BUCKET + "/" + encPath(path), { headers: svc() });
+  if (!f.ok) return json({ ok: false, error: "file" }, 404, origin);
+  const u8 = new Uint8Array(await f.arrayBuffer());
+  const ext = (path.split(".").pop() || "").toLowerCase();
+  let block: Record<string, unknown>;
+  if (ext === "pdf") {
+    if (u8.length > AI_MAX_PDF) return json({ ok: false, error: "too_large" }, 200, origin);
+    block = { type: "document", source: { type: "base64", media_type: "application/pdf", data: b64(u8) } };
+  } else if (AI_IMG[ext]) {
+    if (u8.length > AI_MAX_IMG) return json({ ok: false, error: "too_large" }, 200, origin);
+    block = { type: "image", source: { type: "base64", media_type: AI_IMG[ext], data: b64(u8) } };
+  } else return json({ ok: false, error: "unsupported" }, 200, origin);
+  const content = [block, { type: "text", text: `파일 이름: ${str(body.name, 160) || "-"}\n세 문서가 들어 있는지 JSON 으로만 답하세요.` }];
+  const weak = (o: Record<string, unknown>) => !DOC_KEYS.every((k) => typeof o[k] === "boolean");
+  const r = await askJSON("docs-read", apiKey, { max_tokens: 200, system: DOCS_SYSTEM, messages: [{ role: "user", content }] }, weak);
+  if (!r.ok) return r.res ? await aiFail("docs-read", r.res, r.model, origin) : json({ ok: false, error: r.parse ? "parse" : "ai" }, 200, origin);
+  if (weak(r.o)) return json({ ok: false, error: "parse" }, 200, origin);
+  return json({ ok: true, model: r.model, docs: { report: r.o.report === true, result: r.o.result === true, export: r.o.export === true } }, 200, origin);
+}
+
 /* desk/ · desk-in/ 원본 → 저장 대상 폴더 사본 */
 async function copyOut(w: Who, body: Record<string, unknown>, origin: string): Promise<Response> {
   const from = cleanPath(body.from);
@@ -461,6 +497,7 @@ Deno.serve(async (req: Request) => {
 
     if (op === "desk-read") return await deskRead(w, body, origin);
     if (op === "copy") return await copyOut(w, body, origin);
+    if (op === "docs-read") return await docsRead(w, body, origin);
 
     if (op === "list") {
       if ((w.rank ?? 0) < 4 || w.kind !== "user") return json({ ok: false, error: "forbidden" }, 403, origin);

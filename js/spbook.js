@@ -169,6 +169,63 @@
   }
   const docsOf = (c) => (isObj(c && c.docs) ? { rpt: !!c.docs.rpt, res: !!c.docs.res, exp: !!c.docs.exp } : null);
   const missOf = (d) => (d ? DOCS.filter(([k]) => !d[k]) : []);
+  /* 첨부 한 개가 어느 구성 서류인지 — 파일 이름 → PDF 글자 → (스캔 · 사진이면) AI. 첨부 칸 doc = 든 서류 키 배열(없으면 아직 모름).
+     글자가 있는데 세 서류 말이 없으면 정하지 않고 AI 로 넘긴다(글꼴 때문에 글자가 깨진 PDF 를 '없음'으로 보지 않게) */
+  const DOC_NAME = [["exp", /수출\s*신고\s*필\s*증|수출\s*신고서|export\s*declaration/i], ["rpt", /활동\s*보고서|보안\s*통제/], ["res", /보안\s*활동\s*\(?\s*검색\s*\)?\s*결과|검색\s*결과/]];
+  const DOC_TEXT = [["exp", /수\s*출\s*신\s*고\s*필\s*증/], ["rpt", /보\s*안\s*통\s*제\s*활\s*동\s*보\s*고\s*서/], ["res", /보\s*안\s*활\s*동\s*\(?\s*검\s*색\s*\)?\s*결\s*과/]];
+  const hitKeys = (tab, s) => tab.filter(([, re]) => re.test(s)).map(([k]) => k);
+  function docsByName(name) { const k = hitKeys(DOC_NAME, String(name || "").normalize("NFC")); return k.length ? k : null; }
+  function docsByText(text) { const k = hitKeys(DOC_TEXT, String(text || "").normalize("NFC")); return k.length ? k : null; }
+  const DOC_AI = /\.(pdf|jpe?g|png|webp|gif)$/i;
+  const pathOfUrl = (url) => { const pre = window.SemisSync ? SemisSync.PUBLIC_PREFIX : ""; const u = String(url || ""); return pre && u.indexOf(pre) === 0 ? decodeURIComponent(u.slice(pre.length)) : ""; };
+  async function blobOf(f) {
+    if (!window.SemisFileAuth || !SemisFileAuth.resolve || typeof fetch === "undefined") return null;
+    const r = await fetch(await SemisFileAuth.resolve(f.url));
+    return r.ok ? await r.blob() : null;
+  }
+  /* PDF 쪽마다 글자 — 스캔 쪽(글자 거의 없음)이 있는지 함께 */
+  async function pdfPages(blob) {
+    if (!window.SemisFlowPdf || !SemisFlowPdf.loadLib || !blob || !blob.arrayBuffer) return null;
+    const lib = await SemisFlowPdf.loadLib();
+    const doc = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise;
+    try {
+      let text = "", scan = 0;
+      for (let i = 1; i <= Math.min(doc.numPages, 20); i++) {
+        const t = ((await (await doc.getPage(i)).getTextContent()).items || []).map(it => (it && typeof it.str === "string" ? it.str : "")).join(" ");
+        if (t.replace(/\s/g, "").length < 20) scan++;
+        text += t + "\n";
+      }
+      return { text, scan };
+    } finally { try { doc.destroy(); } catch (e) { /* 없음 */ } }
+  }
+  const union = (...ls) => { const o = new Set(); ls.forEach(l => (l || []).forEach(k => o.add(k))); return DOCS.map(([k]) => k).filter(k => o.has(k)); };
+  /* → { doc: ["rpt" …], by: text | ai | name } 또는 null(정하지 못함). blob = 막 올린 파일(없으면 저장소에서 받음).
+     파일 이름은 묶음 안의 다른 서류를 말해 주지 않으므로 내용을 먼저 보고, 내용을 볼 수 없을 때만 이름으로 */
+  async function classifyFile(f, blob) {
+    const nm = String((f && f.name) || ""), byName = docsByName(nm);
+    let byText = null;
+    if (/\.pdf$/i.test(nm)) {
+      try {
+        const pg = await pdfPages(blob || await blobOf(f));
+        if (pg) { byText = docsByText(pg.text); if (byText && !pg.scan) return { doc: byText, by: "text" }; }
+      } catch (e) { /* 글자를 못 뽑으면 AI 로 */ }
+    }
+    const path = pathOfUrl(f && f.url);
+    if (DOC_AI.test(nm) && path && window.SemisSync && SemisSync.filesCall) {
+      try {
+        const d = (await SemisSync.filesCall({ op: "docs-read", path, name: nm })).docs || {};
+        return { doc: union(byText, [["rpt", "report"], ["res", "result"], ["exp", "export"]].filter(([, x]) => d[x] === true).map(([k]) => k)), by: "ai" };
+      } catch (e) { /* 아래 이름으로 */ }
+    }
+    return byText || byName ? { doc: union(byText, byName), by: byText ? "text" : "name" } : null;
+  }
+  /* 기록의 구성 서류 = 첨부들이 가진 서류의 합 + base(첨부 칸 판정이 없던 때의 기록 값 · 사람이 고친 값). 아무것도 모르면 null */
+  function docsFromFiles(files, base) {
+    const o = { rpt: !!(base && base.rpt), res: !!(base && base.res), exp: !!(base && base.exp) };
+    let any = !!base;
+    (files || []).forEach(f => { if (f && Array.isArray(f.doc)) { any = true; f.doc.forEach(k => { if (k in o) o[k] = true; }); } });
+    return any ? o : null;
+  }
   /* 예약 한 건의 화면 상태 — 이은 보고서의 서류 3종이 정한다. 서류를 아직 확인하지 않은 보고서(이전 기록)는
      사람이 완료로 넣은 예약이면 그대로 완료, 예정이었으면 미완료(서류 확인 필요) */
   function effOf(r) {
@@ -822,6 +879,7 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
   window.SemisSpBook = {
     STATUS, hm, mawb, flt, mins, dur, agg, qty, shipKey, sameCargo, dupIds, period: periodOf, rowsIn: inPeriod, monthsIn, sheets: bookSheets, xlsx: xlsxBytes, parts: bookParts, reportHTML, stats,
     DOCS, awbOk, agentKey, uldOf, linkScore, est, fromCase, docsOf, missText, linkForm, view, schedOf, syncSchedule,
+    docsByName, docsByText, classifyFile, docsFromFiles,
     /* 접수 카운터 · 보안 처리 대장이 쓰는 연결 도우미 — c 는 저장 전 보고서 값이어도 된다 */
     suggest(c) { return candidates(c, 1).slice(0, 8).map(x => ({ id: x.r.id, s: x.s, sure: x.s >= SURE, label: bookLabel(x.r) })); },
     autoPick(c) {

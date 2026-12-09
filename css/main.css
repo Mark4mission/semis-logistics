@@ -6216,6 +6216,11 @@ a.dkb-t:hover, a.dkb-t:focus-visible { color: var(--primary-dark); text-decorati
 .sx-docs { display: flex; flex-wrap: wrap; gap: 2px 18px; }
 .sx-docs .dk-ck, .form-row .sx-docs .dk-ck { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 4px 0; font-size: .92rem; font-weight: 600; color: var(--text); }
 .sx-docs input[type="checkbox"], .form-row .sx-docs input[type="checkbox"] { width: auto; margin: 0; padding: 0; box-shadow: none; }
+.sx-auto { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 28px; }
+.sx-dw { color: var(--text-2); font-size: max(var(--fs-min), .86rem); }
+.sx-dw.is-busy { color: #8a4b06; }
+.sx-hand { margin-top: 4px; padding: 4px 10px; border: 1px dashed var(--line); border-radius: 4px; }
+.sx-hand[hidden] { display: none; }
 .sp-rp .sp-up-q { white-space: normal; overflow-wrap: anywhere; font-size: max(var(--fs-min), .86rem); }
 .sp-dk { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .sp-dk.is-ok { color: var(--success); font-weight: 600; }

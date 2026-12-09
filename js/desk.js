@@ -308,7 +308,13 @@
       out.push({ id: aid(), k: "audit", on: T === "audit", auditId: a.auditId || "_new", body: a.body, org: a.org || ai.org, kind: a.kind, start: a.start, end: a.end,
         findings: a.findings.map(f => Object.assign({ on: true }, f)) });
     }
-    if (ai.case) out.push(caseSp(Object.assign({ id: aid(), k: "case", on: T === "special" }, ai.case, { date: ai.case.date || ai.date }), true));
+    if (ai.case) {
+      const a = caseSp(Object.assign({ id: aid(), k: "case", on: T === "special" }, ai.case, { date: ai.case.date || ai.date }), true);
+      /* 판독이 서류를 답하지 않았으면 파일 이름(예: '…수출신고필증….pdf')으로 */
+      const nd = a.type === "special" && !a.dk && SB() ? SB().docsByName(name) : null;
+      if (nd) { a.d_rpt = nd.includes("rpt"); a.d_res = nd.includes("res"); a.d_exp = nd.includes("exp"); a.dk = true; }
+      out.push(a);
+    }
     if (ai.hardcopy) out.push(Object.assign({ id: aid(), k: "hc", on: T === "hardcopy" && !!ai.hardcopy.tid }, ai.hardcopy, { date: ai.hardcopy.date || ai.date }));
     if (ai.contacts && ai.contacts.length && window.SemisContactIn) {
       const px = SemisContactIn.fromRows(ai.contacts, { title: ai.title, name });
@@ -484,17 +490,20 @@
         if (!Array.isArray(D().secCases)) D().secCases = [];
         const sp = a.type === "special" && SB();
         const F = ["ref", "flight", "pcs", "uld", "agent", "shipper", "region", "start", "end", "by", "result", "note"];
+        /* 특별보안검색 첨부에는 그 파일이 가진 서류를 적어 둔다 — 보안 처리 대장 입력 창이 첨부로 서류를 다시 셈 */
+        const dd = sp ? docsAct(a) : null;
+        const fa = fileArr(a).map(f => (dd ? Object.assign(f, { doc: SemisSpBook.DOCS.map(([k]) => k).filter(k => dd[k]) }) : f));
         let rec = sp && a.merge && a.into ? D().secCases.find(x => x && x.id === a.into && x.type === "special") : null;
         const merged = !!rec;
         if (rec) {
           /* 같은 예약의 기존 기록에 서류를 더한다 — 빈 칸만 채우고, 서류는 있는 쪽을 살린다 */
-          rec.files = (Array.isArray(rec.files) ? rec.files : []).concat(fileArr(a));
+          rec.files = (Array.isArray(rec.files) ? rec.files : []).concat(fa);
           F.concat(["dep", "arr"]).forEach(k => { if (!norm(rec[k]) && norm(a[k])) rec[k] = k === "dep" || k === "arr" ? (isHM(a[k]) ? a[k] : "") : norm(a[k]); });
           const d = docsAct(a);
           if (d) { const o = isObj(rec.docs) ? rec.docs : {}; rec.docs = { rpt: !!(o.rpt || d.rpt), res: !!(o.res || d.res), exp: !!(o.exp || d.exp) }; }
           rec.at = nowS; rec.who = by;
         } else {
-          rec = { id: uid("sc"), type: a.type, date: a.date, files: fileArr(a), at: nowS, who: by, chk: "" };
+          rec = { id: uid("sc"), type: a.type, date: a.date, files: fa, at: nowS, who: by, chk: "" };
           F.forEach(k => { rec[k] = norm(a[k]); });
           if (sp) { rec.dep = isHM(a.dep) ? a.dep : ""; rec.arr = isHM(a.arr) ? a.arr : ""; const d = docsAct(a); if (d) rec.docs = d; }
           D().secCases.push(rec);
