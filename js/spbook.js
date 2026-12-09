@@ -1,6 +1,8 @@
 /* 특별보안검색 — 대리점 예약 신청 일정과 실시 내역(월별 건수 · ULD · 소요시간), 엑셀 · PDF 보고서 출력.
    SeMIS.data.spBook = [{ id, date, ref(MAWB), flight, loose, rap, rkn, agent, shipper, region, dep, arr(ICN 터미널 출발 · 도착 "HH:MM"),
-   status: "plan" | "done" | "cancel", note, at, who }] — 운송장 · 대리점 · 화주는 공용 DB 에만. 집계(건수 · ULD · 소요)는 완료만 센다 */
+   status: "plan" | "done" | "cancel", note, at, who }] — 운송장 · 대리점 · 화주는 공용 DB 에만. 집계(건수 · ULD · 소요)는 완료만 센다.
+   활동보고서 = 보안 처리 대장(secCases)의 특별보안검색 기록 { sp: 예약 id | "none", docs: { rpt, res, exp }, dep, arr } — 예약과 이으면 화면 상태는
+   서류 3종(활동보고서 · 검색 결과 · 수출신고필증)으로 정한다: 다 있으면 완료, 하나라도 없으면 미완료(저장된 status 는 사람이 넣은 값 그대로) */
 "use strict";
 
 (() => {
@@ -12,10 +14,12 @@
   const list = () => (Array.isArray(D()[KEY]) ? D()[KEY] : []).filter(r => r && typeof r === "object" && r.id);
   const STATUS = [
     { id: "plan", label: "예정", tone: "blue" },
+    { id: "part", label: "미완료", tone: "amber" },
     { id: "done", label: "완료", tone: "green" },
     { id: "cancel", label: "취소", tone: "gray" }
   ];
-  const stOf = (id) => STATUS.find(s => s.id === id) || STATUS[1];
+  const FORM_ST = ["plan", "done", "cancel"];
+  const stOf = (id) => STATUS.find(s => s.id === id) || STATUS[2];
   const pad = (n) => String(n).padStart(2, "0");
   const isISO = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
   const WD = "일월화수목금토";
@@ -76,14 +80,190 @@
     return out;
   }
 
+  /* ── 활동보고서 잇기 ──
+     보고서는 손글씨 스캔을 AI 가 읽은 값이라 운송장 숫자가 한두 자 틀리기도 한다. 그래서 같은 화물 기준(MAWB 우선)을 점수로 풀었다:
+     운송장 11자리 끝자리는 IATA 검증숫자(일련번호 앞 7자리 ÷ 7 의 나머지) — 둘 다 검증을 통과하는데 다르면 다른 화물,
+     한쪽이 틀린 숫자면 한두 자 차이를 '거의 같음'으로 보고 날짜 · 편명 · 대리점 · 화주 · ICN 출발 · ULD 로 채운다.
+     사람이 고른 연결(sp)이 늘 먼저, 자동 연결은 점수가 넉넉하고 다음 후보와 차이가 날 때만 */
+  const DOCS = [["rpt", "활동보고서", "보고서"], ["res", "검색 결과", "결과"], ["exp", "수출신고필증", "필증"]];
+  const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const digits = (v) => String(v == null ? "" : v).replace(/\D/g, "");
+  function awbOk(v) { const d = digits(v); return d.length === 11 && Number(d.slice(3, 10)) % 7 === Number(d[10]); }
+  const ham = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
+  const dayGap = (a, b) => Math.round(Math.abs(Date.parse(a + "T00:00:00Z") - Date.parse(b + "T00:00:00Z")) / 864e5);
+  /* 대리점 — 대장은 3글자 부호, 보고서 · 신고필증은 회사 이름으로 적히기도 한다 */
+  const AGENT_AKA = [["EIK", /익스피다이터|엑스퍼다이터|익스페디터|expeditors/i], ["KNK", /퀴네|쿠네|쿠넨|kuehne|k\s?\+\s?n\b/i], ["DGF", /디에이치엘|\bdhl\b/i],
+    ["KWE", /킨테츠|긴테츠|kintetsu/i], ["YKR", /유센|yusen/i], ["DSV", /디에스브이|\bdsv\b/i], ["UPS-SCS", /유피에스|\bups\b/i]];
+  function agentKey(v) {
+    const s = norm(v).toUpperCase();
+    if (!s) return "";
+    if (/^[A-Z][A-Z0-9-]{1,9}$/.test(s)) return s;
+    const a = AGENT_AKA.find(x => x[1].test(s));
+    return a ? a[0] : s.replace(/㈜|\(주\)|주식회사|\s/g, "");
+  }
+  /* 보고서 ULD 칸 — 'RKN 2'(대수)와 'RKN60566PC, RKN61022PC'(번호 나열)가 섞여 들어온다 */
+  function uldOf(s) {
+    const o = { rap: 0, rkn: 0 }, t = String(s == null ? "" : s);
+    ["rap", "rkn"].forEach(k => {
+      const ids = new Set(), re = new RegExp(k + "\\s*(\\d+)", "gi");
+      let n = 0, m;
+      while ((m = re.exec(t))) { if (m[1].length <= 2) n += Number(m[1]); else ids.add(m[1]); }
+      o[k] = n + ids.size;
+    });
+    return o;
+  }
+  const reports = () => (Array.isArray(D().secCases) ? D().secCases : []).filter(c => c && c.id && c.type === "special");
+  const caseOf = (id) => reports().find(c => c.id === id) || null;
+  const AUTO = 60, GAP = 15, SURE = 90;
+  function linkScore(c, r) {
+    if (!c || !r || !isISO(c.date) || !isISO(r.date)) return 0;
+    const dd = dayGap(c.date, r.date);
+    if (dd > 3) return 0;
+    const a = digits(c.ref), b = digits(r.ref);
+    let s = 0;
+    if (a.length === 11 && b.length === 11) {
+      if (a === b) s += SURE;
+      else if (awbOk(a) && awbOk(b)) return 0;
+      else { const h = ham(a, b); s += h === 1 ? 40 : h === 2 ? 25 : 0; }
+    }
+    s += dd === 0 ? 20 : dd === 1 ? 8 : 2;
+    const fa = fltKey(c.flight), fb = fltKey(r.flight);
+    if (/\d/.test(fa) && fa === fb) s += 15;
+    const ga = agentKey(c.agent), gb = agentKey(r.agent);
+    if (ga && ga === gb) s += 15;
+    const sa = shipKey(c.shipper), sb = shipKey(r.shipper);
+    if (sa.length > 1 && sb.length > 1 && (sa.indexOf(sb) >= 0 || sb.indexOf(sa) >= 0)) s += 10;
+    if (hm(c.dep) && hm(c.dep) === hm(r.dep)) s += 10;
+    const u = uldOf(c.uld);
+    if ((u.rap || u.rkn) && u.rap === (Number(r.rap) || 0) && u.rkn === (Number(r.rkn) || 0)) s += 10;
+    return s;
+  }
+  /* 후보 예약(취소 제외) — 점수 높은 순 */
+  function candidates(c, min) {
+    return list().filter(r => stOf(r.status).id !== "cancel").map(r => ({ r, s: linkScore(c, r) }))
+      .filter(x => x.s >= (min == null ? 20 : min)).sort((x, y) => y.s - x.s || byDate(x.r, y.r));
+  }
+  let linkMemo = { sig: null, v: null };
+  function linkMap() {
+    const bs = list(), cs = reports();
+    const sig = bs.map(r => [r.id, r.date, r.ref, r.flight, r.agent, r.shipper, r.dep, r.rap, r.rkn, r.status].join("\u0001")).join("\u0002") + "\u0003" +
+      cs.map(c => [c.id, c.date, c.ref, c.flight, c.agent, c.shipper, c.dep, c.uld, c.sp].join("\u0001")).join("\u0002");
+    if (linkMemo.sig === sig) return linkMemo.v;
+    const byCase = new Map(), byBook = new Map(), ids = new Set(bs.map(r => r.id));
+    const add = (cid, bid, auto, s) => { byCase.set(cid, { bid, auto, s }); if (!byBook.has(bid)) byBook.set(bid, []); byBook.get(bid).push(cid); };
+    cs.forEach(c => { if (c.sp && c.sp !== "none" && ids.has(c.sp)) add(c.id, c.sp, false, 0); });
+    const pairs = [];
+    cs.filter(c => !byCase.has(c.id) && c.sp !== "none").forEach(c => {
+      const cd = candidates(c, AUTO);
+      if (!cd.length) return;
+      const top = cd[0], next = cd[1];
+      if (top.s >= SURE ? !(next && next.s >= SURE) : !(next && next.s > top.s - GAP)) pairs.push({ c, r: top.r, s: top.s });
+    });
+    pairs.sort((x, y) => y.s - x.s).forEach(p => {
+      if (byCase.has(p.c.id)) return;
+      if (byBook.has(p.r.id) && p.s < SURE) return;
+      add(p.c.id, p.r.id, true, p.s);
+    });
+    linkMemo = { sig, v: { byCase, byBook } };
+    return linkMemo.v;
+  }
+  const docsOf = (c) => (isObj(c && c.docs) ? { rpt: !!c.docs.rpt, res: !!c.docs.res, exp: !!c.docs.exp } : null);
+  const missOf = (d) => (d ? DOCS.filter(([k]) => !d[k]) : []);
+  /* 예약 한 건의 화면 상태 — 이은 보고서의 서류 3종이 정한다. 서류를 아직 확인하지 않은 보고서(이전 기록)는
+     사람이 완료로 넣은 예약이면 그대로 완료, 예정이었으면 미완료(서류 확인 필요) */
+  function effOf(r) {
+    const st0 = stOf(r && r.status).id;
+    const cs = ((linkMap().byBook.get(r && r.id)) || []).map(caseOf).filter(Boolean);
+    const auto = cs.length > 0 && cs.every(c => (linkMap().byCase.get(c.id) || {}).auto);
+    if (st0 === "cancel" || !cs.length) return { st: st0, cs, docs: null, miss: [], auto };
+    const known = cs.map(docsOf).filter(Boolean);
+    if (known.length) {
+      const d = { rpt: false, res: false, exp: false };
+      known.forEach(x => DOCS.forEach(([k]) => { if (x[k]) d[k] = true; }));
+      const miss = missOf(d);
+      return { st: miss.length ? "part" : "done", cs, docs: d, miss, auto };
+    }
+    return { st: st0 === "done" ? "done" : "part", cs, docs: null, miss: [], unk: true, auto };
+  }
+  const est = (r) => effOf(r).st;
+  /* 시각 — 예약에 없으면 이은 보고서의 ICN 터미널 출발 · 도착 */
+  function timesOf(r) {
+    if (r.dep && r.arr) return r;
+    const c = effOf(r).cs.find(x => hm(x.dep) || hm(x.arr));
+    return c ? { dep: r.dep || hm(c.dep), arr: r.arr || hm(c.arr) } : r;
+  }
+  const minsE = (r) => mins(timesOf(r));
+  const missText = (miss) => miss.map(x => x[2]).join(" · ") + " 없음";
+  function docsCell(e) {
+    if (!e.cs.length) return '<span class="cell-sub">-</span>';
+    if (e.docs && !e.miss.length) return `<span class="sp-dk is-ok">${icon("check", 14)}<span>갖춤</span></span>`;
+    if (e.docs) return ui.chip(missText(e.miss), "red");
+    return '<span class="cell-sub">미확인</span>';
+  }
+  const docsText = (e) => (!e.cs.length ? "" : e.docs ? (e.miss.length ? missText(e.miss) : "갖춤") : "미확인");
+  /* 보고서 → 예약 이름 */
+  const bookLabel = (r, noSt) => [dot(r.date) + " " + wday(r.date), r.ref || "", r.agent || "", noSt ? "" : stOf(est(r)).label].filter(Boolean).join(" · ");
+  /* 보고서로 예약 만들기(대장에 없던 건) — 수량은 ULD 칸에서 셈 */
+  function fromCase(c) {
+    const u = uldOf(c.uld), d = docsOf(c);
+    return { id: uid(), date: c.date, status: d && !missOf(d).length ? "done" : "plan", ref: mawb(c.ref), flight: flt(c.flight), loose: num(c.pcs) && !u.rap && !u.rkn ? num(c.pcs) : 0,
+      rap: u.rap, rkn: u.rkn, agent: agentKey(c.agent), shipper: norm(c.shipper), region: norm(c.region), dep: hm(c.dep), arr: hm(c.arr), note: "활동보고서로 등록",
+      at: new Date().toISOString(), who: me() };
+  }
+  const canLink = () => SeMIS.canEdit() && (SeMIS.mayWrite ? SeMIS.mayWrite("secCases", true) : true);
+  function setLink(cid, bid) {
+    const c = caseOf(cid);
+    if (!c) return false;
+    c.sp = bid;
+    c.at = new Date().toISOString(); c.who = me();
+    return true;
+  }
+
+  /* 일정관리의 그 날 특별보안검색 일정 — 사람이 따로 적은 일정(예: '[특별보안검색] 대리점 이름', 시각 = 출발)을 찾는다.
+     반복 일정 · 청구 · 정산 · 회의 같은 행정 일정은 빼고, 그 날 하나뿐이면 그것, 여럿이면 출발 시각 → 대리점 이름으로 하나를 고른다(애매하면 건드리지 않음) */
+  const SCHED_RE = /특별\s*보안\s*검색|특수\s*보안\s*검색/;
+  const SCHED_NOT = /invoice|인보이스|청구|정산|송부|공문|회의|품의|교육|보고서\s*작성/i;
+  function mentionOf(t) {
+    const a = AGENT_AKA.find(x => x[1].test(t));
+    if (a) return a[0];
+    const codes = new Set(list().map(r => agentKey(r.agent)).filter(Boolean));
+    const hit = (String(t).toUpperCase().match(/[A-Z][A-Z0-9-]{1,9}/g) || []).find(w => codes.has(w));
+    return hit || "";
+  }
+  function schedOf(r) {
+    const C = window.SemisCalendar;
+    if (!r || !isISO(r.date)) return [];
+    const cs = (Array.isArray(D().schedules) ? D().schedules : []).filter(e => e && e.id && isISO(e.start) && !(C && C.isRepeat && C.isRepeat(e))
+      && e.start <= r.date && (isISO(e.end) && e.end >= e.start ? e.end : e.start) >= r.date
+      && SCHED_RE.test(String(e.title || "") + " " + String(e.memo || "")) && !SCHED_NOT.test(String(e.title || "")));
+    const ak = agentKey(r.agent);
+    const ok = cs.filter(e => { const m = mentionOf(String(e.title || "") + " " + String(e.memo || "")); return !m || !ak || m === ak; });
+    if (ok.length <= 1) return ok;
+    const byTime = ok.filter(e => hm(e.time) && hm(e.time) === hm(r.dep));
+    if (byTime.length === 1) return byTime;
+    const byAgent = ok.filter(e => ak && mentionOf(String(e.title || "") + " " + String(e.memo || "")) === ak);
+    return byAgent.length === 1 ? byAgent : [];
+  }
+  /* 보고서로 완료가 된 예약의 일정을 마침으로 — 바꾼 일정 목록. 마침을 되돌리지는 않는다(사람이 고친 것) */
+  function syncSchedule(bid) {
+    const r = list().find(x => x.id === bid);
+    if (!r || est(r) !== "done") return [];
+    const C = window.SemisCalendar;
+    return schedOf(r).filter(e => !e.done).map(e => {
+      if (C && C.applyOccDone) C.applyOccDone(e, null, "one", true); else e.done = true;
+      return e;
+    });
+  }
+  const schedNote = (evs) => (evs.length ? " 일정관리 '" + evs.map(e => e.title).join("' · '") + "'을 마침으로 바꿨습니다." : "");
+
   function agg(rows) {
-    const o = { n: rows.length, plan: 0, done: 0, cancel: 0, rap: 0, rkn: 0, loose: 0, min: 0, minN: 0 };
+    const o = { n: rows.length, plan: 0, part: 0, done: 0, cancel: 0, rap: 0, rkn: 0, loose: 0, min: 0, minN: 0 };
     rows.forEach(r => {
-      const s = stOf(r.status).id;
+      const s = est(r);
       o[s]++;
       if (s !== "done") return;
       o.rap += Number(r.rap) || 0; o.rkn += Number(r.rkn) || 0; o.loose += Number(r.loose) || 0;
-      const m = mins(r);
+      const m = minsE(r);
       if (m != null) { o.min += m; o.minN++; }
     });
     o.uld = o.rap + o.rkn;
@@ -105,7 +285,7 @@
     if (yearF && ys.indexOf(yearF) < 0) yearF = ys[0] || "";
     if (!yearF) monF = "";
   }
-  const hay = (r) => [r.ref, String(r.ref || "").replace(/-/g, ""), r.flight, r.agent, r.shipper, r.region, r.note, stOf(r.status).label].join(" ").toLowerCase();
+  const hay = (r) => [r.ref, String(r.ref || "").replace(/-/g, ""), r.flight, r.agent, r.shipper, r.region, r.note, stOf(est(r)).label].join(" ").toLowerCase();
   const inScope = (r) => (!yearF || String(r.date || "").slice(0, 4) === yearF) && (!monF || String(r.date || "").slice(5, 7) === monF);
   const baseRows = () => list().filter(r => inScope(r) && (!q || hay(r).indexOf(q.toLowerCase()) >= 0)).sort(byDate).reverse();
   const scopeLabel = () => (yearF ? yearF + "년" + (monF ? " " + Number(monF) + "월" : "") : "전체 기간");
@@ -118,13 +298,13 @@
     return `<div class="sp-months" role="group" aria-label="${esc(yearF)}년 월별 완료 건수">${cs.map((c, i) => {
       const mm = pad(i + 1);
       return `<button type="button" class="sp-m${monF === mm ? " on" : ""}${yearF + "-" + mm > ym0 ? " is-fut" : ""}" data-spm="${mm}" aria-pressed="${monF === mm}">
-        <span class="sp-m-bar" aria-hidden="true"><i style="height:${Math.round(c.done / mx * 100)}%"></i></span><b class="mono">${c.done}</b><span>${i + 1}월</span>${c.plan ? `<em>예정 ${c.plan}</em>` : ""}</button>`;
+        <span class="sp-m-bar" aria-hidden="true"><i style="height:${Math.round(c.done / mx * 100)}%"></i></span><b class="mono">${c.done}</b><span>${i + 1}월</span>${c.part ? `<em class="is-part">미완료 ${c.part}</em>` : ""}${c.plan ? `<em>예정 ${c.plan}</em>` : ""}</button>`;
     }).join("")}</div>`;
   }
 
   function tableHTML() {
     const base = baseRows();
-    const rs = stF ? base.filter(r => stOf(r.status).id === stF) : base;
+    const rs = stF ? base.filter(r => est(r) === stF) : base;
     const a = agg(base);
     const ys = years();
     const t = todayISO();
@@ -135,51 +315,151 @@
       <div class="sx-types" role="group" aria-label="상태">${[{ id: "", label: "전체" }].concat(STATUS).map(s => `<button type="button" class="sx-type${stF === s.id ? " on" : ""}" data-sps="${s.id}" aria-pressed="${stF === s.id}"><span>${s.label}</span><b class="mono">${s.id ? a[s.id] : a.n}</b></button>`).join("")}</div>
       <div class="sp-sum"><span>${esc(scopeLabel())} 완료 기준</span><span>ULD <b class="mono">${a.uld}</b>${a.uld ? ` (RAP ${a.rap} · RKN ${a.rkn})` : ""}</span>${a.loose ? `<span>LOOSE <b class="mono">${a.loose}</b> PCS</span>` : ""}<span>평균 소요 <b class="mono">${a.avg == null ? "-" : dur(a.avg)}</b></span><span>총 소요 <b class="mono">${a.minN ? dur(a.min) : "-"}</b></span></div>
       <div id="sp-list">${rs.length ? `<div class="table-wrap"><table class="tbl sp-tbl">
-        <thead><tr><th>날짜</th><th>MAWB</th><th>편명</th><th>수량</th><th>대리점</th><th>화주 · 지역</th><th>ICN 출발 – 도착</th><th>소요</th><th>상태</th><th>비고</th></tr></thead>
+        <thead><tr><th>날짜</th><th>MAWB</th><th>편명</th><th>수량</th><th>대리점</th><th>화주 · 지역</th><th>ICN 출발 – 도착</th><th>소요</th><th>상태</th><th>서류</th><th>비고</th></tr></thead>
         <tbody>${rs.map(r => {
-          const s = stOf(r.status), late = s.id === "plan" && r.date < t;
+          const e = effOf(r), s = stOf(e.st), late = s.id === "plan" && r.date < t, tm = timesOf(r);
           return `<tr data-sp="${esc(r.id)}" class="is-click${s.id === "cancel" ? " is-cancel" : ""}">
           <td class="mono">${esc(dot(r.date) || "-")} <span class="sp-wd">${wday(r.date)}</span></td>
           <td class="mono" data-role="title">${esc(r.ref || "-")}</td><td class="mono">${esc(r.flight || "-")}</td><td class="sp-qty">${esc(qty(r) || "-")}</td>
           <td class="mono">${esc(r.agent || "-")}</td>
           <td>${esc(r.shipper || "-")}${r.region ? `<div class="cell-sub">${esc(r.region)}</div>` : ""}</td>
-          <td class="mono">${r.dep || r.arr ? esc((r.dep || "?") + " – " + (r.arr || "?")) : "-"}</td>
-          <td class="mono">${esc(dur(mins(r)) || "-")}</td>
+          <td class="mono">${tm.dep || tm.arr ? esc((tm.dep || "?") + " – " + (tm.arr || "?")) : "-"}</td>
+          <td class="mono">${esc(dur(mins(tm)) || "-")}</td>
           <td>${ui.chip(s.label, s.tone)}${late ? ` ${ui.chip("지남", "amber")}` : ""}${dups.has(r.id) ? ` ${ui.chip("중복 의심", "red")}` : ""}</td>
+          <td>${docsCell(e)}</td>
           <td>${r.note ? esc(r.note) : '<span class="cell-sub">-</span>'}</td></tr>`;
         }).join("")}</tbody></table></div>`
         : ui.empty(q || stF || monF ? "조건에 맞는 내역이 없습니다." : "등록된 내역이 없습니다.")}</div>`;
   }
 
-  function upcomingHTML() {
-    const t = todayISO();
-    const rs = list().filter(r => stOf(r.status).id === "plan").sort(byDate);
-    if (!rs.length) return "";
-    return `<section class="card sp-up"><h2 class="card-title"><span class="ct-t">예정</span><span class="dc-meta"><b>${rs.length}</b>건</span></h2>
-      <ul class="sp-up-list">${rs.map(r => `<li><button type="button" class="sp-up-row${r.date < t ? " is-late" : ""}" data-sp="${esc(r.id)}">
+  /* 할 일 카드 — 예정 · 서류 미비(미완료) · 예약과 잇지 못한 활동보고서. 한 가지뿐이면 탭 없이 그 이름 */
+  let todoTab = "";
+  function todoLists() {
+    const all = list(), L = linkMap();
+    return {
+      plan: all.filter(r => est(r) === "plan").sort(byDate),
+      part: all.filter(r => est(r) === "part").sort(byDate).reverse(),
+      rep: reports().filter(c => !L.byCase.has(c.id) && c.sp !== "none").sort((x, y) => String(y.date || "").localeCompare(String(x.date || "")))
+    };
+  }
+  const TODO = [["plan", "예정"], ["part", "서류 미비"], ["rep", "보고서 연결"]];
+  function bookRow(r, t, kind) {
+    const e = kind === "part" ? effOf(r) : null;
+    const chip = kind === "part" ? (e.docs ? ui.chip(missText(e.miss), "red") : ui.chip("서류 확인", "amber"))
+      : r.date < t ? ui.chip("지남", "amber") : r.date === t ? ui.chip("오늘", "blue") : "";
+    return `<li><button type="button" class="sp-up-row${kind === "plan" && r.date < t ? " is-late" : ""}" data-sp="${esc(r.id)}">
         <span class="sp-up-d mono">${esc(dot(r.date))} ${wday(r.date)}${r.dep ? " " + esc(r.dep) : ""}</span>
         <span class="sp-up-m mono">${esc(r.ref || "-")}</span>
         <span class="sp-up-a">${esc([r.agent, r.shipper || r.region].filter(Boolean).join(" · ") || "-")}</span>
         <span class="sp-up-q">${esc(qty(r))}</span>
-        <span class="sp-up-s">${r.date < t ? ui.chip("지남", "amber") : r.date === t ? ui.chip("오늘", "blue") : ""}</span></button></li>`).join("")}</ul></section>`;
+        <span class="sp-up-s">${chip}</span></button></li>`;
+  }
+  function repRow(c) {
+    const d = docsOf(c), miss = missOf(d);
+    return `<li><button type="button" class="sp-up-row sp-rp" data-spc="${esc(c.id)}">
+        <span class="sp-up-d mono">${esc(dot(c.date))} ${wday(c.date)}${hm(c.dep) ? " " + esc(hm(c.dep)) : ""}</span>
+        <span class="sp-up-m mono">${esc(c.ref || "-")}</span>
+        <span class="sp-up-a">${esc([c.agent, c.shipper || c.region].filter(Boolean).join(" · ") || "-")}</span>
+        <span class="sp-up-q">${esc(norm(c.uld))}</span>
+        <span class="sp-up-s">${d ? (miss.length ? ui.chip(missText(miss), "red") : ui.chip("서류 갖춤", "green")) : ""}</span></button></li>`;
+  }
+  function todoHTML() {
+    const t = todayISO(), ls = todoLists();
+    const tabs = TODO.filter(([k]) => ls[k].length).map(([k, lb]) => [k, lb + " " + ls[k].length]);
+    if (!tabs.length) return "";
+    if (!tabs.some(([k]) => k === todoTab)) todoTab = tabs[0][0];
+    const body = (k) => `<ul class="sp-up-list">${k === "rep" ? ls.rep.map(repRow).join("") : ls[k].map(r => bookRow(r, t, k)).join("")}</ul>`;
+    if (tabs.length === 1) {
+      const k = tabs[0][0];
+      return `<section class="card sp-up"><h2 class="card-title"><span class="ct-t">${esc(TODO.find(x => x[0] === k)[1])}</span><span class="dc-meta"><b>${ls[k].length}</b>건</span></h2>${body(k)}</section>`;
+    }
+    return `<section class="card sp-up"><h2 class="card-title"><span class="ct-t">할 일</span></h2>
+      ${ui.tabs("spt", tabs, todoTab)}${tabs.map(([k]) => ui.pane("spt", k, todoTab, body(k))).join("")}</section>`;
   }
 
   /* ── 보기 · 입력 ── */
+  const dmark = (d) => `<span class="sp-dms">${DOCS.map(([k, lb]) => `<span class="sp-dm${d && d[k] ? " ok" : ""}">${icon(d && d[k] ? "check" : "x", 13)}<span>${lb}</span></span>`).join("")}</span>`;
+  function repLine(c, can, bid) {
+    const d = docsOf(c), info = linkMap().byCase.get(c.id), f = (c.files || [])[0];
+    return `<li class="sp-rl" data-spc-row="${esc(c.id)}"><div class="sp-rl-h"><b class="mono">${esc(dot(c.date))}</b><span class="mono">${esc(c.ref || "-")}</span>
+        ${info && info.auto ? ui.chip("자동 연결", "gray") : ""}${!bid ? `<span class="cell-sub">${esc([c.agent, c.flight].filter(Boolean).join(" · "))}</span>` : ""}</div>
+      ${d ? dmark(d) : '<span class="cell-sub">구성 서류 미확인</span>'}
+      <div class="sp-rl-a">${f ? `<a class="nb-file" href="${esc(f.url)}" target="_blank" rel="noopener" data-name="${esc(f.name)}">${icon("doc", 14)}<span>원본${(c.files || []).length > 1 ? " " + (c.files || []).length : ""}</span></a>` : ""}
+        ${can && bid ? `<button type="button" class="link-btn" data-sp-link="${esc(c.id)}" data-sp-to="${esc(bid)}">이 예약에 연결</button>` : ""}
+        ${can && !bid && window.SemisCases && SemisCases.edit ? `<button type="button" class="link-btn" data-sp-cedit="${esc(c.id)}">서류 · 내용 고치기</button>` : ""}
+        ${can && !bid ? `<button type="button" class="link-btn" data-sp-relink="${esc(c.id)}">연결 바꾸기</button>` : ""}</div></li>`;
+  }
   function view(id) {
     const r = list().find(x => x.id === id);
     if (!r) return;
-    const s = stOf(r.status);
-    const canW = SeMIS.canEdit();
+    const e = effOf(r), s = stOf(e.st);
+    const canW = SeMIS.canEdit(), can = canLink();
     const row = (k, v, mono) => (v ? `<div><dt>${k}</dt><dd${mono ? ' class="mono"' : ""}>${esc(v)}</dd></div>` : "");
-    const tm = r.dep || r.arr ? (r.dep || "?") + " – " + (r.arr || "?") : "";
+    const t = timesOf(r);
+    const tm = t.dep || t.arr ? (t.dep || "?") + " – " + (t.arr || "?") : "";
+    /* 보고서가 없으면 잇지 않은 보고서 중 맞을 만한 것 */
+    const L = linkMap();
+    const near = e.cs.length ? [] : reports().filter(c => !L.byCase.has(c.id)).map(c => ({ c, s: linkScore(c, r) })).filter(x => x.s >= 20).sort((x, y) => y.s - x.s).slice(0, 3);
+    const why = e.st === "part" ? (e.docs ? missText(e.miss) + " — 서류가 모두 있어야 완료로 셉니다." : "활동보고서의 구성 서류를 아직 확인하지 않았습니다.") : "";
     openModal(`<h3>${esc(r.ref || TITLE)} ${ui.chip(s.label, s.tone)}</h3>
       <dl class="pn-dl">${row("날짜", dot4(r.date) + (wday(r.date) ? " (" + wday(r.date) + ")" : ""), 1)}${row("편명", r.flight, 1)}${row("수량", qty(r))}
-        ${row("대리점", r.agent)}${row("화주", r.shipper)}${row("지역", r.region)}${row("ICN 출발 – 도착", tm, 1)}${row("소요", dur(mins(r)), 1)}${row("비고", r.note)}</dl>
+        ${row("대리점", r.agent)}${row("화주", r.shipper)}${row("지역", r.region)}${row("ICN 출발 – 도착", tm, 1)}${row("소요", dur(mins(t)), 1)}${row("비고", r.note)}</dl>
+      <div class="form-row"><label>활동보고서</label>${why ? `<p class="sp-why">${esc(why)}</p>` : ""}
+        ${e.cs.length ? `<ul class="sp-rls">${e.cs.map(c => repLine(c, can, "")).join("")}</ul>`
+          : near.length ? `<p class="cell-sub">연결되지 않은 보고서 중 이 예약과 맞을 만한 것</p><ul class="sp-rls">${near.map(x => repLine(x.c, can, r.id)).join("")}</ul>`
+          : '<p class="cell-sub">아직 없음 — 접수 카운터에 활동보고서를 올리면 이 예약에 이어집니다.</p>'}</div>
       <div class="modal-actions">${canW ? '<button type="button" class="link-btn" data-act="edit">수정</button><span class="spacer" style="flex:1"></span>' : ""}
-        <button type="button" class="btn btn-ghost" data-act="cancel">닫기</button>${canW && s.id === "plan" ? '<button type="button" class="btn btn-primary" data-act="done">완료 입력</button>' : ""}</div>`);
+        <button type="button" class="btn btn-ghost" data-act="cancel">닫기</button>${canW && s.id === "plan" ? '<button type="button" class="btn btn-primary" data-act="done">완료 입력</button>' : ""}</div>`, { wide: true });
     $("#modal-box [data-act=cancel]").onclick = closeModal;
-    const e = $("#modal-box [data-act=edit]"); if (e) e.onclick = () => form(id);
+    const ed = $("#modal-box [data-act=edit]"); if (ed) ed.onclick = () => form(id);
     const d = $("#modal-box [data-act=done]"); if (d) d.onclick = () => form(id, { status: "done" });
+    $$("#modal-box [data-sp-link]").forEach(b => b.onclick = () => {
+      if (!setLink(b.dataset.spLink, b.dataset.spTo)) return;
+      const evs = syncSchedule(b.dataset.spTo);
+      SeMIS.save(); toast("활동보고서를 이 예약에 연결했습니다." + schedNote(evs)); SeMIS.renderView(); view(id);
+    });
+    $$("#modal-box [data-sp-relink]").forEach(b => b.onclick = () => linkForm(b.dataset.spRelink));
+    $$("#modal-box [data-sp-cedit]").forEach(b => b.onclick = () => SemisCases.edit(b.dataset.spCedit));
+  }
+  /* 보고서 하나를 어느 예약에 이을지 — 후보(점수순) · 새 예약 등록 · 연결하지 않음 */
+  function linkForm(cid) {
+    const c = caseOf(cid);
+    if (!c) return;
+    const can = canLink();
+    const cur = linkMap().byCase.get(cid);
+    const cd = candidates(c, 1).slice(0, 6);
+    if (cur && !cd.some(x => x.r.id === cur.bid)) { const r = list().find(x => x.id === cur.bid); if (r) cd.unshift({ r, s: linkScore(c, r) }); }
+    /* 애매하면(후보는 있는데 점수가 낮으면) 아무것도 고르지 않은 채로 — 잘못 누른 저장이 엉뚱한 예약에 잇지 않게 */
+    const pick = cur ? cur.bid : c.sp === "none" ? "none" : cd.length && cd[0].s >= 40 ? cd[0].r.id : cd.some(x => x.s >= 20) ? "" : "_new";
+    const row = (k, v, mono) => (v ? `<div><dt>${k}</dt><dd${mono ? ' class="mono"' : ""}>${esc(v)}</dd></div>` : "");
+    const d = docsOf(c);
+    const tm = hm(c.dep) || hm(c.arr) ? (hm(c.dep) || "?") + " – " + (hm(c.arr) || "?") : "";
+    const opt = (v, lb, sub) => `<li><label class="sp-pk-o"><input type="radio" name="sp-pick" value="${esc(v)}"${v === pick ? " checked" : ""}${can ? "" : " disabled"}><span>${esc(lb)}${sub ? ` <small>${esc(sub)}</small>` : ""}</span></label></li>`;
+    openModal(`<h3>활동보고서 <small class="au-mh mono">${esc(dot(c.date))}</small></h3>
+      <dl class="pn-dl">${row("운송장(MAWB)", c.ref, 1)}${row("편명", c.flight, 1)}${row("대리점", c.agent)}${row("화주", c.shipper)}${row("ULD", c.uld)}${row("ICN 출발 – 도착", tm, 1)}</dl>
+      <div class="form-row"><label>구성 서류</label>${d ? dmark(d) : '<span class="cell-sub">미확인</span>'}</div>
+      <fieldset class="sp-pk-f"><legend>연결할 예약</legend><ul class="sp-pk-l">
+        ${cd.map(x => opt(x.r.id, bookLabel(x.r), x.s >= SURE ? "운송장 같음" : x.r.id === (cur && cur.bid) ? "지금 연결" : "")).join("")}
+        ${opt("_new", "예약 대장에 새로 등록", "이 보고서 내용으로")}${opt("none", "연결하지 않음", "")}</ul></fieldset>
+      <div class="modal-actions">${can && window.SemisCases && SemisCases.edit ? '<button type="button" class="link-btn" data-act="cedit">서류 · 내용 고치기</button><span class="spacer" style="flex:1"></span>' : ""}
+        <button type="button" class="btn btn-ghost" data-act="cancel">닫기</button>${can ? '<button type="button" class="btn btn-primary" data-act="ok">저장</button>' : ""}</div>`, { wide: true });
+    $("#modal-box [data-act=cancel]").onclick = closeModal;
+    const ce = $("#modal-box [data-act=cedit]"); if (ce) ce.onclick = () => SemisCases.edit(cid);
+    const ok = $("#modal-box [data-act=ok]");
+    if (ok) ok.onclick = () => {
+      const el = $('#modal-box input[name="sp-pick"]:checked');
+      const v = el ? el.value : "";
+      if (!v) { toast("연결할 예약을 고르세요.", true); return; }
+      let msg = "연결했습니다.", bid = v;
+      if (v === "_new") {
+        if (!c.date || !isISO(c.date)) { toast("보고서 날짜가 없어 예약을 만들 수 없습니다.", true); return; }
+        const b = fromCase(c);
+        if (!Array.isArray(D()[KEY])) D()[KEY] = [];
+        D()[KEY].push(b); setLink(cid, b.id); bid = b.id; msg = "예약 대장에 등록하고 연결했습니다.";
+      } else { setLink(cid, v); if (v === "none") msg = "연결하지 않음으로 두었습니다."; }
+      const evs = bid !== "none" ? syncSchedule(bid) : [];
+      SeMIS.save(); closeModal(); toast(msg + schedNote(evs)); SeMIS.renderView();
+    };
   }
 
   /* 입력 도움말 목록 — 많이 쓴 값부터 */
@@ -197,7 +477,7 @@
     const nn = 'type="number" min="0" max="999" step="1" inputmode="numeric"';
     const dl = (k) => `<datalist id="sp-dl-${k}">${freq(k).map(x => `<option value="${esc(x)}">`).join("")}</datalist>`;
     openModal(`<h3>${c ? "예약 수정" : "예약 등록"}</h3>
-      <div class="form-grid">${inp("date", "날짜", 'type="date"')}<div class="form-row"><label for="sp-status">상태</label><select id="sp-status">${STATUS.map(s => `<option value="${s.id}"${stOf(v.status).id === s.id ? " selected" : ""}>${s.label}</option>`).join("")}</select></div></div>
+      <div class="form-grid">${inp("date", "날짜", 'type="date"')}<div class="form-row"><label for="sp-status">상태</label><select id="sp-status">${STATUS.filter(s => FORM_ST.indexOf(s.id) >= 0).map(s => `<option value="${s.id}"${stOf(v.status).id === s.id ? " selected" : ""}>${s.label}</option>`).join("")}</select></div></div>
       <div class="form-grid">${inp("ref", "MAWB", txt(40, 'placeholder="예: 994-XXXXXXXX"'))}${inp("flight", "편명", txt(40, 'placeholder="예: KJ182/24FEB"'))}</div>
       <div class="form-grid sp-g3">${inp("loose", "LOOSE (PCS)", nn)}${inp("rap", "ULD RAP", nn)}${inp("rkn", "ULD RKN", nn)}</div>
       <div class="form-grid">${inp("agent", "대리점", txt(40, 'list="sp-dl-agent"'))}${inp("shipper", "화주", txt(60, 'list="sp-dl-shipper"'))}</div>
@@ -222,8 +502,10 @@
       const dup = live(rec) && list().some(x => x !== c && live(x) && sameCargo(x, rec));
       if (dup && !warned) { warned = true; toast("같은 화물(MAWB 또는 날짜 · 편명 · 대리점)이 이미 있습니다. 한 번 더 누르면 저장합니다.", true); return; }
       if (!Array.isArray(D()[KEY])) D()[KEY] = [];
-      if (c) Object.assign(c, rec); else D()[KEY].push(Object.assign({ id: uid() }, rec));
-      SeMIS.save(); closeModal(); toast("저장했습니다."); SeMIS.renderView();
+      let cur = c;
+      if (c) Object.assign(c, rec); else D()[KEY].push(cur = Object.assign({ id: uid() }, rec));
+      const evs = syncSchedule(cur.id);
+      SeMIS.save(); closeModal(); toast("저장했습니다." + schedNote(evs)); SeMIS.renderView();
     };
   }
 
@@ -247,7 +529,7 @@
   }
   function tops(rows, key) {
     const m = new Map();
-    rows.filter(r => stOf(r.status).id === "done").forEach(r => {
+    rows.filter(r => est(r) === "done").forEach(r => {
       const k = (key === "shipper" ? shipKey(r.shipper) : norm(r[key]).toUpperCase()) || "(미기재)";
       m.set(k, (m.get(k) || 0) + 1);
     });
@@ -291,17 +573,17 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
       <header class="rp-h"><div><h1>${esc(TITLE)} 실시 현황</h1><p>기간 ${esc(dot4(p.from))} – ${esc(dot4(p.to))} (${esc(p.label)})</p></div>
         <div class="rp-meta">${esc(SeMIS.APP_NAME || "H:drive")}${by ? " · 작성 " + esc(by) : ""}<br>출력 ${esc(stampNow())}</div></header>
       <section class="kpi">${kpi("완료", a.done + "건", "건수 · ULD · 소요 = 완료 기준")}${kpi("ULD", a.uld, "RAP " + a.rap + " · RKN " + a.rkn)}${kpi("LOOSE", a.loose + " PCS", "")}
-        ${kpi("평균 소요", a.avg == null ? "-" : dur(a.avg), a.minN ? a.minN + "건 · ICN 출발 → 도착" : "")}${kpi("총 소요", a.minN ? dur(a.min) : "-", "")}${kpi("취소 · 예정", a.cancel + " · " + a.plan, "전체 " + a.n + "건")}</section>
+        ${kpi("평균 소요", a.avg == null ? "-" : dur(a.avg), a.minN ? a.minN + "건 · ICN 출발 → 도착" : "")}${kpi("총 소요", a.minN ? dur(a.min) : "-", "")}${kpi("미완료", a.part + "건", "예정 " + a.plan + " · 취소 " + a.cancel + " · 전체 " + a.n)}</section>
       <div class="two">
-        <section><h2>월별</h2><table><thead><tr><th>월</th><th>완료</th><th>취소</th><th>예정</th><th>RAP</th><th>RKN</th><th>LOOSE</th><th>평균 소요</th><th>완료 건수</th></tr></thead><tbody>
-          ${ms.map(x => `<tr><td>${esc(ml(x.ym))}</td><td class="mono">${x.a.done}</td><td class="mono">${x.a.cancel || ""}</td><td class="mono">${x.a.plan || ""}</td><td class="mono">${x.a.rap || ""}</td><td class="mono">${x.a.rkn || ""}</td><td class="mono">${x.a.loose || ""}</td><td class="mono">${x.a.avg == null ? "" : dur(x.a.avg)}</td><td class="bar"><i style="width:${Math.round(x.a.done / mx * 100)}%"></i></td></tr>`).join("")}
-          </tbody><tfoot><tr><td>합계</td><td class="mono">${a.done}</td><td class="mono">${a.cancel}</td><td class="mono">${a.plan}</td><td class="mono">${a.rap}</td><td class="mono">${a.rkn}</td><td class="mono">${a.loose}</td><td class="mono">${a.avg == null ? "-" : dur(a.avg)}</td><td></td></tr></tfoot></table></section>
+        <section><h2>월별</h2><table><thead><tr><th>월</th><th>완료</th><th>미완료</th><th>취소</th><th>예정</th><th>RAP</th><th>RKN</th><th>LOOSE</th><th>평균 소요</th><th>완료 건수</th></tr></thead><tbody>
+          ${ms.map(x => `<tr><td>${esc(ml(x.ym))}</td><td class="mono">${x.a.done}</td><td class="mono">${x.a.part || ""}</td><td class="mono">${x.a.cancel || ""}</td><td class="mono">${x.a.plan || ""}</td><td class="mono">${x.a.rap || ""}</td><td class="mono">${x.a.rkn || ""}</td><td class="mono">${x.a.loose || ""}</td><td class="mono">${x.a.avg == null ? "" : dur(x.a.avg)}</td><td class="bar"><i style="width:${Math.round(x.a.done / mx * 100)}%"></i></td></tr>`).join("")}
+          </tbody><tfoot><tr><td>합계</td><td class="mono">${a.done}</td><td class="mono">${a.part}</td><td class="mono">${a.cancel}</td><td class="mono">${a.plan}</td><td class="mono">${a.rap}</td><td class="mono">${a.rkn}</td><td class="mono">${a.loose}</td><td class="mono">${a.avg == null ? "-" : dur(a.avg)}</td><td></td></tr></tfoot></table></section>
         <div class="stack">${topTable("대리점별 (완료)", "agent", "대리점")}${topTable("화주별 (완료)", "shipper", "화주")}</div>
       </div>
-      <section class="detail${rs.length > 8 || ms.length > 6 ? " brk" : ""}"><h2>내역 (${rs.length}건)</h2>${rs.length ? `<table><thead><tr><th>번호</th><th>날짜</th><th>MAWB</th><th>편명</th><th>LOOSE</th><th>RAP</th><th>RKN</th><th>대리점</th><th>화주</th><th>지역</th><th>출발</th><th>도착</th><th>소요</th><th>상태</th><th>비고</th></tr></thead><tbody>
-        ${rs.map((r, i) => `<tr${stOf(r.status).id === "cancel" ? ' class="cx"' : ""}><td class="mono">${i + 1}</td><td class="mono">${esc(dot(r.date))} ${wday(r.date)}</td><td class="mono">${esc(r.ref || "")}</td><td class="mono">${esc(r.flight || "")}</td>
+      <section class="detail${rs.length > 8 || ms.length > 6 ? " brk" : ""}"><h2>내역 (${rs.length}건)</h2>${rs.length ? `<table><thead><tr><th>번호</th><th>날짜</th><th>MAWB</th><th>편명</th><th>LOOSE</th><th>RAP</th><th>RKN</th><th>대리점</th><th>화주</th><th>지역</th><th>출발</th><th>도착</th><th>소요</th><th>상태</th><th>서류</th><th>비고</th></tr></thead><tbody>
+        ${rs.map((r, i) => { const e = effOf(r), t = timesOf(r); return `<tr${e.st === "cancel" ? ' class="cx"' : ""}><td class="mono">${i + 1}</td><td class="mono">${esc(dot(r.date))} ${wday(r.date)}</td><td class="mono">${esc(r.ref || "")}</td><td class="mono">${esc(r.flight || "")}</td>
           <td class="mono">${Number(r.loose) || ""}</td><td class="mono">${Number(r.rap) || ""}</td><td class="mono">${Number(r.rkn) || ""}</td><td>${esc(r.agent || "")}</td><td class="l">${esc(r.shipper || "")}</td><td class="l">${esc(r.region || "")}</td>
-          <td class="mono">${esc(r.dep || "")}</td><td class="mono">${esc(r.arr || "")}</td><td class="mono">${esc(dur(mins(r)))}</td><td>${stOf(r.status).label}</td><td class="l">${esc(r.note || "")}</td></tr>`).join("")}
+          <td class="mono">${esc(t.dep || "")}</td><td class="mono">${esc(t.arr || "")}</td><td class="mono">${esc(dur(mins(t)))}</td><td>${stOf(e.st).label}</td><td>${esc(docsText(e))}</td><td class="l">${esc(r.note || "")}</td></tr>`; }).join("")}
         </tbody></table>` : '<p class="none">내역 없음</p>'}</section>
       <div class="foot">${esc(SeMIS.APP_NAME || "H:drive")} · ${esc(TITLE)}</div></body></html>`;
   }
@@ -374,39 +656,39 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
     /* 연도별 대장 — 원래 엑셀과 같은 칸 순서, 소요 · 상태를 더함 */
     Array.from(new Set(rs.map(r => r.date.slice(0, 4)))).sort().forEach(y => {
       const yr = rs.filter(r => r.date.slice(0, 4) === y);
-      const H1 = ["구 분", "날 짜", "MAWB", "편 명", "LOOSE", "ULD", "", "대리점", "화 주", "", "ICN 터미널", "", "소 요", "상 태", "비 고"];
-      const H2 = ["", "", "", "", "", "RAP", "RKN", "", "社 名", "지 역", "출 발", "도 착", "", "", ""];
+      const H1 = ["구 분", "날 짜", "MAWB", "편 명", "LOOSE", "ULD", "", "대리점", "화 주", "", "ICN 터미널", "", "소 요", "상 태", "비 고", "서 류"];
+      const H2 = ["", "", "", "", "", "RAP", "RKN", "", "社 名", "지 역", "출 발", "도 착", "", "", "", ""];
       const rows = [H1.map(v => ({ v, s: X.head })), H2.map(v => ({ v, s: X.head }))];
       yr.forEach((r, i) => {
-        const m = mins(r);
+        const e = effOf(r), t = timesOf(r), m = mins(t);
         rows.push([{ v: i + 1, s: X.int }, { v: serial(r.date), s: X.date }, { v: r.ref || "", s: X.ctext }, { v: r.flight || "", s: X.ctext },
           ic(r.loose), ic(r.rap), ic(r.rkn), { v: r.agent || "", s: X.ctext }, { v: r.shipper || "", s: X.text }, { v: r.region || "", s: X.text },
-          tc(r.dep), tc(r.arr), m == null ? { s: X.dur } : { v: m / 1440, s: X.dur }, { v: stOf(r.status).label, s: X.ctext }, { v: r.note || "", s: X.text }]);
+          tc(t.dep), tc(t.arr), m == null ? { s: X.dur } : { v: m / 1440, s: X.dur }, { v: stOf(e.st).label, s: X.ctext }, { v: r.note || "", s: X.text }, { v: docsText(e), s: X.ctext }]);
       });
-      const merges = ["A1:A2", "B1:B2", "C1:C2", "D1:D2", "E1:E2", "F1:G1", "H1:H2", "I1:J1", "K1:L1", "M1:M2", "N1:N2", "O1:O2"];
+      const merges = ["A1:A2", "B1:B2", "C1:C2", "D1:D2", "E1:E2", "F1:G1", "H1:H2", "I1:J1", "K1:L1", "M1:M2", "N1:N2", "O1:O2", "P1:P2"];
       const a = agg(yr), r0 = 3, r1 = rows.length, tr = rows.length + 1;
       const rng = (c) => `${c}${r0}:${c}${r1}`;
       const sumIf = (c, v, s) => ({ f: `SUMIFS(${rng(c)},${rng("N")},"완료")`, v, s });
       const T = { s: X.ttext };
       rows.push([{ f: `"완료 "&COUNTIF(${rng("N")},"완료")&"건"`, v: "완료 " + a.done + "건", s: X.ttext }, T, T, T,
-        sumIf("E", a.loose, X.tint), sumIf("F", a.rap, X.tint), sumIf("G", a.rkn, X.tint), T, T, T, T, T, sumIf("M", a.min / 1440, X.tdur), T, T]);
+        sumIf("E", a.loose, X.tint), sumIf("F", a.rap, X.tint), sumIf("G", a.rkn, X.tint), T, T, T, T, T, sumIf("M", a.min / 1440, X.tdur), T, T, T]);
       merges.push(`A${tr}:D${tr}`);
-      sheets.push({ name: y.slice(2) + "년", widths: [6, 10, 15, 14, 7, 6, 6, 10, 24, 15, 8, 8, 8, 7, 22], freeze: 2, merges, rows, landscape: true });
+      sheets.push({ name: y.slice(2) + "년", widths: [6, 10, 15, 14, 7, 6, 6, 10, 24, 15, 8, 8, 8, 7, 22, 16], freeze: 2, merges, rows, landscape: true });
     });
     /* 월별 집계 */
     const ms = monthsIn(p);
     const sm = [[{ v: TITLE + " 월별 집계 · " + p.label, s: X.title }], [{ v: "건수 · ULD · 소요 = 완료 기준 · " + stamp, s: X.note }], [],
-      ["월", "완료", "취소", "예정", "RAP", "RKN", "ULD 계", "LOOSE", "총 소요", "평균 소요"].map(v => ({ v, s: X.head }))];
+      ["월", "완료", "미완료", "취소", "예정", "RAP", "RKN", "ULD 계", "LOOSE", "총 소요", "평균 소요"].map(v => ({ v, s: X.head }))];
     const s0 = sm.length + 1;
     ms.forEach(ym => {
       const a = agg(rs.filter(r => r.date.slice(0, 7) === ym)), rn = sm.length + 1;
-      sm.push([{ v: ym.replace("-", "."), s: X.ctext }, { v: a.done, s: X.int }, { v: a.cancel, s: X.int }, { v: a.plan, s: X.int }, { v: a.rap, s: X.int }, { v: a.rkn, s: X.int },
-        { f: `E${rn}+F${rn}`, v: a.uld, s: X.int }, { v: a.loose, s: X.int }, { v: a.min / 1440, s: X.dur }, a.avg == null ? { s: X.dur } : { v: a.avg / 1440, s: X.dur }]);
+      sm.push([{ v: ym.replace("-", "."), s: X.ctext }, { v: a.done, s: X.int }, { v: a.part, s: X.int }, { v: a.cancel, s: X.int }, { v: a.plan, s: X.int }, { v: a.rap, s: X.int }, { v: a.rkn, s: X.int },
+        { f: `F${rn}+G${rn}`, v: a.uld, s: X.int }, { v: a.loose, s: X.int }, { v: a.min / 1440, s: X.dur }, a.avg == null ? { s: X.dur } : { v: a.avg / 1440, s: X.dur }]);
     });
     const se = sm.length, at = agg(rs);
-    sm.push([{ v: "합계", s: X.ttext }].concat(["B", "C", "D", "E", "F", "G", "H"].map((c, i) => ({ f: `SUM(${c}${s0}:${c}${se})`, v: [at.done, at.cancel, at.plan, at.rap, at.rkn, at.uld, at.loose][i], s: X.tint })))
-      .concat([{ f: `SUM(I${s0}:I${se})`, v: at.min / 1440, s: X.tdur }, at.avg == null ? { s: X.tdur } : { v: at.avg / 1440, s: X.tdur }]));
-    sheets.push({ name: "월별 집계", widths: [10, 8, 8, 8, 8, 8, 9, 9, 10, 10], freeze: 4, rows: sm });
+    sm.push([{ v: "합계", s: X.ttext }].concat(["B", "C", "D", "E", "F", "G", "H", "I"].map((c, i) => ({ f: `SUM(${c}${s0}:${c}${se})`, v: [at.done, at.part, at.cancel, at.plan, at.rap, at.rkn, at.uld, at.loose][i], s: X.tint })))
+      .concat([{ f: `SUM(J${s0}:J${se})`, v: at.min / 1440, s: X.tdur }, at.avg == null ? { s: X.tdur } : { v: at.avg / 1440, s: X.tdur }]));
+    sheets.push({ name: "월별 집계", widths: [10, 8, 8, 8, 8, 8, 8, 9, 9, 10, 10], freeze: 4, rows: sm });
     /* 대리점 · 화주별 완료 건수 */
     const ag = tops(rs, "agent"), sh = tops(rs, "shipper");
     const tot = ag.reduce((s, x) => s + x[1], 0);
@@ -462,7 +744,7 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
         <button type="button" class="btn btn-ghost" data-act="xlsx">${icon("down", 16)}<span>엑셀</span></button><button type="button" class="btn btn-primary" data-act="pdf">${icon("print", 16)}<span>PDF 보고서</span></button></div>`);
     const info = () => {
       const p = period(), a = agg(inPeriod(p));
-      $("#sp-pinfo").textContent = `${p.label} · ${a.n ? `${a.n}건 (완료 ${a.done} · 취소 ${a.cancel} · 예정 ${a.plan})` : "내역 없음"}`;
+      $("#sp-pinfo").textContent = `${p.label} · ${a.n ? `${a.n}건 (완료 ${a.done}${a.part ? " · 미완료 " + a.part : ""} · 취소 ${a.cancel} · 예정 ${a.plan})` : "내역 없음"}`;
       $$("#modal-box [data-act=xlsx], #modal-box [data-act=pdf]").forEach(b => { b.disabled = !a.n; });
     };
     const paint = () => {
@@ -488,10 +770,13 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
       yr: agg(all.filter(r => String(r.date || "").slice(0, 4) === y)),
       prev: agg(all.filter(r => String(r.date || "").slice(0, 4) === String(+y - 1))),
       mo: agg(all.filter(r => String(r.date || "").slice(0, 7) === ym)),
-      up: all.filter(r => stOf(r.status).id === "plan" && String(r.date || "") >= t).length };
+      up: all.filter(r => est(r) === "plan" && String(r.date || "") >= t).length,
+      part: all.filter(r => est(r) === "part").length };
   }
   function wire(root) {
     $$("[data-sp]", root).forEach(el => el.onclick = () => view(el.dataset.sp));
+    $$("[data-spc]", root).forEach(el => el.onclick = () => linkForm(el.dataset.spc));
+    ui.wireTabs(root, "spt", (k) => { todoTab = k; });
     $$("[data-spy]", root).forEach(b => b.onclick = () => { yearF = b.dataset.spy; monF = ""; SeMIS.renderView(); });
     $$("[data-spm]", root).forEach(b => b.onclick = () => { monF = monF === b.dataset.spm ? "" : b.dataset.spm; SeMIS.renderView(); });
     $$("[data-sps]", root).forEach(b => b.onclick = () => { stF = b.dataset.sps; SeMIS.renderView(); });
@@ -516,7 +801,7 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
         { label: s.y + "년 ULD", value: s.yr.uld, sub: "RAP " + s.yr.rap + " · RKN " + s.yr.rkn },
         { label: "평균 소요 (" + s.y + ")", value: s.yr.avg == null ? "-" : dur(s.yr.avg), sub: s.yr.minN ? s.yr.minN + "건 기준" : "" }
       ])
-      + upcomingHTML()
+      + todoHTML()
       + `<section class="card" id="sp-card">${tableHTML()}</section>`
       + (window.SemisDocs ? SemisDocs.card(MOD) : "");
     const ad = $("#sp-add", root); if (ad) ad.onclick = () => form("");
@@ -528,7 +813,7 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
   SeMIS.registerModule(MOD, { title: TITLE, navBadge() { return stats().up || ""; }, render });
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "etd", module: MOD,
-    items: () => list().map(r => ({ title: r.ref || TITLE, sub: [dot(r.date), stOf(r.status).label, r.agent, r.shipper].filter(Boolean).join(" · "),
+    items: () => list().map(r => ({ title: r.ref || TITLE, sub: [dot(r.date), stOf(est(r)).label, r.agent, r.shipper].filter(Boolean).join(" · "),
       text: [r.ref, r.flight, r.agent, r.shipper, r.region, r.note], route: MOD,
       pick: () => { q = ""; stF = ""; yearF = String(r.date || "").slice(0, 4); monF = ""; }, focus: SeMIS.seekSel("data-sp", r.id) }))
   });
@@ -536,6 +821,19 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
   window.SemisDeep[MOD] = () => { stF = ""; monF = ""; q = ""; yearF = null; };
   window.SemisSpBook = {
     STATUS, hm, mawb, flt, mins, dur, agg, qty, shipKey, sameCargo, dupIds, period: periodOf, rowsIn: inPeriod, monthsIn, sheets: bookSheets, xlsx: xlsxBytes, parts: bookParts, reportHTML, stats,
+    DOCS, awbOk, agentKey, uldOf, linkScore, est, fromCase, docsOf, missText, linkForm, view, schedOf, syncSchedule,
+    /* 접수 카운터 · 보안 처리 대장이 쓰는 연결 도우미 — c 는 저장 전 보고서 값이어도 된다 */
+    suggest(c) { return candidates(c, 1).slice(0, 8).map(x => ({ id: x.r.id, s: x.s, sure: x.s >= SURE, label: bookLabel(x.r) })); },
+    autoPick(c) {
+      const cd = candidates(c, AUTO);
+      if (!cd.length) return "";
+      const top = cd[0], next = cd[1];
+      return (top.s >= SURE ? !(next && next.s >= SURE) : !(next && next.s > top.s - GAP)) ? top.r.id : "";
+    },
+    linkOf(cid) { const v = linkMap().byCase.get(cid); return v ? Object.assign({}, v) : null; },
+    casesOf(bid) { return (linkMap().byBook.get(bid) || []).slice(); },
+    eff(bid) { const r = list().find(x => x.id === bid); return r ? effOf(r) : null; },
+    label(bid, noSt) { const r = list().find(x => x.id === bid); return r ? bookLabel(r, noSt) : ""; },
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
     setState(o) { o = o || {}; ["yearF", "monF", "stF", "q"].forEach(k => { if (o[k] !== undefined) { if (k === "yearF") yearF = o[k]; else if (k === "monF") monF = o[k]; else if (k === "stF") stF = o[k]; else q = o[k]; } }); }
   };

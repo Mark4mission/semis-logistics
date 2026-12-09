@@ -1,5 +1,6 @@
 /* 보안 처리 대장 — 특별보안검색 · DIP 면제 · 의심화물 · MCL · ASM · ACAS RFS/DNL · 보안사고 등 처리 사례 기록.
-   SeMIS.data.secCases = [{ id, type, date, ref(MAWB), flight, pcs, uld, agent, shipper, region, start, end, by, result, note, files[], chk, at, who }]
+   SeMIS.data.secCases = [{ id, type, date, ref(MAWB), flight, pcs, uld, agent, shipper, region, start, end, by, result, note, files[], chk, at, who,
+     특별보안검색만: dep, arr(ICN 터미널 출발 · 도착), docs{ rpt, res, exp }(구성 서류 — 없으면 아직 확인 전), sp(특별보안검색 예약 id | "none" — 없으면 자동 연결) }]
    — 운송장 · 업체는 공용 DB 에만 */
 "use strict";
 
@@ -80,10 +81,17 @@
           <td>${esc(c.agent || "-")}${c.shipper ? `<div class="cell-sub">${esc(c.shipper)}${c.region ? " · " + esc(c.region) : ""}</div>` : ""}</td>
           <td class="mono">${esc(timeTxt(c))}</td>
           <td>${esc(c.result || c.by || "")}${dups.has(c.id) ? ` ${ui.chip("중복 의심", "red")}` : ""}${c.chk ? ` ${ui.chip("확인 필요", "amber")}` : ""}${c.note ? `<div class="cell-sub">${esc(c.note)}</div>` : ""}${!c.by && !c.result && !c.chk && !c.note ? '<span class="cell-sub">-</span>' : ""}</td>
-          <td>${f ? `<a class="nb-file sx-f" href="${esc(f.url)}" target="_blank" rel="noopener" data-name="${esc(f.name)}">${icon("doc", 14)}<span>${(c.files || []).length}</span></a>` : '<span class="cell-sub">없음</span>'}</td></tr>`; }).join("")}</tbody></table></div>`
+          <td>${f ? `<a class="nb-file sx-f" href="${esc(f.url)}" target="_blank" rel="noopener" data-name="${esc(f.name)}">${icon("doc", 14)}<span>${(c.files || []).length}</span></a>` : '<span class="cell-sub">없음</span>'}${docsChip(c)}</td></tr>`; }).join("")}</tbody></table></div>`
         : ui.empty(q || typeF || yearF ? "조건에 맞는 기록이 없습니다." : "등록된 기록이 없습니다.")}</div>`;
   }
 
+  /* 특별보안검색 구성 서류 — 빠진 것만 표시(확인 전 · 다 갖춤은 조용히) */
+  const SB = () => window.SemisSpBook || null;
+  function docsChip(c) {
+    if (c.type !== "special" || !SB() || !c.docs) return "";
+    const d = SB().docsOf(c), miss = SB().DOCS.filter(([k]) => !d[k]);
+    return miss.length ? " " + ui.chip(SB().missText(miss), "red") : "";
+  }
   const fileChips = (files, del) => (files || []).map((f, i) => `<span class="au-file"><a class="nb-file" href="${esc(f.url)}" target="_blank" rel="noopener">${icon("link", 14)}<span>${esc(f.name || "첨부")}</span></a>${del ? `<button type="button" class="mt-btn danger" data-${del}="${i}" aria-label="첨부 삭제">${icon("x", 14)}</button>` : ""}</span>`).join("");
   function view(id) {
     const c = list().find(x => x.id === id);
@@ -95,9 +103,23 @@
       <dl class="pn-dl">${row("운송장(MAWB)", c.ref, 1)}${row("편명", c.flight, 1)}${row("수량", pcsTxt(c) === "-" ? "" : pcsTxt(c))}${row("대리점", c.agent)}${row("화주", c.shipper)}${row("지역", c.region)}
         ${row("작업 시간", timeTxt(c) === "-" ? "" : timeTxt(c), 1)}${row("확인", c.by)}${row("처리 결과", c.result)}${row("비고", c.note)}${row("확인 필요", c.chk)}</dl>
       <div class="form-row"><label>보고서 · 첨부</label><div class="au-files nb-files-view">${fileChips(c.files) || '<span class="cell-sub">없음</span>'}</div></div>
+      ${spView(c)}
       <div class="modal-actions">${canW ? '<button type="button" class="link-btn" data-act="edit">수정</button><span class="spacer" style="flex:1"></span>' : ""}<button type="button" class="btn btn-ghost" data-act="cancel">닫기</button></div>`, { wide: true });
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     const e = $("#modal-box [data-act=edit]"); if (e) e.onclick = () => form(id);
+    const g = $("#modal-box [data-act=spgo]");
+    if (g) g.onclick = () => { const bid = g.dataset.bid; closeModal(); SeMIS.navigate("sp-book"); if (window.SemisSpBook && bid) setTimeout(() => SemisSpBook.view(bid), 0); };
+  }
+  function spView(c) {
+    const B = SB();
+    if (c.type !== "special" || !B) return "";
+    const d = B.docsOf(c), ln = B.linkOf(c.id);
+    const marks = d ? B.DOCS.map(([k, lb]) => `<span class="sp-dm${d[k] ? " ok" : ""}">${icon(d[k] ? "check" : "x", 13)}<span>${esc(lb)}</span></span>`).join("") : '<span class="cell-sub">미확인</span>';
+    const tm = c.dep || c.arr ? (c.dep || "?") + " – " + (c.arr || "?") : "";
+    return `${tm ? `<div class="form-row"><label>ICN 터미널 출발 – 도착</label><span class="mono">${esc(tm)}</span></div>` : ""}
+      <div class="form-row"><label>구성 서류</label><span class="sp-dms">${marks}</span></div>
+      <div class="form-row"><label>특별보안검색 예약</label>${ln ? `<span>${esc(B.label(ln.bid))} ${ln.auto ? ui.chip("자동 연결", "gray") : ""}</span>
+        <button type="button" class="link-btn" data-act="spgo" data-bid="${esc(ln.bid)}">특별보안검색에서 보기</button>` : `<span class="cell-sub">${c.sp === "none" ? "연결하지 않음" : "연결된 예약 없음"}</span>`}</div>`;
   }
   async function uploadInto(files, fl, done) {
     if (!window.SemisSync || !SemisSync.uploadFile) { toast("오프라인에서는 올릴 수 없습니다.", true); return; }
@@ -122,11 +144,13 @@
       <div class="form-grid">${f("agent", "대리점")}${f("shipper", "화주")}</div>
       <div class="form-grid">${f("region", "지역")}${f("by", "확인 (입회 · 확인자)")}</div>
       <div class="form-grid">${f("start", "시작", "", "time")}${f("end", "종료", "", "time")}</div>
+      <div id="sf-sp"${v.type === "special" ? "" : " hidden"}>${spFields(v, c)}</div>
       ${f("result", "처리 결과")}${f("note", "비고")}${f("chk", "확인 필요")}
       <div class="form-row"><label>보고서 · 첨부</label><div class="au-files au-files-edit" id="sf-files"></div><input type="file" id="sf-file" multiple hidden>
         <button type="button" class="btn btn-ghost btn-sm" id="sf-fbtn">${icon("link", 15)}<span>파일 첨부</span></button></div>
       <div class="modal-actions">${c ? '<button type="button" class="link-btn danger" data-act="del">삭제</button><span class="spacer" style="flex:1"></span>' : ""}
         <button type="button" class="btn btn-ghost" data-act="cancel">취소</button><button type="button" class="btn btn-primary" data-act="ok">저장</button></div>`, { wide: true });
+    $("#sf-type").onchange = () => { $("#sf-sp").hidden = $("#sf-type").value !== "special"; };
     const paint2 = () => { $("#sf-files").innerHTML = fileChips(files, "sff"); $$("[data-sff]").forEach(b => b.onclick = () => { files.splice(Number(b.dataset.sff), 1); paint2(); }); };
     paint2();
     $("#sf-fbtn").onclick = () => $("#sf-file").click();
@@ -138,12 +162,44 @@
     $("#modal-box [data-act=ok]").onclick = () => {
       const rec = { type: $("#sf-type").value, date: $("#sf-date").value || "", files: files.slice(), at: new Date().toISOString(), who: me() };
       ["ref", "flight", "pcs", "uld", "agent", "shipper", "region", "start", "end", "by", "result", "note", "chk"].forEach(k => { rec[k] = norm($("#sf-" + k).value); });
+      let spPick = null;
+      if (rec.type === "special" && $("#sf-dep")) {
+        rec.dep = $("#sf-dep").value || ""; rec.arr = $("#sf-arr").value || "";
+        rec.docs = { rpt: $("#sf-d-rpt").checked, res: $("#sf-d-res").checked, exp: $("#sf-d-exp").checked };
+        spPick = $("#sf-spb") ? $("#sf-spb").value : null;
+      }
       if (!isISO(rec.date)) { toast("일자를 입력하세요.", true); return; }
       if (!warned && list().some(x => x !== c && sameCase(x, rec))) { warned = true; toast("같은 화물의 같은 유형 기록이 이미 있습니다. 한 번 더 누르면 저장합니다.", true); return; }
       if (!Array.isArray(D().secCases)) D().secCases = [];
-      if (c) Object.assign(c, rec); else D().secCases.push(Object.assign({ id: uid() }, rec));
-      SeMIS.save(); closeModal(); toast("저장했습니다."); SeMIS.renderView();
+      const cur = c ? Object.assign(c, rec) : Object.assign({ id: uid() }, rec);
+      if (!c) D().secCases.push(cur);
+      let evs = [];
+      if (spPick !== null && SB()) {
+        if (spPick === "_new") { const b = SB().fromCase(cur); if (!Array.isArray(D().spBook)) D().spBook = []; D().spBook.push(b); cur.sp = b.id; }
+        else if (spPick) cur.sp = spPick;
+        else delete cur.sp;
+        const ln = SB().linkOf(cur.id);
+        if (ln) evs = SB().syncSchedule(ln.bid);
+      }
+      SeMIS.save(); closeModal(); toast("저장했습니다." + (evs.length ? " 일정관리 '" + evs.map(e => e.title).join("' · '") + "'을 마침으로 바꿨습니다." : "")); SeMIS.renderView();
     };
+  }
+
+  /* 특별보안검색 칸 — ICN 출발 · 도착, 구성 서류 3종, 이을 예약(비우면 자동) */
+  function spFields(v, c) {
+    const B = SB();
+    if (!B) return "";
+    const d = B.docsOf(v) || { rpt: false, res: false, exp: false };
+    const ck = (k, lb) => `<label class="dk-ck"><input type="checkbox" id="sf-d-${k}"${d[k] ? " checked" : ""}><span>${esc(lb)}</span></label>`;
+    const ln = c ? B.linkOf(c.id) : null;
+    const cur = v.sp === "none" ? "none" : v.sp && ln && !ln.auto ? v.sp : "";
+    const sg = B.suggest(Object.assign({}, v));
+    if (cur && cur !== "none" && !sg.some(x => x.id === cur)) sg.unshift({ id: cur, label: B.label(cur) });
+    const o = (val, lb) => `<option value="${esc(val)}"${val === cur ? " selected" : ""}>${esc(lb)}</option>`;
+    return `<div class="form-grid"><div class="form-row"><label for="sf-dep">ICN 터미널 출발</label><input id="sf-dep" type="time" value="${esc(v.dep || "")}"></div>
+        <div class="form-row"><label for="sf-arr">ICN 터미널 도착</label><input id="sf-arr" type="time" value="${esc(v.arr || "")}"></div></div>
+      <div class="form-row"><label>구성 서류</label><div class="sx-docs">${B.DOCS.map(([k, lb]) => ck(k, lb)).join("")}</div></div>
+      <div class="form-row"><label for="sf-spb">특별보안검색 예약</label><select id="sf-spb">${o("", "자동으로 찾기" + (ln && ln.auto ? " — " + B.label(ln.bid) : ""))}${sg.map(x => o(x.id, x.label)).join("")}${o("_new", "예약 대장에 새로 등록")}${o("none", "연결하지 않음")}</select></div>`;
   }
 
   function stats() {
@@ -206,5 +262,5 @@
   window.SemisEvidence[MOD] = evidence;
   window.SemisDeep = window.SemisDeep || {};
   window.SemisDeep[MOD] = (sub) => { typeF = TYPES.some(t => t.id === sub) ? sub : ""; yearF = ""; q = ""; };
-  window.SemisCases = { TYPES, stats, evidence, sameCase, dupIds, setToday(t) { fixedToday = isISO(t) ? t : ""; }, setState(o) { o = o || {}; if (o.typeF !== undefined) typeF = o.typeF; if (o.yearF !== undefined) yearF = o.yearF; if (o.q !== undefined) q = o.q; } };
+  window.SemisCases = { TYPES, stats, evidence, sameCase, dupIds, view, edit: (id) => form(id), setToday(t) { fixedToday = isISO(t) ? t : ""; }, setState(o) { o = o || {}; if (o.typeF !== undefined) typeF = o.typeF; if (o.yearF !== undefined) yearF = o.yearF; if (o.q !== undefined) q = o.q; } };
 })();

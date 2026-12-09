@@ -11133,16 +11133,18 @@ function makeServer(opts = {}) {
       const sh = B.sheets(B.period("r", "2025-12-01", "2026-12-31"));
       eq(sh.map(s => s.name).join("|"), "25년|26년|월별 집계|대리점 · 화주");
       const y = sh[1];
-      eq(y.rows[0].map(c => c.v).join("|"), "구 분|날 짜|MAWB|편 명|LOOSE|ULD||대리점|화 주||ICN 터미널||소 요|상 태|비 고");
-      eq(y.rows[1].map(c => c.v).join("|"), "|||||RAP|RKN||社 名|지 역|출 발|도 착|||");
+      eq(y.rows[0].map(c => c.v).join("|"), "구 분|날 짜|MAWB|편 명|LOOSE|ULD||대리점|화 주||ICN 터미널||소 요|상 태|비 고|서 류");
+      eq(y.rows[1].map(c => c.v).join("|"), "|||||RAP|RKN||社 名|지 역|출 발|도 착||||");
+      ok(y.merges.indexOf("P1:P2") >= 0, "서류 머리 병합");
       ok(y.merges.indexOf("F1:G1") >= 0 && y.merges.indexOf("I1:J1") >= 0 && y.merges.indexOf("K1:L1") >= 0, "머리 병합");
       eq(y.rows.length, 2 + 6 + 1);
       eq(y.rows[2][1].v, 46076, "2026-02-23 날짜 일련번호"); eq(y.rows[2][10].v, 540 / 1440, "출발 시각");
       eq(y.rows[2][12].v, 280 / 1440, "소요"); eq(y.rows[2][13].v, "완료");
       const tr = y.rows[8];
       eq(tr[0].f, '"완료 "&COUNTIF(N3:N8,"완료")&"건"'); eq(tr[0].v, "완료 3건"); eq(tr[6].f, 'SUMIFS(G3:G8,N3:N8,"완료")'); eq(tr[6].v, 3);
-      const ms = sh[2].rows; eq(ms[3].map(c => c.v).join("|"), "월|완료|취소|예정|RAP|RKN|ULD 계|LOOSE|총 소요|평균 소요");
-      eq(ms[4][0].v, "2025.12"); eq(ms[4][6].f, "E5+F5"); eq(ms[ms.length - 1][1].f, "SUM(B5:B17)"); eq(ms[ms.length - 1][1].v, 4);
+      const ms = sh[2].rows; eq(ms[3].map(c => c.v).join("|"), "월|완료|미완료|취소|예정|RAP|RKN|ULD 계|LOOSE|총 소요|평균 소요");
+      eq(ms[4][0].v, "2025.12"); eq(ms[4][7].f, "F5+G5"); eq(ms[ms.length - 1][1].f, "SUM(B5:B17)"); eq(ms[ms.length - 1][1].v, 4);
+      eq(ms[ms.length - 1][9].f, "SUM(J5:J17)", "총 소요 합");
       const ts = sh[3].rows; eq(ts[4][4].v, "가나바이오"); eq(ts[4][5].v, 3);
       const u8 = await B.xlsx(sh);
       const files = await e.w.SemisHwpx.unzip(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength));
@@ -11179,6 +11181,157 @@ function makeServer(opts = {}) {
       C.setState({ typeF: "", yearF: "", q: "" }); go(e, "sec-cases");
       eq(qa(e, "[data-sc]").filter(tr => /중복 의심/.test(tr.textContent)).length, 2);
       const sq = q(e, "#sx-q"); sq.value = "00000000005"; sq.dispatchEvent(new e.w.Event("input", { bubbles: true })); eq(qa(e, "[data-sc]").length, 3, "하이픈 · 띄어쓰기 없이 운송장 검색");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    /* 활동보고서 잇기 — 가짜 운송장(검증숫자 맞춤: 000-12345675 · 000-12345686 · 000-22222222) */
+    const LK_BOOK = () => [
+      { id: "b1", date: "2026-12-07", ref: "000-12345675", flight: "KJ244", rap: 1, agent: "BBB", region: "송도", dep: "08:30", status: "plan" },
+      { id: "b2", date: "2026-12-07", ref: "000-12345686", flight: "KJ244", rkn: 2, agent: "BBB", region: "송도", dep: "12:30", status: "plan" },
+      { id: "b3", date: "2026-12-08", ref: "000-22222222", flight: "KJ244", rkn: 2, agent: "EIK", shipper: "가나바이오", region: "연수구", dep: "09:00", status: "plan" },
+      { id: "b4", date: "2026-12-14", ref: "000-33333331", flight: "KJ385", rkn: 2, agent: "EIK", status: "plan" },
+      { id: "r1", date: "2025-12-05", ref: "000-00000001", flight: "KJ248/5DEC", rkn: 2, agent: "AAA", dep: "08:30", arr: "14:40", status: "done" }];
+    const ALL3 = { rpt: true, res: true, exp: true };
+    const LK_CASES = () => [
+      { id: "c1", type: "special", date: "2026-12-07", ref: "000-12945675", flight: "KJ244", agent: "XXL", uld: "RAP00001KJ", dep: "08:30", arr: "14:17", docs: ALL3, files: [] },
+      { id: "c2", type: "special", date: "2026-12-08", ref: "0P0-222-2222", flight: "KJ244", agent: "(주)익스피다이터스코리아", shipper: "(주)가나바이오", uld: "RKN00624, RKN02207", docs: { rpt: true, res: true, exp: false }, files: [] },
+      { id: "c3", type: "special", date: "2026-12-07", ref: "", flight: "SKD", uld: "RKN60566PC, RKN61022PC", files: [] },
+      { id: "c9", type: "special", date: "2025-12-05", ref: "000 00000001", flight: "KJ248/5DEC", agent: "AAA", uld: "RKN 2", files: [] },
+      { id: "cd", type: "dip", date: "2026-12-07", ref: "000-12345675", files: [] }];
+    const closeAll = (e) => { e.S.closeModal(); };
+    const lkEnv = (role) => { const e = makeEnv(); loginAs(e, role || "hq"); e.w.SemisSpBook.setToday("2026-12-09"); e.w.SemisSpBook.setState({ yearF: null, monF: "", stF: "", q: "" });
+      e.S.data.spBook = LK_BOOK(); e.S.data.secCases = LK_CASES(); return e; };
+
+    t("SB08 활동보고서 잇기 규칙: 운송장 검증숫자(IATA ÷7) · 둘 다 맞는데 다르면 다른 화물 · 한두 자 틀린 운송장 · 날짜 · 편명 · 대리점 이름 · 화주 · ICN 출발 · ULD 칸 · 사람이 고른 연결 먼저 · 애매하면 잇지 않음 · 취소 예약 제외", () => {
+      const e = lkEnv(); const B = e.w.SemisSpBook;
+      ok(B.awbOk("000-12345675") && B.awbOk("00012345686") && !B.awbOk("000-12945675") && !B.awbOk("0P0-222-2222") && !B.awbOk(""), "검증숫자");
+      eq([B.agentKey("(주)익스피다이터스코리아"), B.agentKey("eik"), B.agentKey("K+N 쿠네앤나겔"), B.agentKey("Kintetsu World Express"), B.agentKey("")].join(","), "EIK,EIK,KNK,KWE,");
+      eq(JSON.stringify(B.uldOf("RAP 2 · RKN 1")), '{"rap":2,"rkn":1}'); eq(JSON.stringify(B.uldOf("RKN02013P 외 1 (RKN02012)")), '{"rap":0,"rkn":2}');
+      eq(JSON.stringify(B.uldOf("RKN60566PC, RKN61022PC, RKN60566PC")), '{"rap":0,"rkn":2}', "같은 번호 한 번");
+      const bk = (id) => e.S.data.spBook.find(r => r.id === id);
+      eq(B.linkScore({ date: "2026-12-07", ref: "000-12345686" }, bk("b1")), 0, "둘 다 맞는 운송장이 다르면 0");
+      ok(B.linkScore({ date: "2026-12-01", ref: "000-12345675" }, bk("b1")) === 0, "날짜 3일 넘으면 0");
+      ok(B.linkScore(LK_CASES()[0], bk("b1")) >= 80 && B.linkScore(LK_CASES()[0], bk("b2")) < 40, "한 자 틀린 운송장 + ULD · 출발");
+      eq(B.linkOf("c1").bid + "|" + B.linkOf("c1").auto, "b1|true"); eq(B.linkOf("c2").bid, "b3", "운송장 판독 실패 → 날짜 · 편명 · 대리점 이름 · 화주 · ULD");
+      eq(B.linkOf("c3"), null, "단서가 날짜 · ULD 뿐이면 잇지 않음"); eq(B.linkOf("c9").bid, "r1", "같은 운송장"); eq(B.linkOf("cd"), null, "다른 유형은 셈 안 함");
+      eq([B.est(bk("b1")), B.est(bk("b2")), B.est(bk("b3")), B.est(bk("b4")), B.est(bk("r1"))].join(","), "done,plan,part,plan,done", "서류 3종 · 미확인 이전 기록은 완료 그대로");
+      eq(B.eff("b3").miss.map(x => x[0]).join(), "exp"); eq(B.missText(B.eff("b3").miss), "필증 없음");
+      e.S.data.secCases.find(c => c.id === "c3").sp = "b2"; eq(B.est(bk("b2")), "part", "사람이 고른 연결 · 서류 미확인 예정 = 미완료");
+      e.S.data.secCases.find(c => c.id === "c1").sp = "none"; eq(B.linkOf("c1"), null, "잇지 않음"); eq(B.est(bk("b1")), "plan");
+      delete e.S.data.secCases.find(c => c.id === "c1").sp;
+      bk("b1").status = "cancel"; eq(B.linkOf("c1"), null, "취소 예약에는 잇지 않음"); eq(B.est(bk("b1")), "cancel");
+      bk("b1").status = "plan";
+      e.S.data.secCases.push({ id: "c1b", type: "special", date: "2026-12-07", ref: "000-12345675", docs: { rpt: false, res: false, exp: true }, files: [] });
+      e.S.data.secCases.find(c => c.id === "c1").docs = { rpt: true, res: true, exp: false };
+      eq(B.casesOf("b1").sort().join(), "c1,c1b", "같은 운송장의 서류 따로 올림 — 한 예약에 둘"); eq(B.est(bk("b1")), "done", "서류를 합쳐 셈");
+      eq(B.autoPick({ type: "special", date: "2026-12-08", ref: "000-22222222" }), "b3"); eq(B.autoPick({ type: "special", date: "2026-12-07" }), "");
+      ok(B.suggest({ date: "2026-12-07", uld: "RKN 2" })[0].id === "b2", "후보 = 점수순");
+      const nb = B.fromCase(LK_CASES()[1]); ok(nb.agent === "EIK" && nb.rkn === 2 && nb.status === "plan" && nb.ref === "0P0-222-2222", JSON.stringify(nb));
+      eq(B.fromCase(LK_CASES()[0]).status, "done", "서류 갖춘 보고서로 만든 예약 = 완료");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("SB09 화면: 미완료 상태 · 서류 칸 · 할 일 카드(예정 · 서류 미비 · 보고서 연결) · 보고서 시각으로 소요 · 보기 창(서류 표시 · 이유 · 후보 연결) · 연결 창(애매하면 안 고름 · 새 예약 · 잇지 않음) · manager 는 보기만", () => {
+      const e = lkEnv(); go(e, "sp-book");
+      const tr = (id) => q(e, '.sp-tbl tr[data-sp="' + id + '"]');
+      ok(/완료/.test(tr("b1").textContent) && /갖춤/.test(tr("b1").textContent), "b1 완료 · 갖춤"); ok(tr("b1").textContent.includes("08:30 – 14:17") && tr("b1").textContent.includes("5:47"), "보고서 도착 시각으로 소요");
+      ok(/미완료/.test(tr("b3").textContent) && /필증 없음/.test(tr("b3").textContent), "b3 미완료");
+      ok(/예정/.test(tr("b2").textContent) && /지남/.test(tr("b2").textContent), "b2 예정 · 지남");
+      eq(qa(e, ".sp-up [data-ct-tab]").map(b => b.textContent).join("|"), "예정 2|서류 미비 1|보고서 연결 1");
+      eq(qa(e, '[data-ct-pane="spt:plan"] .sp-up-row').map(b => b.dataset.sp).join(), "b2,b4", "예정 = b2 · b4");
+      eq(qa(e, '[data-ct-pane="spt:part"] .sp-up-row').map(b => b.dataset.sp).join(), "b3");
+      eq(qa(e, '[data-ct-pane="spt:rep"] [data-spc]').map(b => b.dataset.spc).join(), "c3");
+      q(e, '[data-ct-tab="rep"]').click(); ok(!q(e, '[data-ct-pane="spt:rep"]').hidden, "탭");
+      eq(q(e, '[data-sps="part"] b').textContent, "1"); q(e, '[data-sps="part"]').click(); eq(qa(e, ".sp-tbl tbody tr").map(x => x.dataset.sp).join(), "b3", "미완료 거르기"); q(e, '[data-sps=""]').click();
+      ok(q(e, '.sp-m[data-spm="12"] em.is-part'), "월 막대 미완료");
+      tr("b3").click();
+      ok(/필증 없음 — 서류가 모두 있어야 완료로 셉니다/.test(q(e, "#modal-box").textContent) && q(e, "#modal-box .sp-dm.ok") && q(e, "#modal-box .sp-dm:not(.ok)"), "보기 창 서류");
+      ok(q(e, "#modal-box [data-sp-relink]") && !q(e, '#modal-box [data-act="done"]'), "미완료는 '완료 입력' 없음"); q(e, '#modal-box [data-act="cancel"]').click();
+      tr("b2").click(); ok(q(e, '#modal-box [data-sp-link="c3"][data-sp-to="b2"]'), "보고서 없는 예약 — 맞을 만한 보고서 후보");
+      q(e, '#modal-box [data-sp-link="c3"]').click(); eq(e.S.data.secCases.find(c => c.id === "c3").sp, "b2", "후보 연결"); eq(e.w.SemisSpBook.est(e.S.data.spBook.find(r => r.id === "b2")), "part");
+      closeAll(e);
+      delete e.S.data.secCases.find(c => c.id === "c3").sp; e.S.renderView();
+      q(e, '[data-spc="c3"]').click(); ok(/활동보고서/.test(q(e, "#modal-box h3").textContent), "연결 창");
+      ok(!q(e, '#modal-box input[name="sp-pick"]:checked'), "애매하면 안 고름");
+      clickOk(e); ok(q(e, "#modal-box input[name=sp-pick]"), "고르지 않으면 저장 안 함");
+      q(e, '#modal-box input[value="_new"]').checked = true; const n0 = e.S.data.spBook.length; clickOk(e);
+      eq(e.S.data.spBook.length, n0 + 1); const nb = e.S.data.spBook[n0];
+      ok(nb.rkn === 2 && nb.date === "2026-12-07" && e.S.data.secCases.find(c => c.id === "c3").sp === nb.id, "새 예약 + 연결");
+      q(e, '[data-sp="' + nb.id + '"]').click(); q(e, '#modal-box [data-sp-relink="c3"]').click(); q(e, '#modal-box input[value="none"]').checked = true; clickOk(e);
+      eq(e.S.data.secCases.find(c => c.id === "c3").sp, "none", "잇지 않음");
+      ok(!qa(e, "[data-spc]").length, "잇지 않음은 할 일에서 빠짐");
+      const m = lkEnv("manager"); go(m, "sp-book");
+      q(m, '[data-spc="c3"]').click(); ok(!q(m, '#modal-box [data-act="ok"]') && q(m, '#modal-box input[name="sp-pick"]').disabled, "manager 연결 못 함");
+      closeAll(m); q(m, '.sp-tbl tr[data-sp="b2"]').click(); ok(!q(m, "#modal-box [data-sp-link]"), "manager 후보 연결 없음");
+      eq(e.errors.length + m.errors.length, 0, e.errors.concat(m.errors).join("|")); e.w.close(); m.w.close();
+    });
+
+    await ta("SB10 출력: 미완료는 완료로 세지 않음 · PDF 지표 · 월별 미완료 칸 · 내역 서류 칸 · 엑셀 상태 · 서류 · 월별 미완료", async () => {
+      const e = lkEnv(); const B = e.w.SemisSpBook;
+      const p = B.period("m", "2026-12"), a = B.agg(B.rowsIn(p));
+      eq([a.done, a.part, a.plan].join(","), "1,1,2");
+      const doc = new e.w.DOMParser().parseFromString(B.reportHTML(p), "text/html");
+      eq(doc.querySelector(".kpi b").textContent, "1건"); ok(/미완료1건/.test(doc.querySelector(".kpi").textContent.replace(/\s+/g, "")), "지표 미완료");
+      const det = Array.from(doc.querySelectorAll(".detail tbody tr")).map(x => { const td = x.querySelectorAll("td"); return td[13].textContent + "/" + td[14].textContent; });
+      eq(det.join(","), "완료/갖춤,예정/,미완료/필증 없음,예정/", "내역 상태 · 서류");
+      const sh = B.sheets(p), y = sh[0];
+      const st = y.rows.slice(2, -1).map(r => r[13].v + "/" + r[15].v).join(",");
+      eq(st, "완료/갖춤,예정/,미완료/필증 없음,예정/", "엑셀 상태 · 서류");
+      eq(y.rows[y.rows.length - 1][0].v, "완료 1건");
+      const ms = sh[1].rows; eq(ms[4][2].v, 1, "월별 미완료");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("SB11 보안 처리 대장: 특별보안검색 칸(ICN 출발 · 도착 · 구성 서류 · 이을 예약) · 유형 바꾸면 숨김 · 저장 · 빠진 서류 표시 · 보기 창 예약 연결 · 특별보안검색으로 이동", () => {
+      const e = lkEnv(); const C = e.w.SemisCases; C.setState({ typeF: "", yearF: "", q: "" }); go(e, "sec-cases");
+      const row = (id) => q(e, '[data-sc="' + id + '"]');
+      ok(/필증 없음/.test(row("c2").textContent) && !/없음/.test(row("c1").querySelectorAll("td")[8].textContent.replace("없음", "")), "빠진 서류만 표시");
+      row("c2").click(); ok(/구성 서류/.test(q(e, "#modal-box").textContent) && /자동 연결/.test(q(e, "#modal-box").textContent) && /미완료/.test(q(e, "#modal-box").textContent), "보기 창 예약 · 상태");
+      q(e, '#modal-box [data-act="spgo"]').click(); eq(e.w.location.hash, "#/sp-book", "특별보안검색으로");
+      closeAll(e); go(e, "sec-cases");
+      row("c3").click(); q(e, '#modal-box [data-act="edit"]').click();
+      ok(!q(e, "#sf-sp").hidden && q(e, "#sf-dep") && q(e, "#sf-d-exp") && q(e, "#sf-spb"), "특별보안검색 칸");
+      const ty = q(e, "#sf-type"); ty.value = "dip"; ty.dispatchEvent(new e.w.Event("change")); ok(q(e, "#sf-sp").hidden, "유형 바꾸면 숨김");
+      ty.value = "special"; ty.dispatchEvent(new e.w.Event("change"));
+      ["rpt", "res"].forEach(k => { q(e, "#sf-d-" + k).checked = true; }); q(e, "#sf-arr").value = "17:40"; q(e, "#sf-spb").value = "b2"; clickOk(e);
+      const c3 = e.S.data.secCases.find(c => c.id === "c3");
+      eq(JSON.stringify(c3.docs) + "|" + c3.sp + "|" + c3.arr, '{"rpt":true,"res":true,"exp":false}|b2|17:40');
+      eq(e.w.SemisSpBook.est(e.S.data.spBook.find(r => r.id === "b2")), "part");
+      row("c3").click(); q(e, '#modal-box [data-act="edit"]').click(); eq(q(e, "#sf-spb").value, "b2", "고른 연결 그대로");
+      q(e, "#sf-d-exp").checked = true; q(e, "#sf-spb").value = ""; clickOk(e);
+      ok(!("sp" in c3), "자동으로 찾기 = 연결 지움"); eq(e.w.SemisSpBook.linkOf("c3"), null);
+      C.edit("c3"); q(e, "#sf-spb").value = "_new"; const n0 = e.S.data.spBook.length; clickOk(e);
+      eq(e.S.data.spBook.length, n0 + 1); eq(e.w.SemisSpBook.est(e.S.data.spBook[n0]), "done", "새 예약 + 서류 3종 = 완료");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("SB12 일정 마침: 그 날 특별보안검색 일정(반복 · 청구 · 회의 제외) · 하나면 그것 · 여럿이면 출발 시각 → 대리점 이름(별칭) · 다른 대리점 이름 일정 제외 · 완료일 때만 · 연결 창 · 후보 연결 · 완료 입력 · 보안 처리 대장 저장", () => {
+      const e = lkEnv(); const B = e.w.SemisSpBook, D = e.S.data;
+      const ev = (id, title, start, o) => Object.assign({ id, title, start, end: start, allDay: !(o && o.time), time: "", color: "gray", memo: "", repeat: { freq: "none", until: "" }, done: false }, o || {});
+      D.schedules = [ev("s1", "[특별보안검색] Kuehne + Nagel", "2026-12-07", { time: "08:30" }), ev("s2", "[특별보안검색] Expeditors", "2026-12-08", { time: "09:00" }),
+        ev("s3", "특별보안검색 Invoice 송부", "2026-12-08"), ev("s4", "특별보안검색 확인", "2026-12-14", { repeat: { freq: "weekly", until: "" } }),
+        ev("s5", "[특별보안검색] DHL", "2026-12-08", { time: "13:00" })];
+      const bk = (id) => D.spBook.find(r => r.id === id);
+      bk("b1").agent = "KNK"; bk("b2").agent = "KNK";
+      eq(B.schedOf(bk("b1")).map(x => x.id).join(), "s1", "하나 · 시각"); eq(B.schedOf(bk("b2")).map(x => x.id).join(), "s1", "같은 날 하나뿐이면 그것(대리점 같음)");
+      eq(B.schedOf(bk("b3")).map(x => x.id).join(), "s2", "청구 일정 · 다른 대리점(DHL) 일정 제외, 별칭 Expeditors = EIK");
+      eq(B.schedOf(bk("b4")).length, 0, "반복 일정 제외");
+      eq(B.syncSchedule("b3").length, 0, "미완료면 바꾸지 않음"); ok(!D.schedules.find(x => x.id === "s2").done);
+      eq(B.syncSchedule("b1").map(x => x.id).join(), "s1", "완료면 마침"); ok(D.schedules.find(x => x.id === "s1").done);
+      D.schedules.find(x => x.id === "s1").done = false;
+      D.schedules.push(ev("s6", "[특별보안검색] KNK 오후", "2026-12-07", { time: "12:30" }));
+      eq(B.schedOf(bk("b1")).map(x => x.id).join(), "s1", "여럿이면 출발 시각"); eq(B.schedOf(bk("b2")).map(x => x.id).join(), "s6");
+      /* 보안 처리 대장 저장으로 완료 → 일정 마침 */
+      go(e, "sec-cases"); e.w.SemisCases.edit("c2"); q(e, "#sf-d-exp").checked = true; clickOk(e);
+      ok(D.schedules.find(x => x.id === "s2").done, "필증을 체크해 완료 → 12-08 일정 마침"); ok(/Expeditors'을 마침으로/.test(q(e, "#toast-wrap").textContent), q(e, "#toast-wrap").textContent);
+      /* 연결 창 */
+      D.secCases.find(c => c.id === "c3").docs = { rpt: true, res: true, exp: true };
+      go(e, "sp-book"); q(e, '[data-spc="c3"]').click(); q(e, '#modal-box input[value="b2"]').checked = true; clickOk(e);
+      ok(D.schedules.find(x => x.id === "s6").done && !D.schedules.find(x => x.id === "s5").done, "연결 창 → 그 일정만");
+      /* 완료 입력 */
+      D.schedules.push(ev("s7", "특별보안검색 EIK", "2026-12-14", { time: "13:00" }));
+      q(e, '.sp-tbl tr[data-sp="b4"]').click(); q(e, '#modal-box [data-act="done"]').click(); const a = q(e, "#sp-arr"); a.value = "17:00"; a.dispatchEvent(new e.w.Event("change")); clickOk(e);
+      ok(D.schedules.find(x => x.id === "s7").done && !D.schedules.find(x => x.id === "s4").done, "완료 입력 → 그 날 일정 마침(반복 제외)");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
@@ -11756,7 +11909,68 @@ function makeServer(opts = {}) {
       eq(D.seclog.find(r => r.tid === "t-ev").cnt["2026-09"], 4, "건수 누적");
       const dk = D.docs.find(d => d.src === "desk");
       ok(dk.ssi && dk.files[0].url.includes("/docs-ssi/") && dk.mod === "inspection", "서가 민감");
-      eq(out.length, 7, "요약 7");
+      const nb = D.spBook.find(x => x.id === D.secCases[0].sp);
+      ok(nb && nb.date === "2026-10-02" && nb.status === "plan" && nb.note === "활동보고서로 등록", "맞는 예약이 없으면 보고서로 새 예약(서류 미확인 = 예정)");
+      eq(out.length, 8, "요약 8(특별보안검색 포함)"); ok(out.some(x => x.k === "sp" && x.route === "sp-book"), "특별보안검색 바로 가기");
+    });
+
+    await ta("DK18 특별보안검색 보고서: 구성 서류 판독 · ICN 시각 · 이을 예약 추천(한 자 틀린 운송장) · 반영 = 연결(미완료 사유) · 빠진 필증을 나중에 올리면 기존 기록에 합침 → 완료 · 서류 미확인 · 애매하면 고르기 · 예약 없으면 새로 등록 · 확인 카드", async () => {
+      const e = deskEnv(); const DK = e.w.SemisDesk, D = e.S.data, B = e.w.SemisSpBook;
+      B.setToday("2026-12-09");
+      D.spBook = [{ id: "b1", date: "2026-12-07", ref: "000-12345675", flight: "KJ244", rap: 1, agent: "BBB", dep: "08:30", status: "plan" },
+                  { id: "b2", date: "2026-12-07", ref: "000-12345686", flight: "KJ244", rkn: 2, agent: "BBB", dep: "12:30", status: "plan" }];
+      D.secCases = [];
+      D.schedules = [{ id: "sp-ev", title: "[특별보안검색] BBB", start: "2026-12-07", end: "2026-12-07", allDay: false, time: "08:30", color: "gray", memo: "", repeat: { freq: "none", until: "" }, done: false }];
+      const ai = DK.clean(AI({ type: "special", title: "활동보고서", date: "2026-12-07", case: { type: "special", date: "2026-12-07", ref: "000-1294-5675", flight: "KJ244", uld: "RAP00001KJ",
+        dep: "08:30", arr: "14:17", start: "25:00", docs: { report: true, result: true, export: false } } }));
+      eq(JSON.stringify(ai.case.docs), '{"rpt":true,"res":true,"exp":false}'); eq(ai.case.dep + "|" + ai.case.arr + "|" + ai.case.start, "08:30|14:17|", "시각 형식");
+      eq(DK.clean(AI({ type: "special", case: { type: "special" } })).case.docs, null, "판독이 답하지 않으면 null");
+      /* 확인 카드 */
+      D.desk.log.unshift({ id: "dkx1", at: "2026-12-09T01:00:00Z", by: "가", file: { name: "scan.pdf", size: 5, url: PUB + "desk/x_scan.pdf", type: "pdf" }, status: "wait", type: "special", title: "활동보고서", summary: "", ai });
+      go(e, "desk"); await tick(30);
+      const card = q(e, '.dk-item[data-dk="dkx1"]');
+      ok(/수출신고필증이 빠져 있어 특별보안검색에는 미완료로 표시됩니다/.test(card.querySelector(".dkc-s").textContent), card.querySelector(".dkc-s").textContent);
+      ok(/26.12.07 월 · 000-12345675 · BBB 예약에 잇습니다/.test(card.querySelector(".dkc-s").textContent), "추천 예약 문장");
+      const row = card.querySelector('.dkc-row[data-aid]');
+      ok(/→ 26.12.07 월 · 000-12345675 · BBB 예약 · 필증 없음\(미완료\)/.test(row.querySelector(".dkc-rt small").textContent), row.querySelector(".dkc-rt small").textContent);
+      row.querySelector("[data-fix]").click();
+      const c1 = q(e, '.dk-item[data-dk="dkx1"]');
+      eq(c1.querySelector('select[data-f="sp"]').value, "b1"); ok(/\(추천\)/.test(c1.querySelector('select[data-f="sp"] option[value="b1"]').textContent));
+      ok(c1.querySelector('[data-f="d_rpt"]').checked && !c1.querySelector('[data-f="d_exp"]').checked && c1.querySelector('[data-f="dep"]'), "서류 · 시각 칸");
+      const ex = c1.querySelector('[data-f="d_exp"]'); ex.checked = true; ex.dispatchEvent(new e.w.Event("change", { bubbles: true }));
+      ok(/서류 3종이 모두 있습니다/.test(q(e, '.dk-item[data-dk="dkx1"] .dkc-s').textContent), "체크하면 문장이 바뀜");
+      const rf = q(e, '.dk-item[data-dk="dkx1"] [data-f="ref"]'); rf.value = ""; rf.dispatchEvent(new e.w.Event("change", { bubbles: true }));
+      ok(q(e, '.dk-item[data-dk="dkx1"] [data-f="ref"]') === rf, "운송장을 고쳐도 입력칸 그대로");
+      ex.checked = false; ex.dispatchEvent(new e.w.Event("change", { bubbles: true }));
+      /* 반영 */
+      const acts = DK.plan(ai, "scan.pdf");
+      const a = acts.find(x => x.k === "case");
+      ok(a.on && a.sp === "b1" && a.dk && a.d_rpt && a.d_res && !a.d_exp && !a.into, JSON.stringify(a));
+      eq(DK.check(a), "");
+      const out = DK.commit([a], { cases: { name: "scan.pdf", size: 5, url: PUB + "cases/x_scan.pdf" } }, {});
+      const c = D.secCases[0];
+      ok(c.sp === "b1" && c.docs.exp === false && c.arr === "14:17" && c.dep === "08:30" && c.files.length === 1, JSON.stringify(c));
+      eq(B.est(D.spBook[0]), "part"); ok(out.some(x => x.k === "sp" && /필증 없음/.test(x.label)), "요약에 미완료 사유");
+      /* 필증만 따로 → 기존 기록에 합침 */
+      const a2 = DK.plan(DK.clean(AI({ type: "special", case: { type: "special", date: "2026-12-07", ref: "000-12345675", docs: { report: false, result: false, export: true } } })), "필증.pdf").find(x => x.k === "case");
+      ok(a2.sp === "b1" && a2.into === c.id && a2.merge, "같은 예약 기존 기록에 합치기");
+      const out2 = DK.commit([a2], { cases: { name: "필증.pdf", size: 5, url: PUB + "cases/x_p.pdf" } }, {});
+      eq(D.secCases.length, 1, "새 기록 없이 합침"); eq(c.files.length, 2); eq(JSON.stringify(c.docs), '{"rpt":true,"res":true,"exp":true}');
+      eq(B.est(D.spBook[0]), "done", "필증을 더하면 완료"); ok(/기존 기록에 합침/.test(out2[0].label));
+      ok(D.schedules.find(x => x.id === "sp-ev").done && out2.some(x => x.k === "event" && /일정 마침 · \[특별보안검색\] BBB/.test(x.label)), "완료가 되면 그 날 일정 마침");
+      /* 서류 미확인 · 애매 */
+      const a3 = DK.plan(DK.clean(AI({ type: "special", case: { type: "special", date: "2026-12-07", uld: "RKN 2" } })), "c.pdf").find(x => x.k === "case");
+      ok(!a3.dk && a3.sp === "", "서류 미확인 · 추천 없음 → 고르기"); ok(/예약을 고르세요/.test(DK.check(a3)));
+      a3.sp = "b2"; DK.commit([a3], { cases: { name: "c.pdf", size: 5, url: PUB + "cases/x_c.pdf" } }, {});
+      ok(!("docs" in D.secCases[1]), "확인 안 한 서류는 저장하지 않음"); eq(B.est(D.spBook[1]), "part", "서류 확인 필요 = 미완료");
+      /* 예약 없는 날 */
+      const a4 = DK.plan(DK.clean(AI({ type: "special", case: { type: "special", date: "2026-11-01", ref: "000-22222222", docs: { report: true, result: true, export: true } } })), "d.pdf").find(x => x.k === "case");
+      eq(a4.sp, "_new");
+      DK.commit([a4], { cases: { name: "d.pdf", size: 5, url: PUB + "cases/x_d.pdf" } }, {});
+      const nb = D.spBook.find(r => r.date === "2026-11-01"); ok(nb && nb.status === "done" && B.est(nb) === "done" && D.secCases[2].sp === nb.id, "새 예약 = 완료");
+      /* 다른 유형은 그대로 */
+      const a5 = DK.plan(DK.clean(AI({ type: "special", case: { type: "suspect", date: "2026-12-07", ref: "000-12345675" } })), "s.pdf").find(x => x.k === "case");
+      ok(!("sp" in a5) && DK.check(a5) === "", "의심화물은 예약 연결 없음");
     });
 
     await ta("DK07 접수 → 판독 → 반영 흐름: desk/ 올리기 · 글 판독(DOCX) · 반영 시 폴더별 복사 1회 · 대장 기록 · 판독 결과 삭제", async () => {
@@ -12939,6 +13153,48 @@ function makeServer(opts = {}) {
       ok(au && au.findings.length === 2 && D.schedules.some(s => s.id === "audf_" + au.findings[0].id), "지적 · 조치 일정");
       ok(A.undo(A.latestUndo().id));
       ok(!D.audits.some(a => a.org === "서울지방항공청") && !D.schedules.some(s => /^audf_/.test(s.id)), "수검 · 일정 되돌림");
+    });
+
+    await ta("AR20 특별보안검색 활동보고서(special_report): 접수 카운터와 같은 길 — 예약 자동 연결 · 서류 3종 · 원본은 cases/ · 완료면 일정 마침 · 빠진 필증만 올리면 기존 기록에 합침 · 애매하면 후보 · booking 지정 · 서류 미확인은 확인 카드 · 되돌리기 · manager 거절", async () => {
+      const e = argoEnv("hq");
+      const A = e.w.SemisArgo, D = e.S.data, Sy = e.w.SemisSync, B = e.w.SemisSpBook;
+      B.setToday("2026-12-09");
+      Sy.uploadFile = async (file, prefix) => ({ name: file.name, size: 3, url: PUB + prefix + "/zz_" + file.name });
+      D.spBook = [{ id: "b1", date: "2026-12-07", ref: "000-12345675", flight: "KJ244", rap: 1, agent: "KNK", dep: "08:30", status: "plan" },
+                  { id: "b2", date: "2026-12-07", ref: "000-12345686", flight: "KJ244", rkn: 2, agent: "KNK", dep: "12:30", status: "plan" }];
+      D.secCases = [];
+      D.schedules.push({ id: "s-sp", title: "[특별보안검색] Kuehne + Nagel", start: "2026-12-07", end: "2026-12-07", allDay: false, time: "08:30", color: "gray", memo: "", repeat: { freq: "none", until: "" }, done: false },
+                       { id: "s-sp2", title: "[특별보안검색] Kuehne + Nagel", start: "2026-12-07", end: "2026-12-07", allDay: false, time: "12:30", color: "gray", memo: "", repeat: { freq: "none", until: "" }, done: false });
+      const f1 = { fid: "f1", name: "report.pdf", kind: "pdf", file: new e.w.File(["x"], "report.pdf") };
+      let x = await run(e, "special_report", { date: "2026-12-07", ref: "000-1294-5675", flight: "KJ244", uld: "RAP00001KJ", dep: "08:30", arr: "14:17",
+        docs: { report: true, result: true, export: true }, file: "f1" }, ctxOf(A, { f1 }));
+      ok(x.r.ok, JSON.stringify(x.r));
+      const c = D.secCases[0];
+      ok(c.type === "special" && c.sp === "b1" && c.docs.exp && c.arr === "14:17" && c.files[0].url.includes("/cases/"), JSON.stringify(c));
+      eq(B.est(D.spBook[0]), "done"); ok(D.schedules.find(s => s.id === "s-sp").done && !D.schedules.find(s => s.id === "s-sp2").done, "그 예약 일정만 마침");
+      ok(x.r.done.some(l => /일정 마침/.test(l)) && x.r.done.some(l => /특별보안검색 · 26.12.07/.test(l)), x.r.done.join("|"));
+      ok(A.undo(A.latestUndo().id), "되돌리기");
+      ok(!D.secCases.length && !D.schedules.find(s => s.id === "s-sp").done, "기록 · 일정 되돌림");
+      /* 애매 → 후보 */
+      x = await run(e, "special_report", { date: "2026-12-07", uld: "RKN 2" });
+      ok(/이을 예약을 정하지 못했습니다/.test(x.r.error) && x.r.error.includes("[b2]"), x.r.error);
+      x = await run(e, "special_report", { date: "2026-12-07", booking: "nope" }); ok(/예약을 찾지 못했습니다/.test(x.r.error));
+      x = await run(e, "special_report", { date: "2026-12-07", uld: "RKN 2", booking: "b2", docs: { report: true, result: true, export: false } });
+      ok(x.r.ok && D.secCases[0].sp === "b2" && B.est(D.spBook[1]) === "part" && !D.schedules.find(s => s.id === "s-sp2").done, "booking 지정 · 미완료 · 일정 그대로");
+      /* 빠진 필증만 → 합침 → 완료 → 일정 마침 */
+      x = await run(e, "special_report", { date: "2026-12-07", ref: "000-12345686", docs: { report: false, result: false, export: true } });
+      ok(x.r.ok && D.secCases.length === 1 && D.secCases[0].docs.exp && B.est(D.spBook[1]) === "done" && D.schedules.find(s => s.id === "s-sp2").done, JSON.stringify(x.r));
+      /* 서류 미확인 → 바로 실행이어도 확인 카드 */
+      A.open();
+      const t = { id: "t9", q: "", files: [], a: "", cards: [], pending: true }; A.conv.turns.push(t);
+      const pr = A.runTool("special_report", { date: "2026-12-07", ref: "000-12345675" }, { turn: t, files: {}, up: {}, log: [] });
+      await tick(5);
+      const cf = q(e, "#pnl-argo .ag-card.is-confirm");
+      ok(cf && /구성 서류: 확인 안 됨/.test(cf.textContent) && /특별보안검색 예약: 26.12.07/.test(cf.textContent), cf ? cf.textContent : "확인 카드 없음");
+      q(e, '#pnl-argo [data-cf][data-ok="1"]').click(); x = { r: await pr };
+      ok(x.r.ok && B.est(D.spBook[0]) === "part", "서류 확인 필요 = 미완료");
+      const m = argoEnv("manager");
+      x = await run(m, "special_report", { date: "2026-12-07" }); ok(/권한 밖/.test(x.r.error));
     });
 
     await ta("AR08 현황 · 찾기: 이번 주 일정(반복 회차 펼침) · 교육 만료 · 열린 지적 · 기록부 누락 · 요약 · 메뉴 찾기(바로 가기 go) · 결과 길이 제한", async () => {

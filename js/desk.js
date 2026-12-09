@@ -59,7 +59,8 @@
     shelf: { label: "문서함", save: "문서함에 저장", folder: "docs", route: "" },
     task: { label: "할 일", save: "Task 관리에 할 일로 저장", folder: "tasks", route: "tasks" },
     cx: { label: "연락처 · 명단", save: "연락처에 저장", folder: "", route: "phonebook" },
-    imp: { label: "표 파일 반영", save: "표 반영", folder: "", route: "" }
+    imp: { label: "표 파일 반영", save: "표 반영", folder: "", route: "" },
+    sp: { label: "특별보안검색", save: "특별보안검색", folder: "", route: "sp-book" }
   };
   const ST = { reading: ["내용 확인 중", "amber"], wait: ["확인 대기", "blue"], done: ["저장됨", "green"], kept: ["보관", "gray"] };
   const FTYPES = { car: "시정조치", rec: "개선권고", onsite: "현장시정", obs: "관찰사항" };
@@ -148,7 +149,10 @@
     if (isObj(o.case)) {
       const c = o.case, x = { type: kIds.indexOf(c.type) >= 0 ? c.type : "", date: d(c.date) };
       ["ref", "flight", "pcs", "uld", "agent", "shipper", "region", "by", "result", "note"].forEach(k => { x[k] = str(c[k], 120); });
-      x.start = hm(c.start); x.end = hm(c.end);
+      x.start = hm(c.start); x.end = hm(c.end); x.dep = hm(c.dep); x.arr = hm(c.arr);
+      /* 특별보안검색 묶음(활동보고서 · 검색 결과 · 수출신고필증) 중 첨부에 든 것 — 판독이 답하지 않으면 null(사람이 확인) */
+      const dk = isObj(c.docs) ? c.docs : null;
+      x.docs = dk ? { rpt: dk.report === true || dk.rpt === true, res: dk.result === true || dk.res === true, exp: dk.export === true || dk.exp === true } : null;
       out.case = x;
     }
     if (isObj(o.hardcopy)) {
@@ -248,6 +252,38 @@
     const pl = SemisContactIn.plan(parsed, target ? { target } : {});
     return { id: aid(), k: "cx", on, parsed, target: pl.target, pl };
   }
+  /* 특별보안검색 보고서 줄 — 구성 서류 체크(dk = 판독이나 사람이 확인함), 이을 예약(sp: 예약 id | _new | none, 비면 사람이 고름),
+     그 예약에 이미 이은 기록이 있으면 거기에 합치기(빠진 수출신고필증을 나중에 올린 경우) */
+  const SB = () => window.SemisSpBook || null;
+  function caseSp(a, fresh) {
+    if (a.k !== "case" || a.type !== "special" || !SB()) return a;
+    if (fresh) {
+      const d = a.docs;
+      a.d_rpt = !!(d && d.rpt); a.d_res = !!(d && d.res); a.d_exp = !!(d && d.exp); a.dk = !!d;
+      delete a.docs;
+    }
+    if (!a.spPick) a.sp = SB().autoPick(a) || (SB().suggest(a).some(x => x.s >= 20) ? "" : "_new");
+    const cs = a.sp && a.sp !== "_new" && a.sp !== "none" ? SB().casesOf(a.sp) : [];
+    a.into = cs[0] || "";
+    if (a.merge === undefined || !a.into) a.merge = !!a.into;
+    return a;
+  }
+  const docsAct = (a) => (a.dk ? { rpt: !!a.d_rpt, res: !!a.d_res, exp: !!a.d_exp } : null);
+  /* 아르고(special_report)가 쓰는 보고서 줄 — 판독 결과와 같은 정리(clean) · 연결 추천(caseSp). booking = 예약 id | "new" | "none" | 비움(추천) */
+  function specialAct(o, booking) {
+    const c = clean({ type: "special", case: Object.assign({}, isObj(o) ? o : {}, { type: "special" }) }).case;
+    const a = caseSp(Object.assign({ id: aid(), k: "case", on: true }, c), true);
+    if (booking) { a.sp = booking === "new" ? "_new" : booking === "none" ? "none" : String(booking); a.spPick = true; a.merge = undefined; caseSp(a); }
+    return a;
+  }
+  function spSay(a) {
+    const B = SB();
+    if (!B || a.type !== "special") return "";
+    const d = docsAct(a), miss = d ? B.DOCS.filter(([k]) => !d[k]) : [];
+    const to = a.sp === "_new" ? "예약 대장에 새로 등록" : a.sp === "none" ? "예약과 잇지 않음" : a.sp ? B.label(a.sp, true) + " 예약" : "예약 고르기 필요";
+    return to + " · " + (!d ? "구성 서류 확인 필요" : miss.length ? B.missText(miss) + "(미완료)" : "서류 갖춤");
+  }
+
   function plan(ai, name) {
     ai = ai || clean({});
     const T = ai.type, out = [];
@@ -272,7 +308,7 @@
       out.push({ id: aid(), k: "audit", on: T === "audit", auditId: a.auditId || "_new", body: a.body, org: a.org || ai.org, kind: a.kind, start: a.start, end: a.end,
         findings: a.findings.map(f => Object.assign({ on: true }, f)) });
     }
-    if (ai.case) out.push(Object.assign({ id: aid(), k: "case", on: T === "special" }, ai.case, { date: ai.case.date || ai.date }));
+    if (ai.case) out.push(caseSp(Object.assign({ id: aid(), k: "case", on: T === "special" }, ai.case, { date: ai.case.date || ai.date }), true));
     if (ai.hardcopy) out.push(Object.assign({ id: aid(), k: "hc", on: T === "hardcopy" && !!ai.hardcopy.tid }, ai.hardcopy, { date: ai.hardcopy.date || ai.date }));
     if (ai.contacts && ai.contacts.length && window.SemisContactIn) {
       const px = SemisContactIn.fromRows(ai.contacts, { title: ai.title, name });
@@ -297,7 +333,8 @@
         if (a.auditId !== "_new" && !audits().some(x => x.id === a.auditId)) return "수검을 고르세요.";
         if (a.auditId === "_new" && !norm(a.org) && !norm(a.kind)) return "점검 기관이나 유형을 입력하세요.";
         return "";
-      case "case": return !caseTypes().some(t => t.id === a.type) ? "처리 유형을 고르세요." : !isISO(a.date) ? "처리 일자를 입력하세요." : "";
+      case "case": return !caseTypes().some(t => t.id === a.type) ? "처리 유형을 고르세요." : !isISO(a.date) ? "처리 일자를 입력하세요."
+        : a.type === "special" && SB() && !a.sp ? "이을 특별보안검색 예약을 고르세요." : "";
       case "hc": {
         const t = tplOf(a.tid);
         if (!t) return "기록부 양식을 고르세요.";
@@ -445,11 +482,40 @@
         out.push({ k: "audit", label: "수검 · " + auditTitle(au) + (fs.length ? " · 지적 " + fs.length + "건" : ""), route: "audit" });
       } else if (a.k === "case") {
         if (!Array.isArray(D().secCases)) D().secCases = [];
-        const rec = { id: uid("sc"), type: a.type, date: a.date, files: fileArr(a), at: nowS, who: by, chk: "" };
-        ["ref", "flight", "pcs", "uld", "agent", "shipper", "region", "start", "end", "by", "result", "note"].forEach(k => { rec[k] = norm(a[k]); });
-        D().secCases.push(rec);
+        const sp = a.type === "special" && SB();
+        const F = ["ref", "flight", "pcs", "uld", "agent", "shipper", "region", "start", "end", "by", "result", "note"];
+        let rec = sp && a.merge && a.into ? D().secCases.find(x => x && x.id === a.into && x.type === "special") : null;
+        const merged = !!rec;
+        if (rec) {
+          /* 같은 예약의 기존 기록에 서류를 더한다 — 빈 칸만 채우고, 서류는 있는 쪽을 살린다 */
+          rec.files = (Array.isArray(rec.files) ? rec.files : []).concat(fileArr(a));
+          F.concat(["dep", "arr"]).forEach(k => { if (!norm(rec[k]) && norm(a[k])) rec[k] = k === "dep" || k === "arr" ? (isHM(a[k]) ? a[k] : "") : norm(a[k]); });
+          const d = docsAct(a);
+          if (d) { const o = isObj(rec.docs) ? rec.docs : {}; rec.docs = { rpt: !!(o.rpt || d.rpt), res: !!(o.res || d.res), exp: !!(o.exp || d.exp) }; }
+          rec.at = nowS; rec.who = by;
+        } else {
+          rec = { id: uid("sc"), type: a.type, date: a.date, files: fileArr(a), at: nowS, who: by, chk: "" };
+          F.forEach(k => { rec[k] = norm(a[k]); });
+          if (sp) { rec.dep = isHM(a.dep) ? a.dep : ""; rec.arr = isHM(a.arr) ? a.arr : ""; const d = docsAct(a); if (d) rec.docs = d; }
+          D().secCases.push(rec);
+        }
         const t = caseTypes().find(x => x.id === a.type);
-        out.push({ k: "case", label: (t ? t.label : "처리") + " · " + dot(a.date) + (rec.ref ? " · " + rec.ref : ""), route: "sec-cases" });
+        out.push({ k: "case", label: (t ? t.label : "처리") + " · " + dot(a.date) + (rec.ref ? " · " + rec.ref : "") + (merged ? " · 기존 기록에 합침" : ""), route: "sec-cases" });
+        if (sp && a.sp) {
+          let bid = a.sp;
+          if (bid === "_new") {
+            const b = SemisSpBook.fromCase(rec);
+            if (!Array.isArray(D().spBook)) D().spBook = [];
+            D().spBook.push(b); bid = b.id;
+          }
+          rec.sp = bid;
+          if (bid !== "none") {
+            const evs = SemisSpBook.syncSchedule(bid);
+            const ef = SemisSpBook.eff(bid);
+            out.push({ k: "sp", label: "특별보안검색 · " + SemisSpBook.label(bid, true) + (ef ? " · " + ((SemisSpBook.STATUS.find(x => x.id === ef.st) || {}).label || "") : "") + (ef && ef.st === "part" ? " · " + (ef.docs ? SemisSpBook.missText(ef.miss) : "서류 확인 필요") : ""), route: "sp-book" });
+            evs.forEach(ev => out.push({ k: "event", label: "일정 마침 · " + norm(ev.title), route: "schedule" }));
+          }
+        }
       } else if (a.k === "hc") {
         const t = tplOf(a.tid);
         if (!Array.isArray(D().seclog)) D().seclog = [];
@@ -888,6 +954,21 @@
   const inp = (a, f, lb, type, wide, extra) => fld(lb, `<input${type ? ` type="${type}"` : ""} data-f="${f}" value="${esc(a[f] == null ? "" : a[f])}"${extra || ""}>`, wide);
   const sel = (a, f, lb, opts, re, wide) => fld(lb, `<select data-f="${f}"${re ? " data-re" : ""}>${opts}</select>`, wide);
   const ck = (a, f, lb) => `<label class="dk-ck"><input type="checkbox" data-f="${f}"${a[f] ? " checked" : ""}><span>${esc(lb)}</span></label>`;
+  /* 이을 예약 선택지 · 합치기 칸 — 운송장 · 날짜 등을 고치면 그 자리만 다시 그린다(입력 중인 칸의 포커스를 지키려고) */
+  function spOpts(a) {
+    const B = SB(), sg = B.suggest(a), auto = B.autoPick(a);
+    if (a.sp && a.sp !== "_new" && a.sp !== "none" && !sg.some(x => x.id === a.sp)) sg.unshift({ id: a.sp, label: B.label(a.sp) });
+    return opt("", "선택", a.sp) + sg.map(x => opt(x.id, x.label + (x.id === auto ? " (추천)" : ""), a.sp)).join("") + opt("_new", "예약 대장에 새로 등록", a.sp) + opt("none", "잇지 않음", a.sp);
+  }
+  function spMerge(a) {
+    if (!a.into) return "";
+    const ic = (Array.isArray(D().secCases) ? D().secCases : []).find(x => x && x.id === a.into);
+    return ck(a, "merge", "이 예약의 기존 기록에 합치기" + (ic ? " (" + [dot(ic.date), norm(ic.ref)].filter(Boolean).join(" ") + " 보고서)" : ""));
+  }
+  function spBody(a) {
+    const docs = `<div class="dk-f dk-w"><span>구성 서류${a.dk ? "" : " — 확인 필요"}</span><div class="sx-docs">${SB().DOCS.map(([k, lb]) => ck(a, "d_" + k, lb)).join("")}</div></div>`;
+    return docs + sel(a, "sp", "이을 특별보안검색 예약", spOpts(a), true, true) + `<div class="dk-w" data-sp-merge>${spMerge(a)}</div>`;
+  }
   function actBody(a) {
     switch (a.k) {
       case "cert": {
@@ -926,10 +1007,15 @@
               <input type="date" data-ff="due" value="${esc(f.due)}" aria-label="조치 기한"></div>`).join("") || '<p class="dk-note">지적사항 없음 — 결과 문서만 붙입니다.</p>'}
             <button type="button" class="link-btn" data-fadd>${icon("plus", 14)}<span>지적 추가</span></button></div>`;
       }
-      case "case":
-        return sel(a, "type", "유형", opt("", "선택", a.type) + caseTypes().map(t => opt(t.id, t.label, a.type)).join("")) + inp(a, "date", "일자", "date")
-          + inp(a, "ref", "운송장(MAWB)") + inp(a, "flight", "편명") + inp(a, "pcs", "수량") + inp(a, "uld", "ULD") + inp(a, "agent", "대리점") + inp(a, "shipper", "화주")
-          + inp(a, "region", "지역") + inp(a, "start", "시작", "time") + inp(a, "end", "종료", "time") + inp(a, "by", "확인") + inp(a, "result", "처리 결과", "", true) + inp(a, "note", "비고", "", true);
+      case "case": {
+        const sp = a.type === "special" && SB();
+        return sel(a, "type", "유형", opt("", "선택", a.type) + caseTypes().map(t => opt(t.id, t.label, a.type)).join(""), true) + inp(a, "date", "일자", "date")
+          + inp(a, "ref", "운송장(MAWB)") + inp(a, "flight", "편명") + inp(a, "pcs", "수량") + inp(a, "uld", "ULD") + inp(a, "agent", "대리점")
+          + inp(a, "shipper", "화주") + inp(a, "region", "지역") + inp(a, "start", "조업 시작", "time") + inp(a, "end", "조업 종료", "time")
+          + (sp ? inp(a, "dep", "ICN 터미널 출발", "time") + inp(a, "arr", "ICN 터미널 도착", "time") : "")
+          + inp(a, "by", "확인") + inp(a, "result", "처리 결과", "", true) + inp(a, "note", "비고", "", true)
+          + (sp ? spBody(a) : "");
+      }
       case "hc": {
         const t = tplOf(a.tid);
         return sel(a, "tid", "기록부 양식", opt("", "선택", a.tid) + templates().map(x => opt(x.id, x.name + " (" + (SemisSeclog.cycLabel ? SemisSeclog.cycLabel(x) : x.cycle) + ")", a.tid)).join(""), true, true)
@@ -971,7 +1057,7 @@
         const n = (a.findings || []).filter(f => f.on && norm(f.text)).length;
         return (au ? auditTitle(au) : "새 수검 · " + [norm(a.org), norm(a.kind)].filter(Boolean).join(" ")) + " · 지적 " + n + "건";
       }
-      case "case": { const t = caseTypes().find(x => x.id === a.type); return [t ? t.label : "유형 미정", d(a.date), norm(a.ref)].filter(Boolean).join(" · "); }
+      case "case": { const t = caseTypes().find(x => x.id === a.type); return [t ? t.label : "유형 미정", d(a.date), norm(a.ref)].filter(Boolean).join(" · ") + (a.type === "special" && SB() ? " → " + spSay(a) : ""); }
       case "hc": { const t = tplOf(a.tid); return [t ? t.name : "양식 미정", d(a.date), t && t.cycle === "event" ? (Number(a.count) || 1) + "건" : a.result === "ng" ? "이상" : "확인"].filter(Boolean).join(" · "); }
       case "shelf": {
         const m = shelfMods().find(x => x.mod === a.mod);
@@ -1062,7 +1148,19 @@
     else if (T === "audit" && ai.audit) {
       const n = ai.audit.findings.length;
       s = k([ai.audit.org || ai.org, ai.audit.kind].filter(Boolean).join(" ") || "점검") + " 결과입니다." + (n ? " 지적사항 " + k(n + "건") + "이 있습니다." : "");
-    } else if (T === "special" && ai.case) { const t = caseTypes().find(x => x.id === ai.case.type); s = k(t ? t.label : "보안 처리") + " 보고서입니다." + (ai.case.date ? " 처리일은 " + k(dot(ai.case.date)) + "입니다." : ""); }
+    } else if (T === "special" && ai.case) {
+      const t = caseTypes().find(x => x.id === ai.case.type);
+      s = k(t ? t.label : "보안 처리") + " 보고서입니다." + (ai.case.date ? " 처리일은 " + k(dot(ai.case.date)) + "입니다." : "");
+      const ca = acts.find(x => x.k === "case" && x.type === "special");
+      if (ca && SB()) {
+        const d = docsAct(ca), miss = d ? SB().DOCS.filter(([kk]) => !d[kk]) : [];
+        s += !d ? " 구성 서류(활동보고서 · 검색 결과 · 수출신고필증)를 확인해 주세요."
+          : miss.length ? " " + k(miss.map(x => x[1]).join(" · ")) + "이 빠져 있어 특별보안검색에는 " + k("미완료") + "로 표시됩니다."
+          : " 서류 3종이 모두 있습니다.";
+        if (ca.sp && ca.sp !== "_new" && ca.sp !== "none") s += " " + k(SB().label(ca.sp, true)) + " 예약에 잇습니다.";
+        else if (!ca.sp) s += " 이을 예약을 골라 주세요.";
+      }
+    }
     else if (T === "hardcopy" && ai.hardcopy) { const t = tplOf(ai.hardcopy.tid); s = k(t ? t.name : "기록부") + " 스캔입니다."; }
     else if (T === "contact" && cxa) s = cxSay(cxa, ai.title, k);
     else s = ai.title ? k(ai.title) + " 문서입니다." : "";
@@ -1216,6 +1314,11 @@
     if (a.k === "cx" && f === "target") { const nm = a.pl.newName; a.pl = SemisContactIn.plan(a.parsed, { target: v, newName: nm }); }
     if (a.k === "cx" && f === "newName") { a.pl.newName = String(v).slice(0, 40); return; }
     a[f] = v;
+    if (a.k === "case") {
+      if (f === "sp") { a.spPick = true; a.merge = undefined; }
+      if (/^d_(rpt|res|exp)$/.test(f)) a.dk = true;
+      caseSp(a);
+    }
   }
   function wire(root) {
     const dz = $("#dk-drop", root);
@@ -1267,7 +1370,12 @@
       }
       if (!el.dataset.f) return;
       setField(a, el);
-      if (ev.type === "change" && (el.hasAttribute("data-re") || el.dataset.f === "on" || el.dataset.f === "area"))
+      if (ev.type === "change" && a.k === "case" && a.type === "special" && SB() && /^(date|ref|flight|uld|agent|shipper|dep)$/.test(el.dataset.f)) {
+        const sp = box.querySelector('select[data-f="sp"]'), mg = box.querySelector("[data-sp-merge]");
+        if (sp) sp.innerHTML = spOpts(a);
+        if (mg) mg.innerHTML = spMerge(a);
+      }
+      if (ev.type === "change" && (el.hasAttribute("data-re") || el.dataset.f === "on" || el.dataset.f === "area" || /^d_/.test(el.dataset.f)))
         repaintCard('[data-aid="' + a.id + '"] [data-f="' + el.dataset.f + '"]');
       else if (ev.type === "change") {          // 요약 줄 · 확인 문장만 새로
         const sub = box.querySelector(".dkc-rt small");
@@ -1434,7 +1542,7 @@
         text: [e.title, e.summary, e.file.name], route: "", pick: () => open(e.status === "wait" || e.status === "reading" ? "up" : "log") })) : [])
   });
 
-  window.SemisDesk = { TYPES, KINDS, CATS, AREAS, clean, plan, guessShelf, check, commit, catalog, matchPerson, nextTraining, intake, read, reread, apply, keep, drop, folderFor, pathOf, shelfMods, undoLog, cxAct,
+  window.SemisDesk = { TYPES, KINDS, CATS, AREAS, clean, plan, guessShelf, check, commit, specialAct, catalog, matchPerson, nextTraining, intake, read, reread, apply, keep, drop, folderFor, pathOf, shelfMods, undoLog, cxAct,
     importers, impPlans, impMem,
     drafts, busy, fixOpen, open, close, isOpen, pending, sayHTML, rowSub, itemHTML, pullInbox, remoteInbox, loadMine, submit, sendDropped, resultText,
     TITLE, SUB, canUse, canW, get mine() { return mine; }, set mine(v) { mine = v; },

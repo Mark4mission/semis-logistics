@@ -150,6 +150,13 @@ function toolList(rank: number): Tool[] {
         target: { type: "string", enum: IMPORT_TARGETS.filter((x) => x[1] <= rank).map((x) => x[0]) },
         months: { type: "array", items: { type: "string" }, maxItems: 24, description: "넣을 달(YYYY-MM)" },
         keep_missing: { type: "boolean" } }, required: ["file"] } },
+    { name: "special_report", min: 3,
+      description: "특별보안검색 활동보고서(① 특별보안 검색 물품 보안통제 활동보고서 ② 특별 보안활동(검색) 결과 ③ 수출신고필증 묶음, 또는 빠진 서류만)를 저장한다 — 보안 처리 대장 기록 · 특별보안검색 예약 연결 · 서류 3종이 모두면 완료(빠지면 미완료) · 같은 예약에 이미 기록이 있으면 서류를 더함 · 완료가 되면 일정관리의 그 날 특별보안검색 일정을 마침으로. 화면이 실행 전에 확인 카드를 띄운다. booking 을 비우면 운송장 · 날짜 · 편명 · 대리점 · ULD 로 예약을 찾고, 정하지 못하면 후보를 돌려주니 사용자에게 고르게 한 뒤 다시 부른다.",
+      input_schema: { type: "object", properties: { date: DATE("보고서 날짜(작업일)"), ref: S("'운송장 번호' 칸 숫자 11자리(000-00000000)"), flight: S("'FLT SKD' 칸 편명(칸 이름 SKD 는 편명 아님)"),
+        agent: S("'취급 대리점' 칸 그대로"), shipper: S("화주 · 소재지 회사"), region: S("공장 · 물품포장장소 지역"), uld: S("ULD 번호 · 대수 그대로"), pcs: S("수량"),
+        dep: S("ICN 터미널 출발 HH:MM"), arr: S("ICN 터미널 도착 HH:MM"), start: S("조업 시작 HH:MM"), end: S("조업 종료 HH:MM"), by: S("보안 검색 감독관"), result: S("특이사항 · 처리 결과"), note: S("비고"),
+        docs: { type: "object", description: "첨부에 실제로 든 문서만 true", properties: { report: { type: "boolean" }, result: { type: "boolean" }, export: { type: "boolean" } } },
+        booking: S("예약 id(후보에서) · new = 예약 대장에 새로 등록 · none = 잇지 않음 · 비우면 자동"), file: S("첨부 id(원본 보관)") }, required: ["date"] } },
     { name: "audit_findings_add", min: 3,
       description: "수검에 지적사항을 추가한다(화면이 실행 전에 확인 카드를 띄운다). 기존 수검은 audit_id(argos_catalog 의 audits), 없으면 new_audit 로 새 수검. type: car 시정조치 · rec 개선권고 · onsite 현장시정 · obs 관찰사항. 조치 기한은 일정에 연동된다.",
       input_schema: { type: "object", properties: { audit_id: S("수검 id"),
@@ -172,7 +179,7 @@ function staticSystem(rank: number): string {
 - 일정 색: 회의 blue · 교육 green · 점검 red · 연차 등 휴무 yellow · 앱 개발 purple · 규정 brown · 중요도 낮음 gray. 인천화물터미널 회의실이면 room true.
 - 할 일(Task 관리)은 task_* 로 합니다. 날짜는 [지금] 기준 YYYY-MM-DD, 담당 · 관련 팀은 사용자가 말한 이름 그대로 넣습니다. 일정(시간이 정해진 모임)인지 할 일(누가 해야 할 일)인지 헷갈리면 한 문장으로 묻습니다.
 - 실행이 끝나면 무엇을 어디에 했는지 한두 문장으로 말합니다. 화면에 결과 카드와 '되돌리기' 단추가 함께 나옵니다.
-- 사용자 메시지의 [첨부 f1: …] 를 원본으로 보관하려면 도구의 file 에 그 id 를 넣습니다. 이수증 → training_record, 보관 문서 → doc_shelve, 점검 결과 지적사항 → audit_findings_add.
+- 사용자 메시지의 [첨부 f1: …] 를 원본으로 보관하려면 도구의 file 에 그 id 를 넣습니다. 이수증 → training_record, 보관 문서 → doc_shelve, 점검 결과 지적사항 → audit_findings_add, 특별보안검색 활동보고서(또는 빠졌던 수출신고필증) → special_report(보고서 칸을 읽어 넣고, 따로 저장 · 연결 · 일정 처리를 묻지 않습니다).
 - 엑셀 표(미주행 재보안검색 실적 · 연락처 · 명단 · 인원 현황 · 위기대응 조직표)를 주며 넣어(반영해) 달라고 하면 숫자 · 이름을 읽어 옮겨 적지 말고 file_import 에 그 첨부 id 를 넣습니다(앞 질문의 첨부도 됩니다). 사용자가 무엇을 할지 말하지 않고 표를 첨부하면 file_check 로 어느 화면 자료인지 · 무엇이 바뀌는지 본 뒤 한두 문장으로 알리고 반영할지 묻습니다. 결과에 덮어쓰지 않은 칸 · 알림이 있으면 함께 알려 줍니다.`
     : `[자료 등록 · 수정]
 - 이 계정은 조회 · 안내만 할 수 있습니다. 등록 · 수정 요청에는 안전보안파트(hq) 이상이 할 수 있다고 알리고 해당 화면을 안내합니다.`;

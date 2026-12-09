@@ -895,6 +895,53 @@
           result: Object.assign({}, r.result || {}, { target: p.imp.id }), log: "file_import " + (r.log || p.imp.id) };
       }
     },
+    /* 특별보안검색 활동보고서 — 접수 카운터와 같은 길(보안 처리 대장 기록 · 예약 연결 · 서류 3종 · 같은 예약 기존 기록 합치기 · 완료면 일정 마침) */
+    special_report: {
+      label: "특별보안검색 활동보고서", verb: "저장하기", keys: ["secCases", "spBook", "schedules"],
+      confirm: (inp, p) => !!(p && p.a && (p.a.sp === "_new" || !p.dk)),
+      preview: (inp, p) => {
+        if (!p || !p.a) return [];
+        const a = p.a, B = window.SemisSpBook;
+        const to = a.sp === "_new" ? "예약 대장에 새로 등록" : a.sp === "none" ? "예약과 잇지 않음" : B.label(a.sp, true);
+        const into = a.merge && a.into ? arr(D().secCases).find(x => x && x.id === a.into) : null;
+        const d = a.dk ? { rpt: !!a.d_rpt, res: !!a.d_res, exp: !!a.d_exp } : null;
+        const miss = d ? B.DOCS.filter(([k]) => !d[k]) : [];
+        return ["보안 처리 대장: 특별보안검색 · " + dot(a.date) + (a.ref ? " · " + a.ref : "") + (into ? " (같은 예약의 " + dot(into.date) + " 기록에 서류를 더함)" : ""),
+          "특별보안검색 예약: " + to, "구성 서류: " + (!d ? "확인 안 됨 → 미완료(서류 확인)" : miss.length ? B.missText(miss) + " → 미완료" : "3종 모두 → 완료")]
+          .concat(p.sched.length ? ["일정 마침: " + p.sched.map(e => e.title).join(" · ")] : [], inp.file && ctxName(p, inp.file) ? ["원본 보관: " + ctxName(p, inp.file)] : []);
+      },
+      async prep(inp, ctx) {
+        const SD = window.SemisDesk, B = window.SemisSpBook;
+        if (!SD || !SD.specialAct || !B) return { error: "특별보안검색을 쓸 수 없습니다." };
+        if (!isISO(inp.date)) return { error: "date(보고서 날짜 YYYY-MM-DD)가 필요합니다." };
+        const bk = inp.booking == null ? "" : String(inp.booking);
+        if (bk && bk !== "new" && bk !== "none" && !arr(D().spBook).some(r => r && r.id === bk)) return { error: "예약을 찾지 못했습니다(booking id 확인): " + str(bk, 40) };
+        const f = {};
+        ["date", "ref", "flight", "pcs", "uld", "agent", "shipper", "region", "start", "end", "dep", "arr", "by", "result", "note"].forEach(k => { if (inp[k] != null) f[k] = String(inp[k]); });
+        if (isObj(inp.docs)) f.docs = { report: inp.docs.report === true, result: inp.docs.result === true, export: inp.docs.export === true };
+        const a = SD.specialAct(f, bk);
+        if (!a.sp) {
+          const cs = B.suggest(a).slice(0, 5);
+          return { error: "이을 예약을 정하지 못했습니다. 후보: " + (cs.length ? cs.map(x => "[" + x.id + "] " + x.label).join(" / ") : "없음") + " — 사용자에게 고르게 하고 booking 에 id(새로 등록은 new · 잇지 않음은 none)를 넣어 다시 부르세요." };
+        }
+        const m = SD.check(a);
+        if (m) return { error: m };
+        if (inp.file && !ctx.files[String(inp.file)]) return { error: "첨부 " + str(inp.file, 10) + " 를 찾지 못했습니다 — " + FILE_GONE };
+        /* 일정 마침 미리보기 — 서류를 합쳐 3종이 되고 예약에 이을 때만 */
+        const d = { rpt: !!a.d_rpt, res: !!a.d_res, exp: !!a.d_exp };
+        const pre = a.sp !== "_new" && a.sp !== "none" ? (B.eff(a.sp) || {}).docs : null;
+        const full = a.dk && ["rpt", "res", "exp"].every(k => d[k] || (pre && pre[k]));
+        const r = full && a.sp !== "_new" && a.sp !== "none" ? arr(D().spBook).find(x => x && x.id === a.sp) : null;
+        return { a, dk: !!a.dk, files: {}, names: ctxNames(ctx), sched: r ? B.schedOf(r).filter(e => !e.done) : [] };
+      },
+      async run(inp, ctx, p) {
+        if (inp.file) { const up = await upload(ctx, inp.file, "cases"); if (up.error) return up; if (up.url) p.files.cases = up; }
+        const out = window.SemisDesk.commit([p.a], p.files);
+        return { lines: out.map(o => o.label).concat(p.files.cases ? ["원본 보관: " + p.files.cases.name] : []),
+          go: uniqGo(out.map(o => ({ label: (SeMIS.menuForModule(o.route) || {}).label || "", route: o.route }))), result: { done: out.map(o => o.label) },
+          log: "special_report " + out.map(o => o.label).join(" / ") };
+      }
+    },
     audit_findings_add: {
       label: "수검 지적사항 추가", verb: "추가하기", keys: ["audits", "schedules"],
       confirm: (inp) => arr(inp.findings).length >= 2,
@@ -995,7 +1042,7 @@
     const label = typeof T.title === "function" ? T.title(inp, p) : T.label;
     const danger = typeof T.danger === "function" ? !!T.danger(inp, p) : !!T.danger;
     const keys = typeof T.keys === "function" ? T.keys(inp, p) : T.keys;
-    if (!autoRun() || danger || (T.confirm && T.confirm(inp))) {
+    if (!autoRun() || danger || (T.confirm && T.confirm(inp, p))) {
       const n = arr(inp.items).length || arr(inp.findings).length;
       const yes = await askConfirm(ctx.turn, label + (n > 1 ? " " + n + "건" : ""), T.preview ? T.preview(inp, p) : [], danger, T.verb);
       if (!yes) return { cancelled: true, message: "사용자가 취소했습니다. 실행하지 않았습니다." };

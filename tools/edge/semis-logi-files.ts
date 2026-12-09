@@ -71,7 +71,7 @@ const DESK_SYSTEM = `당신은 항공화물터미널 안전보안 부서의 문�
 - notice: 공문 · 회의 · 행사 · 교육 실시 안내처럼 날짜가 정해진 일이 있는 문서
 - dissem: 본사 · 당국의 보안 전파 통보(규정 개정 · 보안등급 · 보고체계 · 지침 강화 등 팀 전파교육 대상)
 - audit: 점검 · 심사 결과 통보, 지적사항
-- special: 특별보안검색 · 의심화물 등 보안 처리 활동 보고서
+- special: 특별보안검색 · 의심화물 등 보안 처리 활동 보고서(특별보안검색 묶음의 수출신고필증만 있어도 special)
 - hardcopy: 손으로 쓴 점검 기록부 · 관리대장(월별 위해물품 관리대장 등)의 스캔본
 - contacts: 연락처 · 연락망 · 이메일 · 내선번호 명단처럼 사람(또는 부서 공용 메일)마다 연락처가 적힌 표
 - other: 그 밖
@@ -81,7 +81,7 @@ const DESK_SYSTEM = `당신은 항공화물터미널 안전보안 부서의 문�
  "events": [{"title": "", "start": "", "end": "또는 null", "time": "HH:MM 또는 null", "timeEnd": "HH:MM 또는 null", "place": "", "cat": "meeting|training|inspection|regulation|deadline|event|other", "area": "security|safety|industrial|dg|", "memo": "대상 · 준비물 한 줄"}],
  "dissem": {"kind": "전파 구분", "title": "전파 내용 한 줄", "due": "전파 · 회신 기한 또는 null"} 또는 null,
  "audit": {"auditId": "수검 id 또는 null", "body": "gov|foreign|internal", "org": "점검 기관", "kind": "점검 유형", "start": "", "end": "또는 null", "findings": [{"type": "car|rec|onsite|obs", "ref": "근거 조항", "text": "지적 내용", "due": "조치 기한 또는 null"}]} 또는 null,
- "case": {"type": "처리 유형 id", "date": "", "ref": "운송장(MAWB)", "flight": "편명", "pcs": "", "uld": "", "agent": "대리점", "shipper": "화주", "region": "지역", "start": "HH:MM", "end": "HH:MM", "by": "확인자", "result": "처리 결과", "note": ""} 또는 null,
+ "case": {"type": "처리 유형 id", "date": "", "ref": "운송장(MAWB)", "flight": "편명", "pcs": "", "uld": "", "agent": "대리점", "shipper": "화주", "region": "지역", "start": "HH:MM", "end": "HH:MM", "dep": "ICN 터미널 출발 HH:MM", "arr": "ICN 터미널 도착 HH:MM", "by": "확인자", "result": "처리 결과", "note": "", "docs": {"report": true|false, "result": true|false, "export": true|false} 또는 null} 또는 null,
  "hardcopy": {"tid": "기록부 양식 id 또는 null", "date": "기록한 기간 중 하루(월별 대장은 그 달 1일)", "result": "ok|ng", "count": 건수 또는 null, "note": "이상 · 특이사항"} 또는 null,
  "shelf": {"mod": "서가 화면 id", "grp": "묶음 id", "title": "보관 문서 이름", "date": ""} 또는 null,
  "contacts": [{"unit": "소속(여러 단계면 ' > ' 로)", "name": "성명(부서 공용 메일 줄은 빈 문자열)", "rank": "직급", "role": "직책", "email": "", "ext": "내선", "office": "전화", "mobile": "휴대전화", "emp": "사번", "note": ""}]}
@@ -94,6 +94,8 @@ const DESK_SYSTEM = `당신은 항공화물터미널 안전보안 부서의 문�
 - shelf 는 문서를 원본째 보관할 곳(점검 기록부 스캔 · 보고서 · 절차서 등). cert · notice 는 보통 null.
 - 점검표 · 체크리스트 · 심사 양식(빈 양식 포함)은 수검 · 점검 활동에 쓰는 문서다: type 은 보통 other, 묶음은 분명한 말로만 고르고 먼저 맞는 것을 쓴다 — AEO 인증 · 심사(수출입 안전관리 우수업체)는 audit · aeo, TSA · EU(ACC3) · 해외 당국 평가(자체 점검 아님)는 audit · foreign, 자체 '보안' 점검 · Self Audit 은 보안 기록부(분기 · Self Audit 은 화면 inspection · 묶음 quarterly, 월간은 inspection · monthly, 주기가 없으면 audit · misc — TSA · EU(ACC3) 자체 점검도 보안 기록부), 국토부 · 지방항공청(서울지방항공청 = 서항청 · 서지항) 항공보안 점검(자체보안계획 이행점검 포함)은 audit · gov, 항공안전 점검 · 심사 · 감독(항공안전감독관 · 운항 · 정비 감독)과 본부 정기 안전심사라고 분명히 적힌 것만 audit · checklist(평가표 · 교육 · 훈련 양식과 산업안전 · 소방 안전 점검은 checklist 아님), 그 밖(산업안전 · 소방 · 시설 안전 · '보안'이 없는 자체 점검 등)과 애매한 것은 audit · misc. 점검 · 심사 시행 계획(일정 · 대상 · 방법)은 audit · plan. 손으로 채운 기록부 스캔(hardcopy)은 기록부 쪽 서가를 고른다.
 - audit.findings.type: 시정조치 car, 개선권고 rec, 현장시정 onsite, 관찰사항 obs.
+- 특별보안검색(case.type 이 특별보안검색)은 세 문서가 한 묶음이다: ① 「특별보안 검색 물품 보안통제 활동보고서」(점검 내용 · 서명 표) ② 「특별 보안활동(검색) 결과」(차량 · ETD 검색 · 포장 사진 쪽) ③ 「수출신고필증」. case.docs 에 첨부에 실제로 들어 있는 문서만 true(report · result · export 순). 그 밖 처리 유형은 docs 를 null.
+- 특별보안검색 보고서 칸: ref = '운송장 번호' 칸의 숫자 11자리(앞 3자리 - 뒤 8자리, 손글씨는 숫자 하나하나 확인 — 빈 칸이면 수출신고필증의 운송장 번호, 없으면 ""), flight = 'FLT SKD' 칸에 적힌 편명만(칸 이름 SKD 는 편명이 아님, 비어 있으면 ""), agent = '취급 대리점' 칸에 적힌 대리점 부호나 이름 그대로, dep · arr = 'ICN 터미널 출발' · 'ICN 터미널 도착' 시각, start · end = '조업시간'.
 - contacts 는 type 이 contacts 일 때만 채운다(다른 문서는 빈 배열). 표의 줄마다 하나, 적힌 그대로(번호 · 메일을 고치거나 만들지 않는다). 병합된 소속 칸은 아래 줄에도 같은 소속을 적는다.
 - summary · memo 에 전화번호 · 주민번호를 옮기지 않는다.`;
 
