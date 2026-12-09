@@ -3,7 +3,7 @@
 
 const SeMIS = (() => {
 
-  const VERSION = "1.105.0";
+  const VERSION = "1.106.0";
   const APP_NAME = "H:drive";
   const APP_ALIAS = "ARGOS (Air-cargo Risk & Guard Operations System)";
   /* 데이터 캐시는 탭 sessionStorage 에만(탭 닫기·로그아웃 시 소멸). 화면 설정(LS_UI)만 localStorage */
@@ -256,6 +256,7 @@ const SeMIS = (() => {
         "화물터미널 보호구역 출입증·차량 출입·임시 출입 현황과 만료 도래 알림을 관리합니다."),
 
       h("hub-saf", "안전 관리", "hardhat"),
+      m("safe-check", "안전점검 진행결과", "🦺", "safe-check", "hq", "hub-saf"),
       p("risk", "위험성 평가", "⚠️", "risk", "hq", "hub-saf",
         "작업별 유해·위험요인 발굴, 5×5 위험도 평가, 감소 대책과 재평가 이력을 관리합니다."),
       p("incident", "사고 · 아차사고 보고", "🚨", "incident", "mgr", "hub-saf",
@@ -425,6 +426,7 @@ const SeMIS = (() => {
       kcra: {},          // 상용화주 · RA
       secCases: [],      // 보안 처리 대장
       spBook: [],        // 특별보안검색 예약 · 실시 내역 (js/spbook.js — 운송장 · 업체는 공용 DB만)
+      safetyChecks: [],  // 안전점검 진행결과 — 지적 · 사진 · 1차/2차 조치 (js/safecheck.js)
       dissem: {},        // 보안 전파교육
       scrStats: {},      // 화물 보안검색 실적 (월별 합계)
       usRescreen: {},    // 미주행 재보안검색 — 출발지별 월 실적 (js/usrescreen.js)
@@ -599,7 +601,7 @@ const SeMIS = (() => {
     if (!isObj(dk.cfg)) dk.cfg = {};
     dk.log = (Array.isArray(dk.log) ? dk.log : []).filter(x => x && typeof x === "object" && x.id && x.file && typeof x.file === "object");
     ["serpRuns", "threatRuns", "threatChecks", "equipment", "audits", "seclog", "patrol", "patrolPeople",
-      "selfChecks", "docs", "contracts", "secCases", "spBook", "tasks"].forEach(rows);
+      "selfChecks", "docs", "contracts", "secCases", "spBook", "safetyChecks", "tasks"].forEach(rows);
     DATA.equipment.forEach(x => { if (!Array.isArray(x.logs)) x.logs = []; });
     if (typeof window !== "undefined" && window.SemisTasks) {
       const tn = window.SemisTasks.norm;
@@ -1347,7 +1349,7 @@ const SeMIS = (() => {
     minutes: "mid", contacts: "mid", crisis: "mid", serp: "mid", threat: "mid", phonebook: "mid", settings: "mid", vault: "mid",
     "reg-sec": "mid", "reg-safety": "mid", "reg-dg": "mid", "scr-status": "mid", "scr-equip": "mid", audit: "mid", inspection: "mid", shortcuts: "mid", "daily-safety": "mid",
     "sec-dash": "mid", "aud-dash": "mid", training: "mid", selfcheck: "mid",
-    partners: "mid", contracts: "mid", "kc-ra": "mid", "sec-cases": "wide", "sp-book": "wide", dissem: "wide", "us-rescreen": "mid", learn: "mid"
+    partners: "mid", contracts: "mid", "kc-ra": "mid", "sec-cases": "wide", "sp-book": "wide", "safe-check": "wide", dissem: "wide", "us-rescreen": "mid", learn: "mid"
   };
   function applyViewWidth(view, route) {
     const r = String(route);

@@ -83,6 +83,7 @@ insert into semis_logi_private.key_acl(key, read_rank, write_rank) values
   ('docs',2,3), ('partners',2,3), ('contracts',2,3), ('kcra',2,3), ('secCases',2,3), ('dissem',2,3), ('scrStats',2,3),   -- 점검교육 · 수검대응 자료 (v1.41): manager 열람 · hq 편집, 원본 파일은 폴더 등급(docs-ssi · contracts = hq) (마이그레이션 semis_logi_security_23_audit_ta — 번호 23 은 edu_simple 과 겹치나 별개 마이그레이션)
   ('learn',2,3), ('roster',2,3),   -- 교육 전파 · 서명(교육 정의) · 인원 관리(임직원 · 협력업체 명단): manager 열람 · hq 편집, 이수 기록 · 서명은 비공개 표 (마이그레이션 semis_logi_learn_1 — tools/sql/semis-logi-learn.sql)
   ('spBook',2,3),        -- 특별보안검색 예약 · 실시 내역: manager 열람 · hq 편집 (마이그레이션 semis_logi_security_32_spbook)
+  ('safetyChecks',3,3),  -- 안전점검 진행결과(지적 · 조치 · 사진 주소): 안전보안파트 열람 · 편집, 사진은 파일 폴더 safety(기본 3/3) (마이그레이션 semis_logi_safecheck_1)
   ('usRescreen',2,3),    -- 미주행 재보안검색 (v1.63): manager 열람(화물보안 대시보드) · 쓰기 3 = 엑셀 반영(아르고 · 접수 카운터, v1.101) — 화면 직접 입력 · 메뉴는 시스템관리자 (마이그레이션 semis_logi_security_31_usrescreen · semis_logi_usrescreen_import)
   ('vault',3,3),
   ('boards',1,4),        -- 게시판 정의(이름 · 권한 · 기능 토글): 내부 전 계정 열람 · 시스템관리자 편집, 글은 비공개 표(tools/sql/semis-logi-bbs.sql, 마이그레이션 semis_logi_security_28_bbs)

@@ -141,7 +141,7 @@
   }
 
   /* XLSX → 시트별 칸 격자(값 그대로) — 표를 규칙으로 읽는 곳(미주행 재보안검색 엑셀 가져오기)용.
-     [{ name, hidden, rows[행][열] }] — 행 · 열은 0부터, 칸 위치는 셀 주소(r)를 따른다(빈 칸이 빠져도 자리 유지).
+     [{ name, hidden, path(시트 XML — 그림 위치를 읽는 곳용), rows[행][열] }] — 행 · 열은 0부터, 칸 위치는 셀 주소(r)를 따른다(빈 칸이 빠져도 자리 유지).
      값: 숫자 → Number(날짜 서식도 일련번호 그대로) · 글 → 문자열 · 오류(#DIV/0! 등) → { err } · 빈 칸 → "" */
   const GRID_ROWS = 3000, GRID_COLS = 120;
   function colOfRef(rf) { const m = /^([A-Z]{1,3})\d+$/.exec(String(rf || "").toUpperCase()); if (!m) return -1; let n = 0; for (const ch of m[1]) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; }
@@ -188,7 +188,7 @@
         });
         rows[ri] = Array.from(row, v => (v === undefined ? "" : v));
       });
-      return { name: sh.name, hidden: sh.hidden, rows: Array.from(rows, r => r || []) };
+      return { name: sh.name, hidden: sh.hidden, path: sh.path, rows: Array.from(rows, r => r || []) };
     });
   }
   async function gridOf(file) {
