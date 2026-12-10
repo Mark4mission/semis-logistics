@@ -594,10 +594,10 @@
         <div class="ln-sumbar"><b>교육 내용(한 쪽 요약)</b><span class="spacer"></span>
           ${e.ssi ? "" : `<button type="button" class="btn btn-ghost btn-sm" id="le-ai">${icon("star", 15)}<span>AI 요약 만들기</span></button>`}</div>
         <p class="ln-dim ln-note">문서(PDF · HWPX · DOCX · PPTX · XLSX) · 사진 · 동영상을 올리면 기록부 한 칸 분량으로 자동 정리해 왼쪽에 넣고, 오른쪽에 미리 보여 줍니다. 동영상은 화면 장면의 글 · 자막만 읽습니다(말소리 제외). 다시 만들려면 [AI 요약 만들기].<span class="ln-mdonly"${txt ? " hidden" : ""}> 표는 <span class="mono">| 칸 | 칸 |</span>, 흐름은 <span class="mono">[접수] -&gt; [보고]</span>, 글자색은 글을 고른 뒤 색 단추(<span class="mono">{빨강:글}</span>)로 적습니다.</span></p>
-        <div class="ln-mdbar"><div class="seg ln-fmt" role="group" aria-label="편집 방식">${FMTS.map(([k, lb]) => `<button type="button" class="seg-btn" data-lefmt="${k}" aria-pressed="${e.fmt === k}">${lb}</button>`).join("")}</div>
+        <div class="ln-mdbar"><span class="ln-fmtw"><span class="ln-fmt-l" id="le-fmt-l">편집 방식</span><span class="ln-fmt" role="group" aria-labelledby="le-fmt-l" data-on="${e.fmt}">${FMTS.map(([k, lb]) => `<button type="button" class="ln-fmt-b" data-lefmt="${k}" aria-pressed="${e.fmt === k}">${lb}</button>`).join("")}</span></span>
           <span class="ln-mdsep" aria-hidden="true"></span>
-          <span class="ln-mdtools" role="toolbar" aria-label="글자 서식"${txt ? " hidden" : ""}><button type="button" class="ln-mdb" data-md="b"><b>굵게</b></button><span class="ln-mdsep" aria-hidden="true"></span>${MD_BTNS}<button type="button" class="ln-mdb mdc-x" data-md="x">색 지우기</button></span>
-          <small class="ln-dim ln-txtonly"${txt ? "" : " hidden"}>붙여 넣은 글이 줄바꿈 · 띄어쓰기 그대로 보입니다</small></div>
+          <span class="ln-mdtools" role="toolbar" aria-label="글자 서식"><button type="button" class="ln-mdb" data-md="b"><b>굵게</b></button><span class="ln-mdsep" aria-hidden="true"></span>${MD_BTNS}<button type="button" class="ln-mdb mdc-x" data-md="x">색 지우기</button></span>
+          <small class="ln-dim ln-txtonly"${txt ? "" : " hidden"}>줄바꿈 · 띄어쓰기 그대로</small></div>
         <div class="ln-ed"><textarea id="le-body" rows="14" maxlength="20000" placeholder="${txt ? TXT_PH : MD_PH}">${esc(e.body)}</textarea>
           <div class="ln-sum ln-prev" id="le-prev" aria-label="미리보기">${prevHTML(e.fmt, e.body)}</div></div>
         <div class="ln-sumbar"><b>교육 장면 사진</b><small class="ln-dim">기록부에만 들어갑니다(4장까지) — 교육이 끝난 뒤 추가</small><span class="spacer"></span>
@@ -619,7 +619,7 @@
   const MD_COLORS = [["빨강", "r"], ["파랑", "b"], ["초록", "g"], ["주황", "o"]];
   const MD_BTNS = MD_COLORS.map(([n, c]) => `<button type="button" class="ln-mdb mdc-${c}" data-md="${n}">${n}</button>`).join("");
   const MD_COLOR_RE = /\{(빨강|파랑|초록|주황):([^{}\n]*)\}/g;
-  /* 편집 방식 — MD(서식 기호) · TXT(붙여 넣은 글 그대로). 저장 글에는 learn-md 의 표시로 남는다 */
+  /* 편집 방식 — MD(서식 기호) · TXT(붙여 넣은 글 그대로 + 굵게 · 글자색). 저장 글에는 learn-md 의 표시로 남는다 */
   const FMTS = [["md", "MD"], ["txt", "TXT"]];
   const MD_PH = "## 소제목&#10;- 실무자가 지킬 것&#10;**강조**", TXT_PH = "메일 · 문서의 글을 그대로 붙여 넣으세요";
   const packBody = (fmt, text) => (md() ? md().pack(fmt, text) : String(text || ""));
@@ -632,7 +632,7 @@
     while ((m = MD_COLOR_RE.exec(line))) { if (a + m.index <= pos && pos <= a + m.index + m[0].length) return [a + m.index, a + m.index + m[0].length]; }
     return null;
   }
-  function mdApply(ta, kind) {
+  function mdApply(ta, kind, txtMode) {
     const v = ta.value;
     let s = ta.selectionStart, t = ta.selectionEnd;
     if (s === t) { const sp = mdColorAt(v, s); if (sp && kind !== "b") { s = sp[0]; t = sp[1]; } }
@@ -648,7 +648,7 @@
       if (bm) out = bm[1];   // 이미 굵게면 풂
       else if (!base.trim()) { out = a + "글자" + b; f = s + a.length; g = f + 2; }
       else out = base.split("\n").map(x => {
-        if (MD_SKIP.test(x)) return x;
+        if (!txtMode && MD_SKIP.test(x)) return x;
         const m = /^(\s*(?:#{2,}\s+|[-*•·]\s+|\d{1,2}[.)]\s+)?)(.*?)(\s*)$/.exec(x);
         return m[2] ? m[1] + a + m[2] + b + m[3] : x;
       }).join("\n");
@@ -683,7 +683,7 @@
     body.oninput = () => { e.body = body.value; if (prev) prev.innerHTML = prevHTML(e.fmt, body.value); if (e._auto) mn.value = autoMin(e); $("#le-auto", root).textContent = "자동(" + mmss(autoMin(e)) + ")"; };
     $$("[data-md]", root).forEach(b => {
       b.addEventListener("mousedown", (ev) => ev.preventDefault());   // 입력 칸 선택을 잃지 않게
-      b.onclick = () => mdApply(body, b.dataset.md);
+      b.onclick = () => mdApply(body, b.dataset.md, e.fmt === "txt");
     });
     /* 방식만 바꾸고 글은 그대로 — 화면을 다시 그리지 않아 쓰던 자리 · 되돌리기가 남는다 */
     $$("[data-lefmt]", root).forEach(b => b.onclick = () => {
@@ -691,7 +691,8 @@
       if (e.fmt === f) return;
       e.fmt = f;
       $$("[data-lefmt]", root).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.lefmt === f)));
-      [[".ln-mdtools", f === "txt"], [".ln-mdonly", f === "txt"], [".ln-txtonly", f !== "txt"]].forEach(([q, hide]) => { const x = $(q, root); if (x) x.hidden = hide; });
+      const tg = $(".ln-fmt", root); if (tg) tg.dataset.on = f;
+      [[".ln-mdonly", f === "txt"], [".ln-txtonly", f !== "txt"]].forEach(([q, hide]) => { const x = $(q, root); if (x) x.hidden = hide; });
       body.placeholder = (f === "txt" ? TXT_PH : MD_PH).replace(/&#10;/g, "\n");
       if (prev) prev.innerHTML = prevHTML(f, body.value);
     });

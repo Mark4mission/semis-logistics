@@ -17036,32 +17036,41 @@ function makeServer(opts = {}) {
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
-    t("LN39 교육 내용 편집 방식(v1.114): MD / TXT 전환 · TXT = 붙여 넣은 글 그대로(이스케이프 · 서식 기호 해석 없음) · 저장 글 표시 · 다시 열면 TXT · AI 요약은 MD · 기록부 · 엑셀 글", () => {
+    t("LN39 교육 내용 편집 방식(v1.114): MD / TXT 전환 · TXT = 줄 모양 그대로(이스케이프 · 줄 앞 기호 · 표 해석 없음) + 굵게 · 글자색 · 저장 글 표시 · 다시 열면 TXT · AI 요약은 MD · 기록부 · 엑셀 글", () => {
       const { e, L } = lnEnv("hq", { courses: [] });
       const M = e.w.SemisLearnMd;
-      const raw = "  ## 제목 아님\n- 목록 아님 **굵게 아님**\n\n| a | b |\n<script>x</script>\n\n";
+      const raw = "  ## 제목 아님\n- 목록 아님 **굵게** {빨강:금지}\n\n| a | b |\n<script>x</script>\n\n";
       const packed = M.pack("txt", raw);
       ok(M.isTxt(packed) && packed.indexOf(M.TXT) === 0 && M.unTxt(packed) === raw && !M.isTxt(raw), "표시");
       eq(M.pack("txt", "  \n "), "  \n ", "빈 글은 표시 없음");
       eq(M.pack("md", raw), raw, "MD 는 그대로");
       const h = M.html(packed);
-      eq(h, '<div class="md-txt">  ## 제목 아님\n- 목록 아님 **굵게 아님**\n\n| a | b |\n&lt;script&gt;x&lt;/script&gt;</div>', "TXT 그리기 " + h);
-      eq(M.plain(packed), raw, "글자 수 · 엑셀 = 글 그대로");
+      eq(h, '<div class="md-txt">  ## 제목 아님\n- 목록 아님 <strong>굵게</strong> <span class="mdc mdc-r">금지</span>\n\n| a | b |\n&lt;script&gt;x&lt;/script&gt;</div>', "TXT 그리기(줄 모양 그대로 · 굵게 · 색) " + h);
+      eq(M.plain(packed), raw.replace("**굵게** {빨강:금지}", "굵게 금지"), "글자 수 · 엑셀 = 글 그대로(굵게 · 색 표시만 뺌)");
       ok(/<h3>/.test(M.html("## 제목")), "MD 는 예전처럼");
 
       go(e, "learn");
       q(e, ".page-head [data-ln-new]").click();
       const seg = () => Array.from(e.w.document.querySelectorAll("[data-lefmt]")).map(b => b.dataset.lefmt + ":" + b.getAttribute("aria-pressed")).join(",");
       eq(seg(), "md:true,txt:false", "새 교육 = MD");
+      ok(q(e, ".ln-fmt").dataset.on === "md" && q(e, ".ln-fmt").getAttribute("aria-labelledby") === "le-fmt-l" && /편집 방식/.test(q(e, "#le-fmt-l").textContent), "토글(서식 단추와 다른 모양) · 이름");
       ok(!q(e, ".ln-mdtools").hidden && q(e, ".ln-txtonly").hidden && !q(e, ".ln-mdonly").hidden, "MD 서식 단추");
+      ok(q(e, ".ln-mdbar .ln-fmt") && !q(e, ".ln-mdtools .ln-fmt"), "토글은 서식 단추 묶음 밖");
       const ta = q(e, "#le-body");
       ta.value = raw; ta.dispatchEvent(new e.w.Event("input", { bubbles: true }));
       ok(/<h3>제목 아님<\/h3>/.test(q(e, "#le-prev").innerHTML), "MD 미리보기");
       q(e, '[data-lefmt="txt"]').click();
       eq(seg(), "md:false,txt:true", "TXT 고름");
-      ok(q(e, ".ln-mdtools").hidden && !q(e, ".ln-txtonly").hidden && q(e, ".ln-mdonly").hidden && /그대로/.test(ta.placeholder), "TXT — 서식 단추 숨김 · 안내 · 자리 글");
+      eq(q(e, ".ln-fmt").dataset.on, "txt", "토글 손잡이 = TXT");
+      ok(!q(e, ".ln-mdtools").hidden && !q(e, ".ln-txtonly").hidden && q(e, ".ln-mdonly").hidden && /그대로/.test(ta.placeholder), "TXT — 굵게 · 색 단추 그대로 · 표 · 흐름 안내 숨김 · 자리 글");
       eq(ta.value, raw, "방식만 바꾸고 글은 그대로");
-      ok(q(e, "#le-prev .md-txt") && /## 제목 아님/.test(q(e, "#le-prev .md-txt").textContent) && !q(e, "#le-prev h3"), "TXT 미리보기");
+      ok(q(e, "#le-prev .md-txt") && /## 제목 아님/.test(q(e, "#le-prev .md-txt").textContent) && !q(e, "#le-prev h3") && !q(e, "#le-prev li") && !q(e, "#le-prev table"), "TXT 미리보기 — 줄 모양 그대로");
+      ok(q(e, "#le-prev .md-txt strong") && q(e, "#le-prev .md-txt .mdc-r"), "TXT 미리보기 — 굵게 · 색");
+      /* TXT 에서도 서식 단추 — 표처럼 보이는 줄도 글자라 감쌀 수 있음 */
+      const lnTbl = raw.indexOf("| a | b |");
+      ta.setSelectionRange(lnTbl, lnTbl + 9); q(e, '[data-md="파랑"]').click();
+      ok(ta.value.indexOf("{파랑:| a | b |}") >= 0, "TXT 는 표 모양 줄에도 색 " + JSON.stringify(ta.value));
+      ta.value = raw; ta.dispatchEvent(new e.w.Event("input", { bubbles: true }));
       q(e, "#le-title").value = "붙여 넣은 공지";
       const cb = q(e, '[data-tg="안전보안파트"]'); cb.checked = true; cb.dispatchEvent(new e.w.Event("change", { bubbles: true }));
       q(e, "#ln-esave").click();
@@ -17891,14 +17900,14 @@ function makeServer(opts = {}) {
       eq(x.errors.length, 0, x.errors.join("|")); x.w.close();
     });
 
-    await ta("LN40 학습 화면(v1.114): TXT 교육 내용 = 줄바꿈 · 기호 그대로(서식 해석 없음)", async () => {
+    await ta("LN40 학습 화면(v1.114): TXT 교육 내용 = 줄바꿈 · 줄 앞 기호 그대로 · 굵게 · 글자색만 서식", async () => {
       const B = "\u2063\u2063\n## 그대로\n- 기호도 **그대로**\n<b>x</b>";
       const x = makeLearn({ start: () => ({ ok: true, rid: "lr" + "1".repeat(18), minSec: 0, elapsed: 0, body: B, items: [], person: { name: "가나다", org: "에어제타", part: "안전보안파트", emp: "900001" } }) });
       await tick(60);
       $l(x, "#ln-name").value = "가나다"; $l(x, "#ln-find").click(); await tick(120);
       $l(x, "#ln-next1").click(); await tick(120);
       const t = $l(x, ".ln-body .md-txt");
-      ok(t && t.textContent === "## 그대로\n- 기호도 **그대로**\n<b>x</b>" && !$l(x, ".ln-body h3") && !$l(x, ".ln-body b"), "그대로 " + ($l(x, ".ln-body") || {}).innerHTML);
+      ok(t && t.textContent === "## 그대로\n- 기호도 그대로\n<b>x</b>" && !$l(x, ".ln-body h3") && !$l(x, ".ln-body li") && !$l(x, ".ln-body b") && $l(x, ".ln-body .md-txt strong"), "줄 모양 그대로 · 굵게만 서식 " + ($l(x, ".ln-body") || {}).innerHTML);
       ok(/\.ln-body \.md-txt \{ white-space: pre-wrap/.test(read("css/learn.css")), "줄바꿈 · 띄어쓰기 유지 CSS");
       eq(x.errors.length, 0, x.errors.join("|")); x.w.close();
     });

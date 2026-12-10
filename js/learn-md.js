@@ -2,7 +2,8 @@
    쓸 수 있는 것: "## 소제목", "### 작은 제목", "- 목록", "1. 번호 목록", 빈 줄 = 문단, **굵게**,
    표("| 칸 | 칸 |" 줄 — 둘째 줄이 "|---|---|" 면 첫 줄이 머리), 흐름("[접수] -> [확인] -> [보고]" 한 줄),
    글자색("{빨강:글}" · 파랑 · 초록 · 주황 — 정해 둔 class 만, 색 값은 CSS). 글자는 모두 이스케이프한다.
-   TXT(붙여 넣은 글 그대로) — 저장 글 맨 앞의 보이지 않는 표시(TXT)로 가른다. 학습 화면은 서버에서 본문 글만 받으므로
+   TXT(붙여 넣은 글 그대로) — 줄 모양(줄바꿈 · 띄어쓰기 · 줄 앞 기호 · 표 · 흐름)은 글자 그대로, 굵게 · 글자색만 서식으로.
+   저장 글 맨 앞의 보이지 않는 표시(TXT)로 가른다. 학습 화면은 서버에서 본문 글만 받으므로
    방식을 글 안에 둔다(표시를 모르는 화면에는 보이지 않고 서식 글로 읽힌다) */
 "use strict";
 
@@ -20,7 +21,7 @@
   const pack = (fmt, text) => (fmt === "txt" && str(text).trim() ? TXT + str(text) : str(text));
   function txtHtml(text) {
     const t = str(text).replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "").replace(/\s+$/, "");
-    return t ? '<div class="md-txt">' + esc(t) + "</div>" : "";
+    return t ? '<div class="md-txt">' + inline(t) + "</div>" : "";
   }
   function html(text) {
     if (isTxt(text)) return txtHtml(unTxt(text));
@@ -70,7 +71,7 @@
     return out.join("");
   }
   /* 글자 수(요약 길이 안내 · 읽는 시간 계산) — 표시 기호 제외 */
-  const plain = (text) => isTxt(text) ? unTxt(text) : String(text == null ? "" : text).replace(COLOR_RE, "$2").replace(/^\s*(#{2,}|[-*•·]|\d{1,2}[.)])\s+/gm, "").replace(/\*\*/g, "").replace(/^\s*\|[\s:|-]+\|\s*$/gm, "").replace(/[|\[\]]/g, " ");
+  const plain = (text) => isTxt(text) ? unTxt(text).replace(COLOR_RE, "$2").replace(/\*\*([^*\n]{1,200})\*\*/g, "$1") : String(text == null ? "" : text).replace(COLOR_RE, "$2").replace(/^\s*(#{2,}|[-*•·]|\d{1,2}[.)])\s+/gm, "").replace(/\*\*/g, "").replace(/^\s*\|[\s:|-]+\|\s*$/gm, "").replace(/[|\[\]]/g, " ");
   /* 읽는 데 드는 시간(초) — 한글 업무 글 분당 약 450자, 짧아도 20초 */
   const readSec = (text) => Math.max(20, Math.round(plain(text).replace(/\s+/g, "").length / 7.5));
   root.SemisLearnMd = { html, plain, readSec, esc, COLORS: Object.keys(COLORS), COLOR_RE, TXT, isTxt, unTxt, pack };

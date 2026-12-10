@@ -117,7 +117,19 @@
 .ln-mdbar .ln-mdsep { width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
 .ln-mdtools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ln-mdtools[hidden], .ln-txtonly[hidden] { display: none; }
-.ln-mdbar .ln-fmt .seg-btn { min-width: 52px; }
+/* 편집 방식 — 서식 단추(흰 네모)와 다르게 어두운 길 위를 미는 손잡이 */
+.ln-fmtw { display: inline-flex; align-items: center; gap: 8px; margin-right: 4px; }
+.ln-fmt-l { font-size: max(var(--fs-min), .82rem); font-weight: 700; color: var(--text-2); white-space: nowrap; }
+.ln-fmt { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; width: 116px; height: 30px; padding: 3px; border-radius: 999px; background: var(--tag-ink); }
+.ln-fmt::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 999px; background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.28); transition: transform 220ms cubic-bezier(.23,1,.32,1); }
+.ln-fmt[data-on="txt"]::before { transform: translateX(100%); }
+.ln-fmt-b { position: relative; z-index: 1; border: 0; border-radius: 999px; background: transparent; padding: 0; font-size: max(var(--fs-min), .8rem); font-weight: 700;
+  letter-spacing: .04em; color: rgba(255,255,255,.78); cursor: pointer; transition: color 180ms ease; }
+.ln-fmt-b[aria-pressed="true"] { color: var(--tag-ink); cursor: default; }
+@media (hover: hover) and (pointer: fine) { .ln-fmt-b[aria-pressed="false"]:hover { color: #fff; } }
+.ln-fmt-b:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .ln-fmt::before, .ln-fmt-b { transition: none; } }
 .ln-mdbar .ln-txtonly { font-size: max(var(--fs-min), .82rem); }
 .ln-sum .md-txt { white-space: pre-wrap; tab-size: 4; }
 
