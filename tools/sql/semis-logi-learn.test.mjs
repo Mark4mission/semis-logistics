@@ -201,6 +201,61 @@ await db.query("insert into semis_logi_private.learn_done(id, course_id, pkey, n
 eq((await rpc("semis_logi_learn_admin", [JSON.stringify({ act: "purge", cid: "gone" })])).n, 1, "G19 지운 교육 기록 정리");
 ok(await one("select count(*)::int from semis_logi_private.audit where action like 'learn_%'") >= 4, "G20 감사 기록");
 
+/* ─ 내 교육 ─ */
+await setCtx(null);
+{
+  const C5 = "wwwwwwww6666", C6 = "vvvvvvvv5555", C7 = "uuuuuuuu4444";
+  const v = JSON.parse(await one("select value::text from public.semis_logi_store where key='learn'"));
+  v.courses.push(
+    { id: "c5", code: C5, state: "open", title: "12월 보안 회람", kind: "보안", start: await addD(-1), end: await addD(2), minSec: 30, targets: { groups: ["안전보안파트"], add: [], except: [] } },
+    { id: "c6", code: C6, state: "open", title: "기간 없는 교육", kind: "안전", start: "", end: "", targets: { groups: [], add: ["p3"], except: [] } },
+    { id: "c7", code: C7, state: "closed", title: "마감", start: await addD(-1), end: await addD(2), targets: { groups: ["안전보안파트"] } });
+  await db.query("update public.semis_logi_store set value = $1 where key='learn'", [JSON.stringify(v)]);
+  eq((await rpc("semis_logi_learn_mine_ticket", [JSON.stringify({ x: "bad" })])).error, "pow", "MT01 작업증명 실패");
+  r = await rpc("semis_logi_learn_mine_ticket", [JSON.stringify({ x: "ok" })]);
+  ok(r.ok && /^[0-9a-f]{48}$/.test(r.ticket), "MT02 내 교육 표");
+  const MTK = r.ticket;
+  eq(await one("select course_id from semis_logi_private.learn_tickets where ticket_hash = encode(extensions.digest($1,'sha256'),'hex')", [MTK]), "*mine", "MT03 교육 id '*mine'");
+  eq((await rpc("semis_logi_learn_mine", [TK, "김철수", null])).error, "ticket", "MT04 교육 표로는 내 교육 불가");
+  eq((await rpc("semis_logi_learn_find", [CODE, MTK, "김철수"])).error, "ticket", "MT05 내 교육 표로는 교육 찾기 불가");
+  eq((await rpc("semis_logi_learn_start", [C5, MTK, JSON.stringify({ pid: "p1" })])).error, "ticket", "MT06 내 교육 표로는 시작 불가");
+
+  r = await rpc("semis_logi_learn_mine", [MTK, " 김철 수 ", null]);
+  ok(r.ok && r.by === "name" && r.people.length === 1 && r.people[0].pid === "p1" && r.people[0].emp === "100001", "MN01 이름(띄어쓰기 무시) " + JSON.stringify(r).slice(0, 200));
+  let cs = r.people[0].courses;
+  eq(cs.map(c => c.code + ":" + c.st).join(","), C5 + ":todo," + CODE + ":done", "MN02 남은 교육 먼저 · 준비 중 · 마감 · 기간 밖 제외");
+  ok(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(cs[1].at) && cs[0].at === "" && cs[0].title === "12월 보안 회람" && cs[0].kind === "보안" && cs[0].minSec === 30, "MN03 이수 일시 · 제목 · 종류 " + JSON.stringify(cs));
+  ok(!JSON.stringify(r).includes("body") && !JSON.stringify(r).includes("learn/aa11") && !JSON.stringify(r).includes("targets"), "MN04 본문 · 파일 · 대상 정의 없음");
+  r = await rpc("semis_logi_learn_mine", [MTK, "KJ-100001", null]);
+  ok(r.ok && r.by === "emp" && r.people.length === 1 && r.people[0].pid === "p1", "MN05 사번(KJ · 기호 무시)");
+  r = await rpc("semis_logi_learn_mine", [MTK, "이영희", null]);
+  ok(r.ok && r.people.length === 2, "MN06 동명이인 2명");
+  const p2 = r.people.find(x => x.pid === "p2"), p3 = r.people.find(x => x.pid === "p3");
+  eq(p2.courses.map(c => c.code + ":" + c.st).join(","), C5 + ":todo", "MN07 except 된 교육은 빠짐 · 파트 대상");
+  eq(p3.courses.map(c => c.code + ":" + c.st).join(","), C6 + ":todo", "MN08 개별 추가 · 기간 없는 교육");
+  r = await rpc("semis_logi_learn_mine", [MTK, "이영희", "p3"]);
+  ok(r.people.length === 1 && r.people[0].pid === "p3", "MN09 기억한 본인(pid)만");
+  eq((await rpc("semis_logi_learn_mine", [MTK, "이영희", "p1"])).people.length, 0, "MN10 이름과 다른 pid = 없음");
+  eq((await rpc("semis_logi_learn_mine", [MTK, "박바다", null])).people.length, 0, "MN11 퇴직자 제외");
+  eq((await rpc("semis_logi_learn_mine", [MTK, "김", null])).error, "name", "MN12 한 글자");
+  eq((await rpc("semis_logi_learn_mine", [MTK, "12", null])).error, "emp", "MN13 짧은 사번");
+  eq((await rpc("semis_logi_learn_mine", [MTK, "김철수", "p1'; drop"])).error, "name", "MN14 pid 형식");
+
+  const tk5 = (await rpc("semis_logi_learn_ticket", [C5, JSON.stringify({ x: "ok" })])).ticket;
+  ok((await rpc("semis_logi_learn_start", [C5, tk5, JSON.stringify({ pid: "p1" })])).ok, "MN15 시작");
+  r = await rpc("semis_logi_learn_mine", [MTK, "김철수", "p1"]);
+  eq(r.people[0].courses[0].st, "doing", "MN16 시작만 했으면 진행 중");
+  ok((await rpc("semis_logi_learn_start", [C5, tk5, JSON.stringify({ name: "정하늘", org: "AAP" })])).ok === true, "MN17 협력업체 직접 입력 시작");
+  await db.query("update semis_logi_private.learn_done set state='ok', done_at=now() where course_id='c5' and pkey='m:AAP|정하늘'");
+  r = await rpc("semis_logi_learn_mine", [MTK, "정하늘", null]);
+  ok(r.people[0].courses.some(c => c.code === C5 && c.st === "done"), "MN18 사번 없는 사람은 직접 입력 기록(소속 · 이름)도 본인 것 " + JSON.stringify(r.people[0].courses));
+  await db.query("insert into semis_logi_private.learn_done(id, course_id, pkey, name, org, state, done_at) values ('lrm2', 'c5', 'm:에어제타|이영희', '이영희', '에어제타', 'ok', now())");
+  r = await rpc("semis_logi_learn_mine", [MTK, "이영희", "p2"]);
+  eq(r.people[0].courses.map(c => c.st).join(","), "todo", "MN19 사번 있는 직원은 같은 이름 직접 입력 기록과 섞지 않음");
+  await db.query("update semis_logi_private.learn_tickets set finds = 40 where ticket_hash = encode(extensions.digest($1,'sha256'),'hex')", [MTK]);
+  eq((await rpc("semis_logi_learn_mine", [MTK, "김철수", null])).error, "limit", "MN20 표당 40번");
+}
+
 /* ─ 실행 권한 ─ */
 const ex = async (fn, role) => one(`select has_function_privilege('${role}', '${fn}', 'execute')`);
 eq(await ex("public.semis_logi_learn_media_ok(text, text, text)", "anon"), false, "P01 media_ok 는 anon 불가");
@@ -208,6 +263,10 @@ eq(await ex("public.semis_logi_learn_media_ok(text, text, text)", "service_role"
 eq(await ex("public.semis_logi_learn_submit(text, text, jsonb)", "anon"), true, "P03 submit anon");
 eq(await ex("public.semis_logi_learn_submit(text, text, jsonb)", "authenticated"), false, "P04 authenticated 차단");
 eq(await ex("semis_logi_private.learn_limit(text, text)", "anon"), false, "P05 보조 함수 차단");
+eq(await ex("public.semis_logi_learn_mine(text, text, text)", "anon"), true, "P06 내 교육 anon");
+eq(await ex("public.semis_logi_learn_mine_ticket(jsonb)", "anon"), true, "P07 내 교육 표 anon");
+eq(await ex("public.semis_logi_learn_mine(text, text, text)", "authenticated"), false, "P08 내 교육 authenticated 차단");
+eq(await ex("semis_logi_private.learn_mine_list(jsonb)", "anon"), false, "P09 내 교육 보조 함수 차단");
 
 console.log(`\n교육 전파 SQL: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

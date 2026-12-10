@@ -50,7 +50,7 @@
   function learnUrl(code) {
     let base = "https://hdrive.kr/";
     try { if (location.protocol.indexOf("http") === 0) base = location.origin + location.pathname.replace(/[^/]*$/, ""); } catch (e) { /* 기본 주소 */ }
-    return base + "learn.html#" + code;
+    return base + "learn.html" + (code ? "#" + code : "");
   }
 
   /* ── 명단 · 그룹 — 인원 관리(js/roster.js)의 명단을 읽는다 ── */
@@ -182,6 +182,7 @@
     const segs = [["live", "진행 중"], ["soon", "예정"], ["end", "끝남"], ["draft", "준비 중"], ["all", "전체"]];
     root.innerHTML = ui.head({ title: TITLE, meta: "기준 " + dot(t),
       actions: (canW() ? `<button type="button" class="btn btn-primary" data-ln-new>${icon("plus", 17)}<span>새 교육</span></button>` : "")
+        + `<button type="button" class="btn btn-ghost ph-rare" id="ln-my-link">${icon("link", 16)}<span>내 교육 확인 주소</span></button>`
         + `<button type="button" class="btn btn-ghost ph-rare" id="ln-to-roster">${icon("users", 16)}<span>인원 관리</span></button>` })
       + ui.stats([
         { label: "진행 중", value: live.length, sub: near ? "3일 안 마감 " + near : "" , tone: near ? "warn" : "" },
@@ -196,6 +197,7 @@
     qi.oninput = () => { const v = ui.searchValue(qi.value); if (v === q) return; q = v; $("#ln-list-b", root).innerHTML = listBody(); wireRows(root); };
     $$("[data-lnf]", root).forEach(b => b.onclick = () => { filt = b.dataset.lnf; SeMIS.renderView(); });
     $("#ln-to-roster", root).onclick = () => SeMIS.navigate("roster");
+    $("#ln-my-link", root).onclick = myLinkModal;
     wireRows(root);
     if (!S.rows || Date.now() - S.at > 60000) loadStats().then(ch => { if (ch && view === "list" && routeIs()) { $("#ln-list-b", root) && SeMIS.renderView(); } });
   }
@@ -422,6 +424,27 @@
       c.state = "open"; c.updatedAt = new Date().toISOString(); c.updatedBy = who(); c.openedBy = who();
       SeMIS.save(); toast("교육을 열었습니다."); linkModal(c); SeMIS.renderView();
     };
+  }
+
+  /* 내 교육 확인 주소 — 모두에게 같은 주소 하나(learn.html). 받은 사람이 이름 · 사번으로 남은 교육을 보고 눌러서 이수 */
+  const MY_STEPS = ["휴대폰 카메라로 QR 을 비춥니다.", "이름이나 사번을 넣습니다.", "남은 교육을 눌러 끝까지 보고 서명합니다."];
+  const myText = (url) => "[교육 안내] 아직 마치지 않은 교육이 있는지 확인해 주세요.\n아래 주소를 열고 이름이나 사번을 넣으면 남은 교육을 바로 이수할 수 있습니다.\n" + url;
+  function myLinkModal() {
+    const url = learnUrl(""), Q = window.SemisQR;
+    const copy = async (txt, done) => { try { await navigator.clipboard.writeText(txt); toast(done); } catch (e) { toast("복사하지 못했습니다. 글을 직접 선택해 복사하세요.", true); } };
+    openModal(`<h3>내 교육 확인 주소</h3>
+      <div class="ln-link"><div class="ln-qr">${Q ? Q.svg(url, { ecc: "M", size: 200, margin: 2 }) : ""}</div>
+        <div class="ln-link-r"><code class="ln-url mono" id="ln-url">${esc(url)}</code>
+          <div class="ln-acts"><button type="button" class="btn btn-ghost btn-sm" id="ln-copy">${icon("copy", 15)}<span>주소 복사</span></button>
+            <button type="button" class="btn btn-ghost btn-sm" id="ln-copy-t">${icon("copy", 15)}<span>안내 문구 복사</span></button>
+            <a class="btn btn-ghost btn-sm" href="${esc(url)}" target="_blank" rel="noopener">${icon("external", 15)}<span>이 기기에서 열기</span></a>
+            <button type="button" class="btn btn-ghost btn-sm" id="ln-qrp">${icon("print", 15)}<span>QR 안내문 인쇄</span></button></div>
+          <p class="ln-sendtxt" id="ln-sendtxt">${esc(myText(url))}</p></div></div>
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="cancel">닫기</button></div>`, { wide: true });
+    $("#modal-box [data-act=cancel]").onclick = closeModal;
+    $("#ln-copy").onclick = () => copy(url, "주소를 복사했습니다.");
+    $("#ln-copy-t").onclick = () => copy(myText(url), "안내 문구를 복사했습니다. 메일이나 카카오톡에 붙여 넣으세요.");
+    $("#ln-qrp").onclick = () => printQR(null, url, { kicker: "교육 안내", title: "내 교육 확인", sub: "아직 마치지 않은 교육을 확인하고 바로 이수할 수 있습니다.", steps: MY_STEPS });
   }
 
   /* 보안 전파교육 이행표 — 파트별 완료 현황을 전파교육 건의 파트 칸으로 */
@@ -1120,16 +1143,18 @@
       setTimeout(() => { try { fr.remove(); } catch (e) { /* 무시 */ } }, 60000);
     } catch (e) { toast("인쇄 대화상자를 열 수 없습니다.", true); }
   }
-  function printQR(c, url) {
+  function printQR(c, url, o) {
     const Q = window.SemisQR;
-    const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${esc(c.title)}</title><style>@page { size: A4 portrait; margin: 18mm; }
+    o = o || { kicker: (c.kind || "") + " 교육", title: c.title, sub: "교육 기간 " + span(c.start, c.end),
+      steps: ["휴대폰 카메라로 QR 을 비춥니다.", "이름을 넣고 사번을 확인합니다.", "교육 내용을 끝까지 보고 서명합니다."] };
+    const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${esc(o.title)}</title><style>@page { size: A4 portrait; margin: 18mm; }
       body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; text-align: center; color: #0e1a1f; } h1 { font-size: 22pt; margin: 18mm 0 4mm; } .k { color: #b45309; font-weight: 700; font-size: 13pt; }
       .p { font-size: 13pt; color: #333; margin: 2mm 0 10mm; } .qr svg { width: 92mm; height: 92mm; } .u { font-family: monospace; font-size: 11pt; margin-top: 6mm; word-break: break-all; }
       ol { text-align: left; display: inline-block; font-size: 13pt; line-height: 1.9; margin-top: 10mm; }
       .lgf { position: fixed; left: 50%; bottom: 0; width: 34mm; height: 6.5mm; margin-left: -17mm; } .lgf svg { display: block; width: 100%; height: 100%; }</style></head><body>
-      <div class="k">${esc((c.kind || "") + " 교육")}</div><h1>${esc(c.title)}</h1><p class="p">교육 기간 ${esc(span(c.start, c.end))}</p>
+      <div class="k">${esc(o.kicker)}</div><h1>${esc(o.title)}</h1><p class="p">${esc(o.sub)}</p>
       <div class="qr">${Q ? Q.svg(url, { ecc: "M", size: 340, margin: 2 }) : ""}</div><div class="u">${esc(url)}</div>
-      <ol><li>휴대폰 카메라로 QR 을 비춥니다.</li><li>이름을 넣고 사번을 확인합니다.</li><li>교육 내용을 끝까지 보고 서명합니다.</li></ol><div class="lgf">${LOGO_SVG}</div></body></html>`;
+      <ol>${o.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol><div class="lgf">${LOGO_SVG}</div></body></html>`;
     const fr = document.createElement("iframe");
     fr.style.cssText = "position:fixed;right:0;bottom:0;width:2px;height:2px;border:0;visibility:hidden";
     document.body.appendChild(fr);

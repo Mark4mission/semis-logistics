@@ -1,7 +1,8 @@
 /* 교육 이수 화면(learn.html#코드) — 로그인 없는 공개 화면. ① 교육 안내 · 이름 확인 ② 교육 내용(끝까지 읽기 · 동영상 끝까지) ③ 서명 · 제출.
    보안: 코드 확인(semis_logi_learn_info) 뒤 작업증명 표(semis_logi_challenge → semis_logi_learn_ticket, 3시간)로만 이름 찾기 · 시작 · 제출.
    이름 찾기는 띄어쓰기를 뺀 이름이 같은 사람만 돌려준다. 최소 학습 시간은 서버가 처음 시작 시각부터 다시 잰다.
-   자료 파일은 Edge semis-logi-learn(op media)이 시작 기록을 확인한 뒤 서명 URL. 작성 중 내용 · 진행 정도는 이 기기(localStorage, 6시간)에만 — 화면을 닫았다 다시 열면 이어서 */
+   자료 파일은 Edge semis-logi-learn(op media)이 시작 기록을 확인한 뒤 서명 URL. 작성 중 내용 · 진행 정도는 이 기기(localStorage, 6시간)에만 — 화면을 닫았다 다시 열면 이어서.
+   코드 없이(learn.html · #my) 열면 '내 교육' — 이름 또는 사번(semis_logi_learn_mine_ticket → semis_logi_learn_mine)으로 남은 교육을 보고 눌러서 이수 */
 "use strict";
 
 (function () {
@@ -29,17 +30,22 @@
     check: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>',
     play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
     down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>',
-    open: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>'
+    open: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+    person: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20c.9-3.6 3.7-5.6 7.2-5.6s6.3 2 7.2 5.6"/></svg>',
+    next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>',
+    done: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg>',
+    book: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5C6.5 4.4 9.3 4.4 12 6c2.7-1.6 5.5-1.6 8-.5v13c-2.5-1.1-5.3-1.1-8 .5-2.7-1.6-5.5-1.6-8-.5z"/><path d="M12 6v13.5"/></svg>'
   };
 
   /* ── 상태 ── */
-  const st = {
+  const INIT = () => ({
     view: "load", code: "", info: null, err: "", errInfo: null,
     ticket: "", ticketExp: 0, ticketBusy: null,
-    q: "", list: null, findMsg: "", pick: null, manual: null,
+    q: "", list: null, findMsg: "", pick: null, manual: null, known: false, via: null,
     rid: "", body: "", items: [], minSec: 0, elapsed0: 0, t0: 0, person: null,
     media: {}, mediaExp: 0, mediaErr: "", seen: false, vids: {}, sid: "", ink: 0, msg: "", done: null, sign: "", cert: ""
-  };
+  });
+  const st = INIT();
   let now = () => Date.now();
 
   /* ── 서버 ── */
@@ -169,7 +175,29 @@
       <div class="ln-f"><label class="ln-l" for="ln-m-name">이름</label><input id="ln-m-name" maxlength="20" autocomplete="name" value="${esc(m.name || "")}"></div>
     </div>`;
   }
+  /* '내 교육'에서 누르고 들어온 교육 — 이름 찾기 대신 기억한 본인 한 줄 */
+  function knownHTML() {
+    const p = st.pick || {};
+    return stepsHTML(1) + heroHTML(true) + `<section class="ln-card">
+      <h2>본인 확인</h2>
+      <div class="ln-me"><span class="ln-me-ico" aria-hidden="true">${ICO.person}</span>
+        <span class="ln-me-t"><b>${esc(p.name)}</b><span>${esc([p.org, p.part, p.title].filter(Boolean).join(" · "))}</span></span>
+        ${p.emp ? `<span class="ln-me-emp">사번<span class="mono">${esc(p.emp)}</span></span>` : ""}</div>
+      <button type="button" class="ln-link" id="ln-me-not">본인이 아니면 이름으로 찾기</button>
+      <p class="ln-msg" id="ln-me-msg"${st.findMsg ? "" : " hidden"}>${esc(st.findMsg)}</p>
+    </section>
+    <button type="button" class="ln-btn pri wide" id="ln-next1">${st.via && st.via.st === "doing" ? "이어서 하기" : "교육 시작"}</button>`;
+  }
+  function wireKnown() {
+    $("#ln-me-not").onclick = () => {
+      meDrop(); viaDrop();
+      st.known = false; st.pick = null; st.list = null; st.q = ""; st.findMsg = ""; st.via = null;
+      render(); const i = $("#ln-name"); if (i) i.focus();
+    };
+    $("#ln-next1").onclick = start;
+  }
   function p1HTML() {
+    if (st.known) return knownHTML();
     const L = st.list;
     return stepsHTML(1) + heroHTML(true) + `<section class="ln-card">
       <h2>본인 확인</h2>
@@ -577,6 +605,7 @@
       ${!d.again && st.sign ? `<div class="ln-cert" id="ln-cert" hidden><img id="ln-cert-img" alt="교육 이수증">
         ${isTouch() ? `<p class="ln-hold">이수증을 <b>길게 눌러</b> '이미지 저장'을 고르세요.</p>` : `<button type="button" class="ln-btn pri wide" id="ln-save">이수증 그림 내려받기</button>`}
         <p class="ln-msg info" id="ln-save-msg" hidden></p></div>` : ""}
+      ${st.pick && st.pick.pid ? `<button type="button" class="ln-btn wide${d.again || isTouch() ? " pri" : ""} ln-tomy" id="ln-tomy">남은 교육 보기</button>` : ""}
     </section>`;
   }
   /* ── 교육 이수증(서명 포함) 카드 그림 — 사진첩에 저장 ── */
@@ -666,6 +695,8 @@
     } catch (e) { say("그림을 마우스 오른쪽 단추로 눌러 저장하세요."); }
   }
   async function wireDone() {
+    const tm = $("#ln-tomy");
+    if (tm) tm.onclick = () => { const m = meGet(); if (st.pick && (!m || m.pid !== st.pick.pid)) meSet(st.q || st.pick.name, st.pick); viaDrop(); location.hash = "my"; };
     const box = $("#ln-cert");
     if (!box) return;
     if (!st.cert) st.cert = await makeCert();
@@ -675,18 +706,216 @@
     const b = $("#ln-save"); if (b) b.onclick = saveCert;
   }
 
+  /* ── 내 교육 — 이름 또는 사번으로 남은 교육을 보고, 누르면 그 교육(learn.html#코드)으로 ── */
+  /* 본인은 이 기기에 12시간만 기억한다(같은 PC 를 여럿이 쓰는 사무실 — '다른 사람으로 확인'으로 바로 지움).
+     교육 화면이 이름 찾기를 건너뛰는 것은 목록에서 누르고 들어온 그 교육뿐(이 탭 sessionStorage) — QR · 교육 주소로 바로 열면 늘 이름부터 */
+  const ME = "semisl:learn:me", VIA = "semisl:learn:via", ME_MS = 12 * 3600 * 1000;
+  const PID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+  const my = { ticket: "", exp: 0, busy: null, q: "", people: null, person: null, msg: "" };   // 표는 화면을 오가도 다시 풀지 않게 상태 밖에
+  const tab = () => { try { return window.sessionStorage; } catch (e) { return null; } };
+  function meGet() {
+    let d = null;
+    try { d = JSON.parse(store().getItem(ME) || "null"); } catch (e) { d = null; }
+    if (!d || typeof d !== "object") return null;
+    const age = Date.now() - Number(d.ts || 0);
+    if (!PID_RE.test(String(d.pid || "")) || !(age >= -60000 && age < ME_MS)) { meDrop(); return null; }
+    return d;
+  }
+  function meSet(q, p) {
+    try { store().setItem(ME, JSON.stringify({ q: norm(q).slice(0, 30), pid: String(p.pid), name: norm(p.name).slice(0, 20), org: norm(p.org).slice(0, 30),
+      part: norm(p.part).slice(0, 30), emp: norm(p.emp).slice(0, 12), title: norm(p.title).slice(0, 20), ts: Date.now() })); } catch (e) { /* 저장소 없음 */ }
+  }
+  function meDrop() { try { store().removeItem(ME); } catch (e) { /* 저장소 없음 */ } }
+  function viaGet() {
+    let d = null;
+    try { d = JSON.parse(tab().getItem(VIA) || "null"); } catch (e) { d = null; }
+    return d && /^[a-z2-9]{12}$/.test(String(d.code || "")) ? { code: d.code, st: d.st === "doing" ? "doing" : "todo" } : null;
+  }
+  function viaSet(code, s) { try { tab().setItem(VIA, JSON.stringify({ code, st: s })); } catch (e) { /* 저장소 없음 */ } }
+  function viaDrop() { try { tab().removeItem(VIA); } catch (e) { /* 저장소 없음 */ } }
+  function knownSetup() {
+    const v = viaGet(), me = meGet();
+    if (!v || v.code !== st.code || !me) return;
+    if (st.pick && st.pick.pid !== me.pid) st.resume = null;   // 이 기기에 남은 다른 사람의 작성 중 내용은 잇지 않음
+    st.via = v; st.known = true; st.manual = null; st.list = null; st.q = me.q;
+    st.pick = { pid: me.pid, name: me.name, org: me.org, part: me.part, emp: me.emp, title: me.title, tgt: true, done: null };
+  }
+
+  async function ensureMine(force) {
+    if (!force && my.ticket && my.exp * 1000 - now() > 10 * 60000) return my.ticket;
+    if (my.busy) return my.busy;
+    my.busy = (async () => {
+      let d = null;
+      for (let i = 0; i < 2; i++) {
+        const ch = await rpc("semis_logi_challenge", {});
+        if (!ch || !ch.ok || !ch.c) throw new Error("challenge");
+        const x = await window.SemisPow.solve(String(ch.c), Number(ch.d) || 18);
+        d = await rpc("semis_logi_learn_mine_ticket", { p_pow: { c: String(ch.c), x: String(x) } });
+        if (!(d && /^pow/.test(String(d.error || "")))) break;
+      }
+      if (!d || !d.ok || !d.ticket) { const e = new Error(String((d && d.error) || "ticket")); e.code = d && d.error; e.d = d; throw e; }
+      my.ticket = String(d.ticket); my.exp = Number(d.exp) || Math.floor(now() / 1000) + 3 * 3600;
+      return my.ticket;
+    })();
+    try { return await my.busy; } finally { my.busy = null; }
+  }
+  async function mineLoad(q, pid) {
+    let d = null;
+    for (let i = 0; i < 2; i++) {
+      const tk = await ensureMine(i > 0);
+      d = await rpc("semis_logi_learn_mine", { p_ticket: tk, p_q: q, p_pid: pid || null });
+      if (!(d && d.error === "ticket")) break;
+    }
+    return d;
+  }
+  const hasNum = (v) => /[0-9]/.test(v);
+  const qOk = (v) => (hasNum(v) ? /^[0-9A-Za-z-]{3,14}$/.test(nameKey(v)) : nameKey(v).length >= 2);
+  async function myFind() {
+    const inp = $("#ln-my-q");
+    const v = norm(inp ? inp.value : my.q).slice(0, 30);
+    my.q = v; my.msg = ""; my.people = null;
+    if (!qOk(v)) {
+      my.msg = hasNum(v) ? "사번을 다시 확인해 주세요." : "이름을 두 글자 이상 적어 주세요.";
+      render(); const i = $("#ln-my-q"); if (i) i.focus(); return;
+    }
+    busy(true, "확인하는 중");
+    try {
+      const d = await mineLoad(v, null);
+      busy(false);
+      if (!d || !d.ok) {
+        if (d && d.error === "limit") { fail("limit", d); return; }
+        my.msg = d && d.error === "emp" ? "사번을 다시 확인해 주세요." : d && d.error === "name" ? "이름을 다시 확인해 주세요." : "확인하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+      } else {
+        const L = (d.people || []).slice(0, 10);
+        if (L.length === 1) { myChoose(L[0]); return; }
+        if (!L.length) my.msg = "명단에서 찾지 못했습니다. " + (d.by === "emp" ? "사번" : "이름") + "을 다시 확인해 주세요.";
+        else my.people = L;
+      }
+    } catch (e) {
+      busy(false);
+      my.msg = e && e.code === "limit" ? ERR.limit[0] : "연결할 수 없습니다. 인터넷 연결을 확인해 주세요.";
+    }
+    render();
+    const f = $(".ln-pick") || $("#ln-my-q");
+    if (f && f.focus) f.focus();
+  }
+  function myChoose(p) {
+    my.person = p; my.people = null; my.msg = "";
+    meSet(my.q, p);
+    st.view = "mlist"; render();
+    try { window.scrollTo(0, 0); } catch (e) { /* 없음 */ }
+  }
+  function mFindHTML() {
+    const L = my.people;
+    return `<section class="ln-card ln-myf">
+      <span class="ln-myf-ico" aria-hidden="true">${ICO.book}</span>
+      <h1>내 교육 확인</h1>
+      <p class="ln-myf-sub">이름이나 사번을 넣으면 아직 마치지 않은 교육을 보여 드립니다.</p>
+      <div class="ln-f"><label class="ln-l" for="ln-my-q">이름 또는 사번</label>
+        <div class="ln-row"><input id="ln-my-q" maxlength="30" autocomplete="name" enterkeyhint="search" value="${esc(my.q)}"><button type="button" class="ln-btn" id="ln-my-go">확인</button></div></div>
+      <p class="ln-msg" id="ln-my-msg"${my.msg ? "" : " hidden"}>${esc(my.msg)}</p>
+      ${L && L.length ? `<h2 class="ln-myf-h">어느 분이신가요?</h2><div class="ln-res" role="group" aria-label="찾은 사람">${L.map(p => `<button type="button" class="ln-pick" data-pid="${esc(p.pid)}">
+        <b>${esc(p.name)}</b><span class="ln-org">${esc([p.org, p.part, p.title].filter(Boolean).join(" · "))}</span>
+        <span class="ln-emp">${p.emp ? `사번<span class="mono">${esc(p.emp)}</span>` : ""}</span></button>`).join("")}</div>` : ""}
+    </section>`;
+  }
+  function wireMFind() {
+    const inp = $("#ln-my-q");
+    if (inp) {
+      inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); myFind(); } });
+      inp.addEventListener("focus", () => { if (!my.ticket && !my.busy) ensureMine().catch(() => { /* 확인 때 다시 */ }); }, { once: true });
+    }
+    $("#ln-my-go").onclick = myFind;
+    $$(".ln-pick[data-pid]").forEach(b => { b.onclick = () => { const p = (my.people || []).find(x => x.pid === b.dataset.pid); if (p) myChoose(p); }; });
+  }
+  const isISO = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
+  const todayKST = () => new Date(now() + 9 * 3600000).toISOString().slice(0, 10);
+  const dDiff = (a, b) => Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / 864e5);
+  function rowHTML(c) {
+    const d = isISO(c.end) ? dDiff(todayKST(), c.end) : null;
+    const due = d == null || d > 3 ? "" : `<span class="ln-due">${d <= 0 ? "오늘 마감" : "D-" + d}</span>`;
+    const mins = c.minSec > 0 ? "약 " + Math.max(1, Math.round(c.minSec / 60)) + "분" : "";
+    return `<li><a class="ln-item" href="#${esc(c.code)}" data-code="${esc(c.code)}" data-st="${c.st === "doing" ? "doing" : "todo"}">
+      <span class="ln-item-b"><span class="ln-item-t">${esc(c.title || "교육")}</span>
+        <span class="ln-item-m">${c.kind ? `<span class="ln-chip kind-${esc(c.kind)}">${esc(c.kind)}</span>` : ""}${c.st === "doing" ? `<span class="ln-doing">진행 중</span>` : ""}${due}${isISO(c.end) ? `<span>${esc(dot(c.end).slice(5))}까지</span>` : ""}${mins ? `<span>${mins}</span>` : ""}</span></span>
+      <span class="ln-item-go">${ICO.next}</span></a></li>`;
+  }
+  const doneRowHTML = (c) => `<li><span class="ln-dl-ico">${ICO.done}</span><span class="ln-dl-t">${esc(c.title || "교육")}</span><span class="ln-dl-at mono">${esc(String(c.at || "").slice(5, 10).replace("-", "."))}</span></li>`;
+  function mListHTML() {
+    const p = my.person || {}, cs = Array.isArray(p.courses) ? p.courses : [];
+    const todo = cs.filter(c => c.st !== "done"), done = cs.filter(c => c.st === "done");
+    const due = (c) => (isISO(c.end) ? c.end : "9999");   // 마감이 가까운 것부터, 같으면 하던 것 먼저
+    todo.sort((a, b) => (due(a) < due(b) ? -1 : due(a) > due(b) ? 1 : (b.st === "doing") - (a.st === "doing")));
+    const who = `<p class="ln-my-who"><span>${esc([p.org, p.part].filter(Boolean).join(" · "))}</span><button type="button" class="ln-link" id="ln-my-other">다른 사람으로 확인</button></p>`;
+    const doneList = done.length ? `<section class="ln-group" aria-labelledby="ln-my-done"><h2 class="ln-group-h" id="ln-my-done">이수한 교육 <span class="mono">${done.length}</span></h2>
+      <ul class="ln-dlist">${done.map(doneRowHTML).join("")}</ul></section>` : "";
+    if (todo.length) {
+      return `<section class="ln-card ln-my-hi"><h1>${esc(p.name)}님, 안녕하세요</h1>
+        <p class="ln-my-sum">마치지 않은 교육이 <b>${todo.length}건</b> 있습니다.</p>${who}</section>
+        <section class="ln-group" aria-labelledby="ln-my-todo"><h2 class="ln-group-h" id="ln-my-todo">남은 교육</h2><ul class="ln-list">${todo.map(rowHTML).join("")}</ul></section>
+        ${doneList}`;
+    }
+    if (done.length) {
+      return `<section class="ln-card ln-alldone"><div class="ln-alldone-ico">${ICO.done.replace('width="18" height="18"', 'width="40" height="40"').replace("<path ", '<path class="ln-draw" pathLength="1" ')}</div>
+        <h1>모든 교육을 완료하셨습니다.</h1><p>${esc(p.name)}님, 수고 많으셨습니다.</p>${who}</section>${doneList}`;
+    }
+    return `<section class="ln-card ln-alldone none"><div class="ln-alldone-ico">${ICO.book}</div>
+      <h1>지금 받으실 교육이 없습니다.</h1><p>새 교육이 열리면 같은 주소에서 확인하실 수 있습니다.</p>${who}</section>`;
+  }
+  function wireMList() {
+    $$(".ln-item[data-code]").forEach(a => a.addEventListener("click", () => viaSet(a.dataset.code, a.dataset.st)));
+    const o = $("#ln-my-other");
+    if (o) o.onclick = () => {
+      meDrop(); viaDrop();
+      my.person = null; my.people = null; my.q = ""; my.msg = "";
+      st.view = "mfind"; render();
+      const i = $("#ln-my-q"); if (i) i.focus();
+    };
+  }
+  async function myBoot() {
+    viaDrop();
+    const me = meGet();
+    my.people = null; my.msg = "";
+    if (!me) { my.person = null; st.view = "mfind"; render(); return; }
+    my.q = me.q;
+    st.view = "mload"; render();
+    try {
+      const d = await mineLoad(me.q, me.pid);
+      if (d && d.ok && d.people && d.people.length) { my.person = d.people[0]; st.view = "mlist"; render(); return; }
+      if (d && d.error === "limit") { fail("limit", d); return; }
+      meDrop(); my.person = null; st.view = "mfind"; render();   // 명단이 바뀌었으면 다시 확인
+    } catch (e) { fail(e && e.code === "limit" ? "limit" : "network", e && e.d); }
+  }
+  /* 같은 화면 안에서 주소(#)만 바뀔 때 — 목록 ↔ 교육 */
+  function reset() {
+    if (ticker) { clearInterval(ticker); ticker = null; }
+    if (io) { try { io.disconnect(); } catch (e) { /* 없음 */ } io = null; }
+    window.removeEventListener("scroll", checkEnd);
+    busy(false); pad = null;
+    Object.keys(st).forEach(k => { delete st[k]; });
+    Object.assign(st, INIT());
+    try { window.scrollTo(0, 0); } catch (e) { /* 없음 */ }
+  }
+
   function render() {
     const a = app();
     if (!a) return;
     if (io) { try { io.disconnect(); } catch (e) { /* 없음 */ } io = null; }
     window.removeEventListener("scroll", checkEnd);
     if (st.view === "err") a.innerHTML = errHTML();
-    else if (st.view === "p1") { a.innerHTML = p1HTML(); wireP1(); }
+    else if (st.view === "p1") { a.innerHTML = p1HTML(); if (st.known) wireKnown(); else wireP1(); }
+    else if (st.view === "mload") a.innerHTML = `<div class="ln-load"><span class="ln-spin" aria-hidden="true"></span><span>불러오는 중</span></div>`;
+    else if (st.view === "mfind") { a.innerHTML = mFindHTML(); wireMFind(); }
+    else if (st.view === "mlist") { a.innerHTML = mListHTML(); wireMList(); }
     else if (st.view === "p2") { a.innerHTML = p2HTML(); wireP2(); }
     else if (st.view === "p3") { st.msg = ""; a.innerHTML = p3HTML(); wireP3(); }
     else if (st.view === "done") { a.innerHTML = doneHTML(); wireDone(); }
     try { document.documentElement.classList.toggle("ln-signing", st.view === "p3"); } catch (e) { /* 없음 */ }
-    document.title = (st.info && st.info.title ? st.info.title + " — " : "") + "교육 이수 — H:drive";
+    const mine = /^m/.test(st.view) || (st.view === "err" && !st.code);
+    const tt = $(".ln-top-t"); if (tt) tt.textContent = mine ? "내 교육" : "교육 이수";
+    /* 교육 화면의 '내 교육' 돌아가기 — 내용 · 서명 쪽에서는 숨김(하던 것을 놓치지 않게) */
+    const bk = $("#ln-top-back"); if (bk) bk.hidden = mine || !(st.view === "p1" || st.view === "done" || st.view === "err") || !(st.via || meGet());
+    document.title = mine ? "내 교육 — H:drive" : (st.info && st.info.title ? st.info.title + " — " : "") + "교육 이수 — H:drive";
   }
 
   /* 화면 높이를 px 로 한 번 재서 CSS 변수에 둔다 — 주소창이 접히고 펴질 때(폭은 그대로)는 다시 재지 않아
@@ -734,6 +963,7 @@
     setVh(true);
     if (!vhOn) { vhOn = true; try { window.addEventListener("resize", () => setVh(false)); window.addEventListener("orientationchange", () => setTimeout(() => setVh(true), 350)); } catch (e) { /* 없음 */ } }
     st.code = String(location.hash || "").replace(/^#\/?/, "").trim().toLowerCase();
+    if (st.code === "" || st.code === "my") { st.code = ""; if (kakaoGate()) return; await myBoot(); return; }
     if (!/^[a-z2-9]{12}$/.test(st.code)) { fail("invalid"); return; }
     if (kakaoGate()) return;
     try {
@@ -741,6 +971,7 @@
       if (!d || !d.ok) { fail((d && d.error) || "network", d); return; }
       st.info = d;
       loadDraft();
+      knownSetup();
       st.view = "p1";
       render();
       if (st.resume && canNext1()) { await start(); return; }   // 하던 교육 이어서
@@ -749,10 +980,11 @@
     } catch (e) { fail("network"); }
   }
 
-  const api = { st, boot, render, find, start, submit, exportSign, foot, complete, left, makeCert, certCanvas, saveCert, setVh,
+  const api = { st, my, boot, render, find, start, submit, exportSign, foot, complete, left, makeCert, certCanvas, saveCert, setVh, reset, myFind, meGet,
     _open(u) { location.href = u; }, isKakao, extUrl,
     _clock(fn) { now = fn; }, _seen() { st.seen = true; foot(); } };
   window.SemisLearnApp = api;
+  window.addEventListener("hashchange", () => { api.reset(); api.boot(); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => api.boot());
   else api.boot();
 })();

@@ -16747,6 +16747,25 @@ function makeServer(opts = {}) {
       e.w.close();
     });
 
+    t("LN38 내 교육 확인 주소(v1.112): 목록 머리 ⋯ — 주소 = learn.html(코드 없음) · QR · 안내 문구(메일 · 카톡용, 시스템 이름 없음) · QR 안내문 3단계", () => {
+      const { e, L } = lnEnv("manager");
+      go(e, "learn");
+      const b = q(e, "#ln-my-link");
+      ok(b && b.classList.contains("ph-rare"), "드문 기능 = ⋯");
+      b.click();
+      eq(q(e, "#ln-url").textContent, "https://logi.test/learn.html");
+      eq(L.learnUrl(""), "https://logi.test/learn.html");
+      ok(q(e, "#modal-box .ln-qr svg"), "QR");
+      const tx = q(e, "#ln-sendtxt").textContent;
+      ok(/^\[교육 안내\]/.test(tx) && /https:\/\/logi\.test\/learn\.html$/.test(tx) && !/H:drive|hdrive/i.test(tx.replace("https://logi.test/learn.html", "")), "안내 문구 " + tx);
+      ok(/이 기기에서 열기/.test(q(e, "#modal-box .ln-acts a").textContent) && q(e, "#modal-box .ln-acts a").getAttribute("href") === "https://logi.test/learn.html");
+      q(e, "#ln-qrp").click();
+      const fr = Array.from(e.w.document.querySelectorAll("iframe")).pop();
+      const html = fr && fr.contentWindow.document.documentElement.outerHTML || "";
+      ok(/내 교육 확인/.test(html) && /이름이나 사번을 넣습니다/.test(html) && (html.match(/<li>/g) || []).length === 3, "QR 안내문");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
     t("LN15 learn.html: CSP(스크립트 self · 연결/그림/영상은 공용 DB만) · 스크립트 순서 · 캐시 스탬프 · 검색 제외 · 리퍼러 없음 · 인쇄 단추 없음(v1.69)", () => {
       const csp = /Content-Security-Policy" content="([^"]+)"/.exec(LHTML)[1];
       ok(/script-src 'self';/.test(csp) && csp.indexOf("unsafe") < 0);
@@ -16762,7 +16781,8 @@ function makeServer(opts = {}) {
     });
 
     t("LN16 서버 원본 대조: 공개 RPC = 학습 화면이 부르는 것 · media_ok 서비스 권한만 · Edge learn/ 경로만 · 출처 · 파일 함수 learn 폴더", () => {
-      ["semis_logi_learn_info", "semis_logi_learn_ticket", "semis_logi_learn_find", "semis_logi_learn_start", "semis_logi_learn_submit"].forEach(f => {
+      ["semis_logi_learn_info", "semis_logi_learn_ticket", "semis_logi_learn_find", "semis_logi_learn_start", "semis_logi_learn_submit",
+        "semis_logi_learn_mine_ticket", "semis_logi_learn_mine"].forEach(f => {
         ok(LSIG[f], f); ok(read("js/learn-app.js").indexOf('"' + f + '"') > 0, "화면이 부름 " + f); });
       ok(/grant execute on function public\.semis_logi_learn_media_ok\(text, text, text\) to service_role;/.test(LSQL));
       ok(!/semis_logi_learn_media_ok\(text, text, text\),?\s*\n?\s*public\.semis_logi_learn_stats[\s\S]*?to anon/.test(LSQL.slice(LSQL.indexOf("grant execute"))), "media_ok anon 아님");
@@ -16800,10 +16820,27 @@ function makeServer(opts = {}) {
         if (/functions\/v1\/semis-logi-learn$/.test(u) && o.media) return J(await o.media(body));
         if (/functions\/v1\/semis-logi-learn$/.test(u)) return J({ ok: true, urls: [{ i: 0, type: "video", url: "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/sign/semis-logi-files/learn/aa_v.mp4?token=t" }, { i: 1, type: "image", url: "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/sign/semis-logi-files/learn/bb_a.png?token=t" }] });
         if (/rpc\/semis_logi_learn_submit$/.test(u)) { srv.submits.push(body); return J(o.submit ? o.submit(body, srv.submits.length) : { ok: true, at: "2026-11-12 10:30", name: "가나다" }); }
+        if (/rpc\/semis_logi_learn_mine_ticket$/.test(u)) { srv.mtickets = (srv.mtickets || 0) + 1; return J({ ok: true, ticket: "e".repeat(48), exp: Math.floor(Date.now() / 1000) + 10800 }); }
+        if (/rpc\/semis_logi_learn_mine$/.test(u)) { (srv.mines = srv.mines || []).push(body); return J(o.mine ? o.mine(body, srv) : MINE(body, srv)); }
         return J({}, 404);
       };
       return srv;
     }
+    /* 내 교육 — 가나다: 진행 중 1 · 시작 전 1 · 이수 1, 제출하면 모두 이수 */
+    const MCOURSES = (srv) => {
+      const sent = srv && srv.submits.length;
+      return [
+        { code: "bcdefghj2345", title: "12월 보안 회람", kind: "보안", start: "2026-11-10", end: "2026-11-14", minSec: 30, st: sent ? "done" : "doing", at: sent ? "2026-11-12 10:30" : "" },
+        { code: "abcdefgh2345", title: "11월 협의체 결과 회람", kind: "안전", start: "2026-11-10", end: "2026-11-20", minSec: 300, st: sent ? "done" : "todo", at: sent ? "2026-11-12 10:31" : "" },
+        { code: "cdefghjk2345", title: "10월 위험물 회람", kind: "안전", start: "2026-11-01", end: "2026-11-30", minSec: 0, st: "done", at: "2026-11-10 09:00" }];
+    };
+    const MP = (o) => Object.assign({ pid: "p1", name: "가나다", org: "에어제타", part: "안전보안파트", emp: "900001", title: "과장" }, o || {});
+    const MINE = (b, srv) => {
+      const k = String(b.p_q || "").replace(/\s/g, "");
+      if (k === "가나다" || k === "900001") return { ok: true, by: /\d/.test(k) ? "emp" : "name", people: b.p_pid && b.p_pid !== "p1" ? [] : [MP({ courses: MCOURSES(srv) })] };
+      if (k === "라마바") return { ok: true, by: "name", people: [MP({ pid: "p2", name: "라마바", emp: "900002", courses: [] }), MP({ pid: "p8", name: "라마바", part: "수출파트", emp: "900008", courses: [MCOURSES()[2]] })].filter(p => !b.p_pid || p.pid === b.p_pid) };
+      return { ok: true, by: /\d/.test(k) ? "emp" : "name", people: [] };
+    };
     function makeLearn(o) {
       o = o || {};
       const vc = new VirtualConsole(), errors = [];
@@ -16817,6 +16854,8 @@ function makeServer(opts = {}) {
       w.fetch = srv.fetch;
       if (o.draft) w.localStorage.setItem("semisl:learn:abcdefgh2345", JSON.stringify(o.draft));
       if (o.local) w.localStorage.setItem("semisl:learn:abcdefgh2345", JSON.stringify(o.local));
+      if (o.me) w.localStorage.setItem("semisl:learn:me", JSON.stringify(o.me));
+      if (o.via) w.sessionStorage.setItem("semisl:learn:via", JSON.stringify(o.via));
       w.eval(LAPP_JS);
       w.SemisLearnApp.exportSign = () => PNG;
       return { dom, w, srv, errors, A: w.SemisLearnApp };
@@ -17365,6 +17404,145 @@ function makeServer(opts = {}) {
       lfire(x, v, "ended");
       ok($l(x, "#ln-next2").hidden, "건너뛰어 끝나면 시청 완료 아님");
       x.w.close();
+    });
+
+    const ME = (o) => Object.assign({ q: "가나다", pid: "p1", name: "가나다", org: "에어제타", part: "안전보안파트", emp: "900001", title: "과장", ts: Date.now() }, o || {});
+    const KST_1112 = () => Date.UTC(2026, 10, 12, 1, 0);
+    const signP3 = (x) => { const cv = $l(x, "#ln-canvas"); ptr(x, cv, "pointerdown", 10, 10); for (let i = 0; i < 10; i++) ptr(x, cv, "pointermove", 12 + i, 12 + i); ptr(x, cv, "pointerup", 30, 30); };
+    const hashGo = async (x, h) => { x.w.location.hash = h; await tick(30); };
+
+    await ta("LN36 내 교육(v1.112): 코드 없는 주소 → 이름 · 사번 확인 → 남은 교육(진행 중 · 마감 임박 · 이수) → 누르면 이름 찾기 없이 그 교육 → 제출 → '남은 교육 보기' → '모든 교육을 완료하셨습니다.'", async () => {
+      const x = makeLearn({ hash: "" });
+      x.A._clock(KST_1112);
+      await tick(40);
+      eq(x.A.st.view, "mfind");
+      ok(/내 교육 확인/.test($l(x, ".ln-myf h1").textContent) && $l(x, 'label[for="ln-my-q"]').textContent === "이름 또는 사번", "본인 확인 화면");
+      eq($l(x, ".ln-top-t").textContent, "내 교육"); ok($l(x, "#ln-top-back").hidden, "목록 화면에는 돌아가기 없음");
+      ok(/^내 교육 — /.test(x.w.document.title));
+      $l(x, "#ln-my-q").value = "가"; $l(x, "#ln-my-go").click(); await tick(20);
+      ok(/두 글자/.test($l(x, "#ln-my-msg").textContent) && !(x.srv.mines || []).length, "한 글자는 서버에 묻지 않음");
+      $l(x, "#ln-my-q").value = "가 나다"; $l(x, "#ln-my-go").click(); await tick(120);
+      eq(x.A.st.view, "mlist");
+      eq(x.srv.mines[0].p_q, "가 나다"); eq(x.srv.mines[0].p_pid, null); eq(x.srv.mtickets, 1, "표 한 번");
+      ok(/가나다님, 안녕하세요/.test($l(x, ".ln-my-hi h1").textContent) && /2건/.test($l(x, ".ln-my-sum").textContent), "인사 · 남은 건수");
+      const rows = $$l(x, ".ln-list .ln-item");
+      eq(rows.map(a => a.getAttribute("href")).join(","), "#bcdefghj2345,#abcdefgh2345", "남은 교육만 목록 · 주소 = #코드");
+      ok(/진행 중/.test(rows[0].textContent) && /D-2/.test(rows[0].querySelector(".ln-due").textContent) && /11\.14까지/.test(rows[0].textContent) && /약 1분/.test(rows[0].textContent), "진행 중 · D-2 · 마감일 · 시간 " + rows[0].textContent.replace(/\s+/g, " "));
+      ok(!rows[1].querySelector(".ln-due") && !/진행 중/.test(rows[1].textContent) && /약 5분/.test(rows[1].textContent), "여유 있으면 D-표시 없음");
+      ok(/10월 위험물 회람/.test($l(x, ".ln-dlist").textContent) && /11\.10/.test($l(x, ".ln-dlist").textContent) && /이수한 교육\s*1/.test($l(x, "#ln-my-done").textContent), "이수한 교육");
+      const me = JSON.parse(x.w.localStorage.getItem("semisl:learn:me"));
+      ok(me.pid === "p1" && me.q === "가 나다" && me.emp === "900001" && me.ts > 0, "이 기기에 본인 기억");
+      rows[1].click();
+      eq(JSON.parse(x.w.sessionStorage.getItem("semisl:learn:via")).code, "abcdefgh2345", "누른 교육 표시");
+      await hashGo(x, "abcdefgh2345"); await tick(60);
+      eq(x.A.st.view, "p1"); ok(x.A.st.known, "목록에서 들어옴");
+      ok(!$l(x, "#ln-name") && /가나다/.test($l(x, ".ln-me").textContent) && /900001/.test($l(x, ".ln-me").textContent), "이름 찾기 없이 본인 한 줄");
+      eq($l(x, "#ln-next1").textContent, "교육 시작");
+      ok(!$l(x, "#ln-top-back").hidden && $l(x, "#ln-top-back").getAttribute("href") === "#my" && $l(x, ".ln-top-t").textContent === "교육 이수", "교육 화면 '내 교육' 돌아가기");
+      $l(x, "#ln-next1").click(); await tick(120);
+      eq(x.A.st.view, "p2");
+      ok($l(x, "#ln-top-back").hidden, "내용 쪽에서는 돌아가기 숨김");
+      const st0 = x.srv.calls.find(c => /learn_start$/.test(c.url));
+      eq(JSON.stringify(st0.body.p), '{"pid":"p1"}', "시작 = 기억한 본인");
+      ok(!x.srv.calls.some(c => /learn_find$/.test(c.url)), "이름 찾기 안 함");
+      x.A._seen(); lfire(x, $l(x, "video[data-mi]"), "ended");
+      $l(x, "#ln-next2").click(); signP3(x); $l(x, "#ln-submit").click(); await tick(80);
+      eq(x.A.st.view, "done");
+      const tm = $l(x, "#ln-tomy");
+      ok(tm && /남은 교육 보기/.test(tm.textContent), "완료 뒤 '남은 교육 보기'");
+      tm.click(); await tick(120);
+      eq(x.A.st.view, "mlist");
+      const last = x.srv.mines[x.srv.mines.length - 1];
+      ok(last.p_pid === "p1" && last.p_q === "가 나다", "기억한 본인으로 다시 " + JSON.stringify(last));
+      eq(x.srv.mtickets, 1, "화면을 오가도 표는 그대로");
+      ok(/모든 교육을 완료하셨습니다\./.test($l(x, ".ln-alldone h1").textContent) && /가나다님, 수고 많으셨습니다/.test($l(x, ".ln-alldone").textContent), "모두 마침");
+      ok($l(x, ".ln-alldone .ln-draw") && !$l(x, ".ln-list"), "체크 그림 · 남은 목록 없음");
+      eq($$l(x, ".ln-dlist li").length, 3, "이수한 교육 3");
+      eq(x.w.sessionStorage.getItem("semisl:learn:via"), null, "목록으로 오면 표시 지움");
+      eq(x.srv.bad.join("|"), "", "인자 = SQL"); eq(x.errors.length, 0, x.errors.join("|")); x.w.close();
+    });
+
+    await ta("LN37 내 교육(v1.112): 동명이인 고르기 · 사번 · 없음 · 기억(12시간) · 다른 사람 · QR 로 바로 열면 이름부터 · '이어서 하기' · 본인이 아니면 · 제한", async () => {
+      let x = makeLearn({ hash: "#my" });
+      x.A._clock(KST_1112); await tick(30);
+      eq(x.A.st.view, "mfind", "#my 도 내 교육");
+      $l(x, "#ln-my-q").value = "라마바"; $l(x, "#ln-my-go").click(); await tick(100);
+      eq(x.A.st.view, "mfind"); ok(/어느 분이신가요/.test($l(x, ".ln-myf-h").textContent));
+      const picks = $$l(x, ".ln-pick[data-pid]");
+      ok(picks.length === 2 && /수출파트/.test(picks[1].textContent) && /900008/.test(picks[1].textContent), "소속 · 사번으로 구분");
+      picks[1].click(); await tick(20);
+      eq(x.A.st.view, "mlist"); eq(JSON.parse(x.w.localStorage.getItem("semisl:learn:me")).pid, "p8");
+      ok(/모든 교육을 완료하셨습니다/.test($l(x, ".ln-alldone h1").textContent), "남은 교육 없고 이수만 있으면 모두 마침");
+      $l(x, "#ln-my-other").click(); await tick(10);
+      ok(x.A.st.view === "mfind" && x.w.localStorage.getItem("semisl:learn:me") === null && $l(x, "#ln-my-q").value === "", "다른 사람으로 확인 = 기억 지움");
+      $l(x, "#ln-my-q").value = "900001"; $l(x, "#ln-my-go").click(); await tick(80);
+      ok(x.A.st.view === "mlist" && /가나다님/.test($l(x, ".ln-my-hi h1").textContent), "사번으로");
+      $l(x, "#ln-my-other").click(); await tick(10);
+      $l(x, "#ln-my-q").value = "없는사람"; $l(x, "#ln-my-go").click(); await tick(80);
+      ok(/명단에서 찾지 못했습니다\. 이름을/.test($l(x, "#ln-my-msg").textContent), "없음 — 이름");
+      $l(x, "#ln-my-q").value = "123456"; $l(x, "#ln-my-go").click(); await tick(80);
+      ok(/사번을 다시/.test($l(x, "#ln-my-msg").textContent), "없음 — 사번");
+      eq(x.srv.bad.join("|"), "", "인자 = SQL"); eq(x.errors.length, 0, x.errors.join("|")); x.w.close();
+
+      x = makeLearn({ hash: "", mine: () => ({ ok: true, by: "name", people: [MP({ courses: [] })] }), me: ME() });
+      await tick(80);
+      ok(x.A.st.view === "mlist" && !$l(x, "#ln-my-q") && x.srv.mines[0].p_pid === "p1", "기억한 본인 = 바로 목록");
+      ok(/지금 받으실 교육이 없습니다/.test($l(x, ".ln-alldone h1").textContent), "교육이 없을 때");
+      x.w.close();
+
+      x = makeLearn({ hash: "", me: ME({ ts: Date.now() - 13 * 3600 * 1000 }) });
+      await tick(40);
+      ok(x.A.st.view === "mfind" && x.w.localStorage.getItem("semisl:learn:me") === null && !(x.srv.mines || []).length, "12시간 지나면 다시 확인");
+      x.w.close();
+
+      x = makeLearn({ hash: "", me: ME(), mine: () => ({ ok: true, by: "name", people: [] }) });
+      await tick(80);
+      ok(x.A.st.view === "mfind" && x.w.localStorage.getItem("semisl:learn:me") === null, "명단이 바뀌어 못 찾으면 다시 확인");
+      x.w.close();
+
+      x = makeLearn({ hash: "", me: ME(), mine: () => ({ ok: false, error: "limit", wait: 10 }) });
+      await tick(80);
+      ok(x.A.st.view === "err" && /잠시 후/.test($l(x, ".ln-err h1").textContent) && $l(x, ".ln-top-t").textContent === "내 교육", "제한");
+      x.w.close();
+
+      x = makeLearn({ me: ME() });   // QR · 교육 주소로 바로 — 기억이 있어도 이름부터
+      await tick(60);
+      ok(x.A.st.view === "p1" && !x.A.st.known && $l(x, "#ln-name"), "목록을 거치지 않으면 이름 확인");
+      ok(!$l(x, "#ln-top-back").hidden, "기억이 있으면 '내 교육' 돌아가기");
+      x.w.close();
+
+      x = makeLearn({ me: ME(), via: { code: "abcdefgh2345", st: "doing" } });
+      await tick(60);
+      ok(x.A.st.known && $l(x, "#ln-next1").textContent === "이어서 하기", "진행 중이던 교육 = 이어서 하기");
+      $l(x, "#ln-me-not").click(); await tick(10);
+      ok(!x.A.st.known && $l(x, "#ln-name") && x.w.localStorage.getItem("semisl:learn:me") === null && x.w.sessionStorage.getItem("semisl:learn:via") === null, "본인이 아니면 = 이름 찾기 · 기억 지움");
+      x.w.close();
+
+      x = makeLearn({ me: ME({ pid: "p9", name: "다른사람" }), via: { code: "zzzzzzzz2222", st: "todo" } });
+      await tick(60);
+      ok(!x.A.st.known, "다른 교육을 누른 표시는 쓰지 않음");
+      x.w.close();
+
+      x = makeLearn();   // 이름으로 이수한 뒤 '남은 교육 보기' — 그때 본인을 기억
+      await tick(60);
+      $l(x, "#ln-name").value = "가나다"; $l(x, "#ln-find").click(); await tick(120);
+      $l(x, "#ln-next1").click(); await tick(120);
+      x.A._seen(); lfire(x, $l(x, "video[data-mi]"), "ended"); $l(x, "#ln-next2").click(); signP3(x); $l(x, "#ln-submit").click(); await tick(80);
+      ok($l(x, "#ln-tomy"), "명단 사람이면 '남은 교육 보기'");
+      eq(x.w.localStorage.getItem("semisl:learn:me"), null, "누르기 전에는 기억하지 않음");
+      $l(x, "#ln-tomy").click(); await tick(120);
+      const m2 = JSON.parse(x.w.localStorage.getItem("semisl:learn:me"));
+      ok(x.A.st.view === "mlist" && m2.pid === "p1" && m2.q === "가나다", "누르면 본인 기억 → 목록");
+      x.w.close();
+
+      x = makeLearn({ find: { ok: true, list: [] } });   // 명단 외 직접 입력은 '남은 교육 보기' 없음
+      await tick(60);
+      $l(x, "#ln-name").value = "홍길동"; $l(x, "#ln-find").click(); await tick(120);
+      const sel = $l(x, "#ln-m-org"); sel.value = "AAP"; lfire(x, sel, "change");
+      $l(x, "#ln-next1").click(); await tick(120);
+      x.A._seen(); lfire(x, $l(x, "video[data-mi]"), "ended"); $l(x, "#ln-next2").click(); signP3(x); $l(x, "#ln-submit").click(); await tick(80);
+      ok(x.A.st.view === "done" && !$l(x, "#ln-tomy"), "직접 입력은 버튼 없음");
+      eq(x.errors.length, 0, x.errors.join("|")); x.w.close();
     });
 
     await ta("LN32 학습 화면(v1.93): 문서 자료 — PDF 는 열어 보기 · 내려받기(download= 원래 이름) · 그 밖 형식은 내려받기만 · 주소 받기 전에는 막힘 · 3시간 지나 누르면 새 주소로 · 보던 동영상 주소는 그대로", async () => {

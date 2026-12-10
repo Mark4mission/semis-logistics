@@ -1,5 +1,5 @@
 /* H:drive — 교육 전파 · 서명(온라인 이수) 서버 원본. 공개 저장소 — 명단 · 계정 · 키를 넣지 않는다.
-   마이그레이션 semis_logi_learn_1 (이 파일 전체). PGlite 시험: tools/sql/semis-logi-learn.test.mjs
+   마이그레이션 semis_logi_learn_1 ('내 교육' 구간 앞까지) · semis_logi_learn_mine (learn_limit + '내 교육' 구간). PGlite 시험: tools/sql/semis-logi-learn.test.mjs
 
    - 교육 정의 = 공용 행 learn(권한표 2/3) { courses[{ id, code, state(draft|open|closed), title, kind, overview, host, place,
      start, end, body, items[{ id, type(doc|image|video), name, size, url, dur }], minSec, targets{ groups[], add[], except[] } … }] }
@@ -9,6 +9,7 @@
    - 학습 화면(learn.html, 로그인 없음): info(코드) → ticket(작업증명) → find(이름) → start → submit(서명).
      자료 파일은 Edge semis-logi-learn(op media)이 learn_media_ok(서비스 권한만)로 확인한 뒤 서명 URL
    - 관리(세션): stats · signs(manager 이상) · admin(hq 이상 — 무효 · 되살리기 · 명단 연결 · 지운 교육 기록 정리)
+   - 내 교육(learn.html, 코드 없음): mine_ticket(작업증명) → mine(이름 또는 사번) = 지금 받을 수 있는 교육 중 대상이거나 이수한 것
    - 시도 제한 표는 보안교육 이수 등록과 같은 edu_hits(종류 이름 l_*) */
 
 insert into semis_logi_private.key_acl(key, read_rank, write_rank) values ('learn',2,3), ('roster',2,3)
@@ -80,8 +81,10 @@ begin
   delete from semis_logi_private.edu_hits where at < now() - interval '2 days';
   select count(*) into n from semis_logi_private.edu_hits h where h.ip = p_ip and h.kind = 'bad' and h.at > now() - interval '15 minutes';
   if n >= 20 then return jsonb_build_object('ok', false, 'error', 'limit', 'wait', 15); end if;
-  lim10  := case p_kind when 'l_info' then 400 when 'l_ticket' then 200 when 'l_find' then 300 when 'l_start' then 200 when 'l_submit' then 200 else 100 end;
-  limday := case p_kind when 'l_info' then 4000 when 'l_ticket' then 2000 when 'l_find' then 3000 when 'l_start' then 2000 when 'l_submit' then 1500 else 1000 end;
+  lim10  := case p_kind when 'l_info' then 400 when 'l_ticket' then 200 when 'l_find' then 300 when 'l_start' then 200 when 'l_submit' then 200
+                         when 'l_mticket' then 200 when 'l_mine' then 300 else 100 end;
+  limday := case p_kind when 'l_info' then 4000 when 'l_ticket' then 2000 when 'l_find' then 3000 when 'l_start' then 2000 when 'l_submit' then 1500
+                         when 'l_mticket' then 2000 when 'l_mine' then 3000 else 1000 end;
   select count(*) into n from semis_logi_private.edu_hits h where h.ip = p_ip and h.kind = p_kind and h.at > now() - interval '10 minutes';
   if n >= lim10 then return jsonb_build_object('ok', false, 'error', 'limit', 'wait', 10); end if;
   select count(*) into n from semis_logi_private.edu_hits h where h.ip = p_ip and h.kind = p_kind and h.at > now() - interval '1 day';
@@ -458,3 +461,92 @@ grant execute on function public.semis_logi_learn_info(text), public.semis_logi_
   public.semis_logi_learn_stats(jsonb), public.semis_logi_learn_signs(text), public.semis_logi_learn_admin(jsonb)
   to anon, service_role;
 grant execute on function public.semis_logi_learn_media_ok(text, text, text) to service_role;
+
+/* ═════════════ 내 교육 (로그인 없이 — 이름 또는 사번으로 남은 교육 보기) ═════════════
+   표는 교육 표와 같은 learn_tickets 에 교육 id '*mine'(실제 교육 id 와 겹치지 않음)으로 — 이 표로는 교육 시작 · 제출을 못 한다 */
+/* 한 사람의 교육 — 열려 있고 기간 안인 교육 중 대상이거나 이미 이수한 것 */
+create or replace function semis_logi_private.learn_mine_list(per jsonb) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  with k as (
+    /* 직접 입력 기록은 사번 없는 사람(협력업체)만 — 에어제타 직원이 사번을 넣으면 시작할 때 명단 사람(p:)으로 바뀌므로
+       같은 소속 · 이름의 m: 기록은 명단의 그 사람이 아니다 */
+    select 'p:' || (per ->> 'id') as p,
+           case when semis_logi_private.edu_emp_key(per ->> 'emp') = '' then
+             'm:' || btrim(coalesce(per ->> 'org', '')) || '|' || semis_logi_private.learn_key(per ->> 'name') end as m
+  ), cs as (
+    select c, o from public.semis_logi_store s,
+           jsonb_array_elements(semis_logi_private.learn_arr(s.value -> 'courses')) with ordinality as z(c, o)
+     where s.key = 'learn' and jsonb_typeof(c) = 'object' and coalesce(c ->> 'state', '') = 'open'
+       and coalesce(c ->> 'code', '') ~ '^[a-z2-9]{12}$'
+       and coalesce(semis_logi_private.edu_date(c ->> 'start') <= semis_logi_private.edu_today(), true)
+       and coalesce(semis_logi_private.edu_date(c ->> 'end') >= semis_logi_private.edu_today(), true)
+  ), d as (
+    select cs.c, cs.o, (select x.state from semis_logi_private.learn_done x
+                         where x.course_id = cs.c ->> 'id' and x.pkey in (k.p, k.m)
+                         order by (x.state = 'ok') desc, x.updated_at desc limit 1) as s,
+           (select x.done_at from semis_logi_private.learn_done x
+             where x.course_id = cs.c ->> 'id' and x.state = 'ok' and x.pkey in (k.p, k.m)
+             order by x.done_at desc limit 1) as at
+      from cs, k
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('code', c ->> 'code', 'title', left(coalesce(c ->> 'title', ''), 80),
+           'kind', left(coalesce(c ->> 'kind', ''), 10), 'start', coalesce(c ->> 'start', ''), 'end', coalesce(c ->> 'end', ''),
+           'minSec', semis_logi_private.learn_min(c),
+           'st', case when s = 'ok' then 'done' when s = 'start' then 'doing' else 'todo' end,
+           'at', case when s = 'ok' and at is not null then semis_logi_private.learn_kst(at) else '' end)
+           order by coalesce(s = 'ok', false), coalesce(nullif(c ->> 'end', ''), '9999'), o), '[]'::jsonb)
+    from d
+   where s = 'ok' or semis_logi_private.learn_is_target(c, per)
+$$;
+
+create or replace function public.semis_logi_learn_mine_ticket(p_pow jsonb default null) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v_ip text := semis_logi_private.client_ip(); v_err jsonb; v_pe text;
+  v_tk text := encode(extensions.gen_random_bytes(24), 'hex');
+begin
+  v_err := semis_logi_private.learn_limit('l_mticket', v_ip);
+  if v_err is not null then return v_err; end if;
+  v_pe := semis_logi_private.pow_check(p_pow);
+  if v_pe is not null then return jsonb_build_object('ok', false, 'error', v_pe); end if;
+  delete from semis_logi_private.learn_tickets where expires_at < now() - interval '1 day';
+  insert into semis_logi_private.learn_tickets(ticket_hash, course_id, code, expires_at, ip)
+  values (encode(extensions.digest(v_tk, 'sha256'), 'hex'), '*mine', '', now() + interval '3 hours', v_ip);
+  return jsonb_build_object('ok', true, 'ticket', v_tk, 'exp', extract(epoch from now() + interval '3 hours')::bigint);
+end $$;
+
+/* 이름(띄어쓰기를 뺀 이름이 같은 사람만) 또는 사번(숫자가 있으면 사번으로 — 앞 KJ · 기호 무시) → 사람마다 교육 목록.
+   p_pid 를 주면 그 사람만(이 기기에 기억한 본인). 한 표로 40번까지 */
+create or replace function public.semis_logi_learn_mine(p_ticket text, p_q text, p_pid text default null) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v_ip text := semis_logi_private.client_ip(); v_err jsonb; k semis_logi_private.learn_tickets%rowtype;
+  v_q text := btrim(coalesce(p_q, '')); v_by text; v_key text := ''; v_emp text := ''; v_pid text := btrim(coalesce(p_pid, ''));
+begin
+  v_err := semis_logi_private.learn_limit('l_mine', v_ip);
+  if v_err is not null then return v_err; end if;
+  k := semis_logi_private.learn_ticket_row(p_ticket, '*mine');
+  if k.ticket_hash is null then return jsonb_build_object('ok', false, 'error', 'ticket'); end if;
+  if k.finds >= 40 then return jsonb_build_object('ok', false, 'error', 'limit', 'wait', 10); end if;
+  update semis_logi_private.learn_tickets x set finds = x.finds + 1 where x.ticket_hash = k.ticket_hash;
+  if length(v_q) > 30 or v_pid !~ '^[A-Za-z0-9_-]{0,40}$' then return jsonb_build_object('ok', false, 'error', 'name'); end if;
+  if v_q ~ '[0-9]' then
+    v_by := 'emp'; v_emp := semis_logi_private.edu_emp_key(v_q);
+    if v_emp !~ '^[0-9a-z]{3,12}$' then return jsonb_build_object('ok', false, 'error', 'emp'); end if;
+  else
+    v_by := 'name'; v_key := semis_logi_private.learn_key(v_q);
+    if length(v_key) < 2 or length(v_key) > 20 then return jsonb_build_object('ok', false, 'error', 'name'); end if;
+  end if;
+  return jsonb_build_object('ok', true, 'by', v_by, 'people', coalesce((
+    select jsonb_agg(jsonb_build_object('pid', z ->> 'id', 'name', z ->> 'name', 'org', coalesce(z ->> 'org', ''),
+             'part', coalesce(z ->> 'part', ''), 'emp', coalesce(z ->> 'emp', ''), 'title', coalesce(z ->> 'title', ''),
+             'courses', semis_logi_private.learn_mine_list(z)) order by z ->> 'org', z ->> 'part', z ->> 'id')
+      from (select z from jsonb_array_elements(semis_logi_private.learn_people()) z
+             where jsonb_typeof(z) = 'object' and coalesce(z ->> 'id', '') <> '' and coalesce(z ->> 'left', '') = ''
+               and (v_pid = '' or z ->> 'id' = v_pid)
+               and case when v_by = 'emp' then semis_logi_private.edu_emp_key(z ->> 'emp') = v_emp
+                        else semis_logi_private.learn_key(z ->> 'name') = v_key end
+             limit 10) q), '[]'::jsonb));
+end $$;
+
+revoke all on function semis_logi_private.learn_mine_list(jsonb) from public, anon, authenticated;
+revoke execute on function public.semis_logi_learn_mine_ticket(jsonb), public.semis_logi_learn_mine(text, text, text) from public, anon, authenticated;
+grant execute on function public.semis_logi_learn_mine_ticket(jsonb), public.semis_logi_learn_mine(text, text, text) to anon, service_role;

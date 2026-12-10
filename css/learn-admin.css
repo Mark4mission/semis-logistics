@@ -35,6 +35,7 @@
 .ln-qr { flex: none; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
 .ln-qr svg { display: block; width: 200px; height: 200px; }
 .ln-link-r { flex: 1; min-width: 0; }
+.ln-sendtxt { margin: 12px 0 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; white-space: pre-line; font-size: .88rem; color: var(--text-2); }
 .ln-url { display: block; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; overflow-wrap: anywhere; user-select: all; font-size: .88rem; }
 
 .ln-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
