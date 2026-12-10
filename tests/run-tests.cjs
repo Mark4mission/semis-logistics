@@ -12,7 +12,7 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 
 const ROOT = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/contactin.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/safecheck.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js"];
+const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/contactin.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/safecheck.js", "js/weekly.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js"];
 const ALL_JS = FILES.map(f => read(f)).join("\n;\n");
 const HTML = read("index.html").replace(/<script[\s\S]*?<\/script>/g, "");
 
@@ -1670,7 +1670,7 @@ function makeServer(opts = {}) {
     const e = makeEnv({ fetch: server.fetch });
     const { Sync } = e;
     t("Y01 SYNC_KEYS 구성(계정 자료 제외)", () =>
-      eq(Sync.SYNC_KEYS.join(","), "menus,notices,schedules,assignees,assigneesSeeded,minutes,minuteFolders,levelHistory,safetyBoard,contacts,gcal,vault,regulations,equipment,crisis,fleet,audits,phonebook,training,seclog,seclogCfg,serp,serpRuns,threat,threatRuns,threatChecks,patrol,patrolCfg,patrolPeople,secPost,secPostImg,selfChecks,selfCheckCfg,docs,partners,contracts,kcra,secCases,spBook,safetyChecks,dissem,scrStats,desk,boards,usRescreen,learn,roster,tasks,taskCfg"));
+      eq(Sync.SYNC_KEYS.join(","), "menus,notices,schedules,assignees,assigneesSeeded,minutes,minuteFolders,levelHistory,safetyBoard,contacts,gcal,vault,regulations,equipment,crisis,fleet,audits,phonebook,training,seclog,seclogCfg,serp,serpRuns,threat,threatRuns,threatChecks,patrol,patrolCfg,patrolPeople,secPost,secPostImg,selfChecks,selfCheckCfg,docs,partners,contracts,kcra,secCases,spBook,safetyChecks,dissem,scrStats,desk,boards,usRescreen,learn,roster,tasks,taskCfg,weeklyReports"));
     t("Y02 SYNC_KEYS는 모두 freshData 컬렉션에 존재", () => Sync.SYNC_KEYS.forEach(k => ok(e.S.data[k] !== undefined, k)));
     await ta("Y03 로그인 전에는 서버를 부르지 않음 · 로그인 후 초기 pull + 쓰기 권한 있는 컬렉션만 시드", async () => {
       await Sync.start();
@@ -12118,6 +12118,236 @@ function makeServer(opts = {}) {
     });
   }
 
+  /* ══════════ [WK] 주간업무보고 — 일정 → 보안 · 안전 · 기타 개조식 · 고치기 · 지난주 계획 이어받기 · 팀 양식(KF) 엑셀 · A4 인쇄 ══════════ */
+  {
+    const WK = "2026-12-06";
+    const WK_SCH = () => [
+      { id: "s1", title: "인천공항경찰대 K-9 합동 순찰", start: "2026-12-02", end: "2026-12-02", allDay: false, time: "15:00", timeEnd: "", color: "red", repeat: { freq: "weekly" } },
+      { id: "s1b", title: "인천공항경찰대  K-9 합동순찰", start: "2026-12-04", end: "2026-12-04", allDay: false, time: "15:00", color: "red" },
+      { id: "s2", title: "인천화물팀 자체 산업안전보건 현장 점검", start: "2026-11-30", end: "2026-11-30", allDay: true, color: "red", repeat: { freq: "weekly" } },
+      { id: "s3", title: "파트장 연차", start: "2026-12-11", end: "2026-12-11", allDay: true, color: "yellow" },
+      { id: "s4", title: "Upstream 회의@마곡", start: "2026-12-03", end: "2026-12-03", allDay: true, color: "sky" },
+      { id: "s5", title: "개인 일정", start: "2026-12-08", end: "2026-12-08", allDay: true, color: "blue", priv: true, owner: "tester" },
+      { id: "s6", title: "위험성 평가", start: "2026-11-16", end: "2026-12-08", allDay: true, color: "pink", memo: "교육+결과보고 포함\n문의 010-1234-5678 · a.b@example.com\nMAWB 994-36269973 확인" },
+      { id: "s7", title: "보안안전 순찰일지", start: "2026-12-07", end: "2026-12-07", allDay: true, color: "teal" },
+      { id: "s8", title: "[TA] BUP 재발방지 대응 회신", start: "2026-12-07", end: "2026-12-07", allDay: true, color: "pink" },
+      { id: "s9", title: "안전보안파트 회식", start: "2026-12-09", end: "2026-12-09", allDay: false, time: "18:00", color: "blue" },
+      { id: "s10", title: "AI Pilot 발표", start: "2026-12-10", end: "2026-12-10", allDay: false, time: "08:30", timeEnd: "11:30", color: "sky" }];
+    const wkEnv = (role) => { const e = makeEnv(); loginAs(e, role || "hq"); const W = e.w.SemisWeekly; W.setToday("2026-12-10"); W.setWeek(""); e.S.data.schedules = WK_SCH(); e.S.data.weeklyReports = {}; return e; };
+    const K = (e, t) => "a:" + e.w.SemisWeekly.tkey(t);
+    const titles = (v, sid) => v.secs.find(s => s.id === sid).items.map(x => x.t).join("|");
+
+    t("WK01 규칙: 주 = 일요일 시작 · 전주/금주 범위 · 같은 제목 회차 묶음(반복 · 띄어쓰기 무시) · '각' 시각 · 기간 일정 · @장소 · 분류(낱말 · 근태 빼기 · 나에게만 제외) · 메모 연락처 지움 · 줄 기호 들여쓰기 · 줄 나누기", () => {
+      const e = wkEnv(); const W = e.w.SemisWeekly;
+      eq(W.weekOf("2026-12-10") + "|" + W.weekOf("2026-12-06") + "|" + W.weekOf("2026-12-12"), "2026-12-06|2026-12-06|2026-12-06");
+      eq(W.rangeOf(WK, "prev").join("~") + "|" + W.rangeOf(WK, "cur").join("~"), "2026-11-29~2026-12-05|2026-12-06~2026-12-12");
+      eq(W.hdrText(WK, "prev") + "|" + W.hdrText(WK, "cur"), "전주 실시 사항 (11월 29일 ~ 12월 5일)|금주 계획 사항 (12월 6일 ~ 12월 12일)", "원본 양식 머리");
+      const vp = W.colView(WK, "prev"), vc = W.colView(WK, "cur");
+      eq(titles(vp, "sec"), "인천공항경찰대 K-9 합동 순찰");
+      eq(vp.secs[0].items[0].d, "□ (일시): 12월 2일(수), 12월 4일(금) / 각 15:00", "회차 묶음 · 각 시각");
+      eq(titles(vp, "saf"), "위험성 평가|인천화물팀 자체 산업안전보건 현장 점검", "첫 날짜 순");
+      eq(vp.secs[1].items[0].d, "□ (일시): 11월 16일(월) ~ 12월 8일(화)", "기간 일정");
+      eq(titles(vp, "etc"), "Upstream 회의"); eq(vp.secs[2].items[0].d, "□ (일시): 12월 3일(목)\n□ (장소): 마곡", "@장소");
+      eq(titles(vc, "sec"), "[TA] BUP 재발방지 대응 회신|보안안전 순찰일지|인천공항경찰대 K-9 합동 순찰", "TA · 보안 먼저 나온 쪽 · 반복 다음 회차");
+      eq(titles(vc, "etc"), "AI Pilot 발표"); eq(vc.secs[2].items[0].d, "□ (일시): 12월 10일(목) 08:30~11:30");
+      eq(vc.off.map(x => x.t + ":" + x.why).join("|"), "안전보안파트 회식:근태 · 개인 일정|파트장 연차:근태 · 개인 일정", "근태 낱말 · 노랑은 뺌(날짜 순)");
+      ok(!vc.all.some(x => x.t === "개인 일정"), "나에게만 보이기 제외");
+      const memo = vp.secs[1].items[0].base.memo;
+      ok(!/010-1234|example\.com/.test(memo) && /MAWB 994-36269973/.test(memo) && /교육\+결과보고/.test(memo), memo);
+      e.S.data.desk = { cfg: { areas: { security: "가보안", safety: "나안전" } }, log: [] };
+      eq(W.classify([{ title: "현장 견학 인솔", memo: "안전조끼 · 출입증 준비", assignee: "나안전" }]).c, "saf", "같은 점수 = 분야별 담당");
+      eq(W.classify([{ title: "현장 견학 인솔", memo: "안전조끼 · 출입증 준비", assignee: "가보안" }]).c, "sec");
+      eq(W.classify([{ title: "법정 필수 교육", memo: "" }]).c, "etc");
+      eq(W.classify([{ title: "안전보안파트 업무 회의", memo: "" }]).c, "etc", "파트 이름은 분류 낱말이 아님");
+      eq(W.stdLine("□ (일시): 1") + "|" + W.stdLine("○ 세부") + "|" + W.stdLine("- 줄") + "|" + W.stdLine("   그대로"), "     □ (일시): 1|          ○ 세부|    - 줄|   그대로");
+      const long = "     □ (내용): 기존 체크리스트를 기반으로 현장 안전 수칙 준수 여부 및 위험 요인 점검하고 추가로 아주 길게 늘어나는 내용을 더 적어서 줄이 넘치도록 만든다";
+      const ws = W.wrap(long);
+      ok(ws.length === 2 && ws.every(x => W.textW(x) <= W.WRAP) && /^ {10}\S/.test(ws[1]), JSON.stringify(ws));
+      eq(ws.map(x => x.trim()).join(" "), long.trim(), "글자 빠짐 없음");
+      eq(W.wrap("     □ (내용): 짧은 줄").length, 1);
+      eq(W.fileName(WK), "주간업무보고12.06~12.12_안전보안파트.xlsx");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("WK02 화면: 게시판 허브 · 안전보안파트 이상 · 주 단추 = 엑셀 하나 · 인쇄 · 주 이동 · 두 칸(분류 같은 줄) · 해당 없음 · 뺀 일정 표 · 초안 표시", () => {
+      const e = wkEnv();
+      const mn = e.S.menuForModule("weekly"); ok(mn && mn.parent === "hub-bbs" && mn.vis === "hq", "메뉴 hq · 게시판 허브");
+      go(e, "weekly");
+      eq(qa(e, ".page-head .btn-primary").length, 1); ok(q(e, ".page-head #wk-xlsx.btn-primary"), "엑셀 = 주 단추");
+      ok(q(e, ".page-head [data-print-btn]#wk-print") && qa(e, "#view [data-print-btn]").length === 1, "인쇄 단추 하나");
+      eq(q(e, ".page-head .page-meta").textContent, "초안");
+      ok(!q(e, "#wk-reset"), "저장 전에는 되돌리기 없음");
+      eq(q(e, ".wk-range").textContent, "2026. 12. 6.(일) ~ 12. 12.(토)"); ok(!q(e, "#wk-today"), "이번 주");
+      eq(qa(e, ".wk-hdr .wk-c").map(x => x.textContent.trim()).join("|"), "전주 실시 사항 (11월 29일 ~ 12월 5일)|금주 계획 사항 (12월 6일 ~ 12월 12일)");
+      eq(q(e, ".wk-part").textContent.trim(), "안전보안파트");
+      eq(qa(e, ".wk-body").map(r => r.dataset.sec).join(","), "sec,saf,etc", "분류 줄");
+      eq(qa(e, '.wk-body[data-sec="sec"] [data-col="cur"] .wk-it').length, 3);
+      eq(q(e, '.wk-body[data-sec="saf"] [data-col="cur"] .wk-t').textContent.replace(/\s+/g, ""), "1.위험성평가");
+      ok(/해당 없음/.test(q(e, '.wk-body[data-sec="etc"] [data-col="cur"]').textContent) === false, "금주 기타 = AI Pilot");
+      eq(qa(e, "#wk-off tbody tr").length, 2, "뺀 일정 2건");
+      ok(q(e, '#wk-sheet[data-mcol="cur"]') && qa(e, "[data-wkm]").length === 2, "좁은 화면 칸 고르기");
+      q(e, '[data-wkm="prev"]').click(); eq(q(e, "#wk-sheet").dataset.mcol, "prev");
+      q(e, "#wk-prev").click();
+      eq(q(e, ".wk-range").textContent, "2026. 11. 29.(일) ~ 12. 5.(토)"); ok(q(e, "#wk-today"), "다른 주 = 이번 주 단추");
+      ok(/해당 없음/.test(q(e, '.wk-body[data-sec="sec"] [data-col="prev"]').textContent) || qa(e, '.wk-body[data-sec="sec"] [data-col="prev"] .wk-it').length === 0, "11/22~28 보안 일정 없음");
+      q(e, "#wk-today").click(); eq(e.w.SemisWeekly.week, WK);
+      ok(!q(e, "#view").textContent.includes("undefined") && !q(e, "#view").textContent.includes("NaN"));
+      const m = wkEnv("manager"); ok(!m.S.canSee(m.S.menuForModule("weekly")), "화물팀 관리자는 메뉴 없음");
+      eq(e.errors.length + m.errors.length, 0, e.errors.concat(m.errors).join("|")); e.w.close(); m.w.close();
+    });
+
+    t("WK03 고치기: 항목 누르면 창 · 제목 · 세부 · 분류 · 순서 저장(고친 값만) · 일정 내용으로 · 빼기 → 뺀 일정 → 다시 넣기 · 직접 추가 · 삭제 · 되돌리기 · 초안으로 되돌리기", () => {
+      const e = wkEnv(); const W = e.w.SemisWeekly;
+      go(e, "weekly");
+      const k9 = K(e, "인천공항경찰대 K-9 합동 순찰");
+      q(e, `.wk-it[data-wki="cur|${k9}"]`).click();
+      ok(q(e, "#modal-box #wk-ft") && q(e, "#wk-ft").value === "인천공항경찰대 K-9 합동 순찰", "창");
+      ok(/일정 · 12월 9일\(수\) 15:00/.test(q(e, ".wk-from").textContent), "일정 출처");
+      eq(qa(e, "#wk-fp option").length, 3, "순서 = 보안 3칸"); eq(q(e, "#wk-fp").value, "2");
+      q(e, "#wk-fd").value = ""; q(e, '[data-wkins="- "]').click();
+      eq(q(e, "#wk-fd").value, "- ", "기호 넣기"); q(e, "#wk-fd").value += "인천공항경찰대 사정으로 중단";
+      q(e, "#wk-fp").value = "0";
+      clickOk(e);
+      const ov = e.S.data.weeklyReports[WK].cur.ov[k9];
+      ok(ov && ov.d === "- 인천공항경찰대 사정으로 중단" && ov.t === undefined && ov.c === undefined && ov.o === 10, JSON.stringify(ov));
+      ok(e.S.data.weeklyReports[WK].cur.own && !e.S.data.weeklyReports[WK].prev, "고친 칸만 저장");
+      eq(titles(W.colView(WK, "cur"), "sec").split("|")[0], "인천공항경찰대 K-9 합동 순찰", "맨 위로");
+      ok(/^저장 \d{2}\.\d{2} \d{2}:\d{2} · Thq$/.test(q(e, ".page-head .page-meta").textContent), q(e, ".page-head .page-meta").textContent);
+      ok(q(e, "#wk-reset.ph-rare"), "되돌리기(⋯)");
+      ok(/사정으로 중단/.test(q(e, `.wk-it[data-wki="cur|${k9}"]`).textContent));
+      q(e, `.wk-it[data-wki="cur|${k9}"]`).click();
+      ok(q(e, '#modal-box [data-act="restore"]'), "일정 내용으로"); q(e, '#modal-box [data-act="restore"]').click();
+      eq(W.colView(WK, "cur").secs[0].items[0].d, "□ (일시): 12월 9일(수) 15:00", "일정 값으로");
+      const ai = K(e, "AI Pilot 발표");
+      q(e, `.wk-it[data-wki="cur|${ai}"]`).click();
+      q(e, '#modal-box [data-wkf="cls"][data-v="off"]').click(); ok(q(e, "#wk-fpr").hidden, "빼기면 순서 숨김");
+      clickOk(e);
+      ok(W.colView(WK, "cur").off.some(x => x.key === ai && x.why === "직접 뺌"), "뺀 일정");
+      ok(/해당 없음/.test(q(e, '.wk-body[data-sec="etc"] [data-col="cur"]').textContent) || !q(e, '.wk-body[data-sec="etc"]'), "기타 비거나 없음");
+      const yk = K(e, "파트장 연차");
+      q(e, `#wk-off tr[data-wki="cur|${yk}"]`).click();
+      q(e, '#modal-box [data-wkf="cls"][data-v="etc"]').click(); clickOk(e);
+      eq(titles(W.colView(WK, "cur"), "etc"), "파트장 연차", "근태 일정도 골라 넣기");
+      eq(e.S.data.weeklyReports[WK].cur.ov[yk].c, "etc");
+      q(e, "#wk-add").click();
+      eq(q(e, '#modal-box [data-wkf="col"][aria-pressed="true"]').dataset.v, "cur");
+      q(e, '#modal-box [data-wkf="cls"][data-v="saf"]').click();
+      q(e, "#wk-ft").value = "위험물보관소 안내 플래카드 신규 설치"; q(e, "#wk-fd").value = "□ (일시): 12월 15일(화)\n○ 위험물보관소 안내";
+      clickOk(e);
+      const add = e.S.data.weeklyReports[WK].cur.add;
+      ok(add.length === 1 && add[0].c === "saf" && /^wi/.test(add[0].id) && add[0].o > 10, JSON.stringify(add));
+      eq(titles(W.colView(WK, "cur"), "saf"), "위험성 평가|인천화물팀 자체 산업안전보건 현장 점검|위험물보관소 안내 플래카드 신규 설치", "끝에 추가");
+      q(e, `.wk-it[data-wki="cur|m:${add[0].id}"]`).click();
+      ok(!q(e, '#modal-box [data-wkf="cls"][data-v="off"]') && q(e, '#modal-box [data-act="del"]'), "직접 넣은 항목 = 삭제");
+      q(e, '#modal-box [data-act="del"]').click();
+      eq(e.S.data.weeklyReports[WK].cur.add.length, 0, "삭제");
+      qa(e, "#toast-wrap .toast-act").pop().click();
+      eq(e.S.data.weeklyReports[WK].cur.add.length, 1, "되돌리기");
+      go(e, "weekly"); q(e, "#wk-reset").click(); clickOk(e);
+      ok(!e.S.data.weeklyReports[WK], "초안으로");
+      qa(e, "#toast-wrap .toast-act").pop().click();
+      ok(e.S.data.weeklyReports[WK] && e.S.data.weeklyReports[WK].cur.add.length === 1, "초안 되돌리기 취소");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("WK04 이어받기: 지난주 금주 계획(고친 문장 · 직접 넣은 항목 · 뺀 일정) → 이번 주 전주 실시 · 고치면 그 칸에 복사 · 그 뒤 지난주를 고쳐도 그대로", () => {
+      const e = wkEnv(); const W = e.w.SemisWeekly;
+      const P = "2026-11-29";
+      const sf = K(e, "인천화물팀 자체 산업안전보건 현장 점검");
+      W.setItem(P, "cur", sf, { d: "□ (일시): 11월 30일(월)\n□ (목적): 산업재해 예방" });
+      W.addItem(P, "cur", { c: "sec", t: "서울지방항공청 정기 보안 점검 결과 회신", d: "- ASDIS 보고" });
+      const v1 = W.colView(WK, "prev");
+      ok(v1.inh, "이어받음");
+      eq(v1.secs[1].items.find(x => x.key === sf).d, "□ (일시): 11월 30일(월)\n□ (목적): 산업재해 예방", "고친 문장");
+      ok(titles(v1, "sec").split("|").indexOf("서울지방항공청 정기 보안 점검 결과 회신") >= 0, "직접 넣은 항목");
+      go(e, "weekly"); ok(q(e, '.wk-hdr [data-col="prev"] .wk-inh'), "지난주 계획 표시");
+      ok(!e.S.data.weeklyReports[WK], "보기만으로는 저장 안 함");
+      W.setItem(WK, "prev", sf, { d: "□ (일시): 11월 30일(월)\n□ (결과): 지적 사항 없음" });
+      const own = e.S.data.weeklyReports[WK].prev;
+      ok(own.own && own.add.length === 1 && own.add[0].t === "서울지방항공청 정기 보안 점검 결과 회신", "처음 고칠 때 복사");
+      W.addItem(P, "cur", { c: "etc", t: "늦게 넣은 계획", d: "" });
+      const v2 = W.colView(WK, "prev");
+      ok(!v2.inh && !v2.all.some(x => x.t === "늦게 넣은 계획"), "고친 뒤에는 따로");
+      eq(v2.secs[1].items.find(x => x.key === sf).d, "□ (일시): 11월 30일(월)\n□ (결과): 지적 사항 없음");
+      go(e, "weekly"); ok(!q(e, '.wk-hdr [data-col="prev"] .wk-inh'));
+      const NX = "2026-12-13";
+      const nid = W.addItem(WK, "cur", { c: "sec", t: "다음 주로 넘길 계획", d: "" });
+      W.setWeek(NX); go(e, "weekly");
+      q(e, `.wk-it[data-wki="prev|m:${nid}"]`).click(); q(e, '#modal-box [data-act="del"]').click();
+      ok(e.S.data.weeklyReports[NX] && e.S.data.weeklyReports[NX].prev.add.length === 0 && e.S.data.weeklyReports[WK].cur.add.length === 1, "이어받은 칸에서 지우면 그 칸만");
+      qa(e, "#toast-wrap .toast-act").pop().click();
+      ok(!e.S.data.weeklyReports[NX] && W.colView(NX, "prev").inh, "되돌리기 = 다시 이어받음");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    await ta("WK05 엑셀: 시트 KF · 원본 열 너비 · 행마다 A:P / Q:AF 병합 · 파트 A:AF · 머리 분홍 · 파트 연보라 · 굵게(분류 · 제목) · 앞 공백 보존 · 마지막 줄 아래 선 · 인쇄 영역 · 제목 행 · A4 세로 57% · ZIP 읽힘", async () => {
+      const e = wkEnv(); const W = e.w.SemisWeekly;
+      const k9 = K(e, "인천공항경찰대 K-9 합동 순찰");
+      W.setItem(WK, "prev", k9, { d: "- 인천공항경찰대 사정으로 중단" });
+      const rows = W.sheetRows(WK);
+      eq(rows[0].k + rows[1].k, "hdrpart"); eq(rows[2].l.x + "|" + rows[2].r.x, " [보안]| [보안]");
+      eq(rows[3].l.x + "|" + rows[3].l.k, " 1. 인천공항경찰대 K-9 합동 순찰|title"); eq(rows[4].l.x, "    - 인천공항경찰대 사정으로 중단");
+      const parts = W.bookParts(WK);
+      eq(parts.map(p => p.name).join(","), "[Content_Types].xml,_rels/.rels,xl/workbook.xml,xl/_rels/workbook.xml.rels,xl/styles.xml,xl/worksheets/sheet1.xml");
+      const sh = parts[5].text, st = parts[4].text, wb = parts[2].text;
+      ok(/<sheet name="KF" /.test(wb) && wb.includes("KF!$A$1:$AF$" + rows.length) && wb.includes("KF!$1:$1"), "시트 · 인쇄 영역 · 제목 행");
+      const widths = Array.from(sh.matchAll(/<col min="(\d+)" max="\d+" width="([\d.]+)" customWidth="1"\/>/g)).map(m => +m[2]);
+      eq(widths.join(","), W.KF_COLS.join(","), "열 너비");
+      eq(widths.slice(0, 16).reduce((a, b) => a + b, 0), 76.75, "A:P");
+      ok(/showGridLines="0"/.test(sh) && /view="pageBreakPreview"/.test(sh) && /<pageSetup paperSize="9" scale="57" fitToHeight="3" orientation="portrait"\/>/.test(sh) && /<printOptions horizontalCentered="1"\/>/.test(sh), "보기 · 인쇄");
+      ok(sh.includes('<mergeCell ref="A1:P1"/>') && sh.includes('<mergeCell ref="Q1:AF1"/>') && sh.includes('<mergeCell ref="A2:AF2"/>') && sh.includes(`<mergeCell ref="Q${rows.length}:AF${rows.length}"/>`), "병합");
+      eq((sh.match(/<mergeCell /g) || []).length, 1 + (rows.length - 1) * 2, "행마다 병합");
+      ok(sh.includes('<t xml:space="preserve">    - 인천공항경찰대 사정으로 중단</t>') && sh.includes('<t xml:space="preserve">     □ (일시): 12월 9일(수) 15:00</t>'), "앞 공백 보존");
+      ok(/FFFFE4E1/.test(st) && /FFE6E6FA/.test(st) && /<name val="맑은 고딕"\/>/.test(st) && /<sz val="11"\/>/.test(st), "색 · 글꼴");
+      const xfs = Array.from(st.matchAll(/<xf numFmtId="0" fontId="(\d)" fillId="(\d)" borderId="(\d+)"/g)).map(m => m.slice(1).map(Number));
+      const bds = Array.from(st.matchAll(/<border>(.*?)<\/border>/g)).map(m => m[1]);
+      const sOf = (ref) => { const m = new RegExp('<c r="' + ref + '" s="(\\d+)"').exec(sh); return m ? xfs[+m[1] - 0 + 1] : null; };
+      const xfAt = (ref) => { const m = new RegExp('<c r="' + ref + '" s="(\\d+)"').exec(sh); return xfs[+m[1] + 1]; };
+      const cellXfs = st.slice(st.indexOf("<cellXfs")); const list = Array.from(cellXfs.matchAll(/<xf numFmtId="0" fontId="(\d)" fillId="(\d)" borderId="(\d+)"/g)).map(m => m.slice(1).map(Number));
+      const S = (ref) => { const m = new RegExp('<c r="' + ref + '" s="(\\d+)"').exec(sh); return list[+m[1]]; };
+      eq(S("A1").slice(0, 2).join(","), "1,3", "머리 = 굵게 · 분홍"); eq(S("A2").slice(0, 2).join(","), "1,4", "파트 = 굵게 · 연보라");
+      eq(S("A3")[0] + "," + S("A4")[0] + "," + S("A5")[0], "1,1,0", "분류 · 제목 굵게, 세부 보통");
+      const bd = (ref) => bds[S(ref)[2]];
+      ok(/<left style="thin">/.test(bd("A5")) && /<right\/>/.test(bd("A5")) && /<right style="thin">/.test(bd("P5")) && /<left style="thin">/.test(bd("Q5")) && /<right style="thin">/.test(bd("AF5")), "세로 선");
+      ok(/<bottom style="thin">/.test(bd("A" + rows.length)) && /<bottom style="thin">/.test(bd("AF" + rows.length)) && /<bottom\/>/.test(bd("A5")), "마지막 줄 아래 선");
+      void sOf; void xfAt;
+      const u8 = await W.xlsxBytes(WK);
+      const ents = await e.w.SemisHwpx.unzip(u8);
+      eq(ents.map(x => x.name).join(","), parts.map(p => p.name).join(","), "ZIP");
+      eq(new TextDecoder().decode(ents[5].data), sh, "ZIP 안 시트 그대로");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("WK06 인쇄 · 검색 · 서버: A4 세로 문서(머리 두 칸 · 파트 · 분류 줄 · 스크립트 없음 · 글자 이스케이프) · 저장한 주 검색 → 그 주 · 권한표 weeklyReports(3,3) · 메뉴 범위 · 동기화 · 옛 메뉴 자료에 시드 자리로", () => {
+      const e = wkEnv(); const W = e.w.SemisWeekly;
+      W.addItem(WK, "cur", { c: "etc", t: "<b>표시</b> 점검", d: "□ (내용): a & b" });
+      const h = W.reportHTML(WK);
+      ok(/@page \{ size: A4 portrait/.test(h) && !/<script/i.test(h), "A4 · 스크립트 없음");
+      ok(h.includes("<th>전주 실시 사항 (11월 29일 ~ 12월 5일)</th><th>금주 계획 사항 (12월 6일 ~ 12월 12일)</th>") && h.includes('<tr class="part"><td colspan="2">안전보안파트</td></tr>'), "머리 · 파트");
+      eq((h.match(/<tr class="sec">/g) || []).length, 3);
+      ok(h.includes("&lt;b&gt;표시&lt;/b&gt; 점검") && h.includes("a &amp; b"), "이스케이프");
+      const hits = e.w.SemisSearch.search("표시 점검").filter(x => x.route === "weekly");
+      ok(hits.length === 1 && /12\.06~12\.12/.test(hits[0].title), JSON.stringify(hits.map(x => x.title)));
+      W.setWeek("2026-11-01"); hits[0].pick(); eq(W.week, WK, "검색 → 그 주");
+      ok(e.w.SemisSearch.search("주간보고").some(h => h.route === "weekly"), "메뉴 동의어");
+      eq(ACL.weeklyReports.join(","), "3,3");
+      eq(JSON.stringify(SCOPE.MAP.weekly), '{"view":3,"own":["weeklyReports"],"ref":["schedules"]}');
+      ok(read("tools/sql/semis-logi-scope.sql").includes("('weekly','k:weeklyReports','own')"), "범위 SQL");
+      ok(e.Sync.SYNC_KEYS.indexOf("weeklyReports") >= 0 && e.S.data.weeklyReports && typeof e.S.data.weeklyReports === "object");
+      const env2 = makeEnv({ preData: { menus: [
+        { id: "dashboard", seq: 0, type: "module", label: "대시보드", module: "dashboard", vis: "all", parent: null, mv: 99, bv: 1 },
+        { id: "hub-home", seq: 1, type: "group", label: "홈", ico: "home" },
+        { id: "hub-bbs", seq: 2, type: "group", label: "게시판", ico: "bbs" },
+        { id: "bbs-B001", seq: 3, type: "board", label: "공지사항", board: "B001", vis: "all", parent: "hub-bbs" },
+        { id: "bbs-B003", seq: 4, type: "board", label: "자료실", board: "B003", vis: "all", parent: "hub-bbs" },
+        { id: "hub-sec", seq: 5, type: "group", label: "화물 보안", ico: "shield" }] } });
+      const wm = env2.S.data.menus.find(m => m.module === "weekly");
+      ok(wm && wm.parent === "hub-bbs" && wm.seq > 4 && wm.seq < 5, JSON.stringify(wm));
+      ok(!/옥정훈|심성민|최상일|김홍석/.test(read("js/weekly.js")), "코드에 실명 없음");
+      eq(e.errors.length + env2.errors.length, 0, e.errors.concat(env2.errors).join("|")); e.w.close(); env2.w.close();
+    });
+  }
+
   /* ══════════ [DK] v1.47 메인 데스크 (문서 접수 · AI 판독 · 확인 후 반영) ══════════ */
   {
     const PUB = "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/public/semis-logi-files/";
@@ -14063,7 +14293,7 @@ function makeServer(opts = {}) {
       const items = () => qa(e, '#nav-menu .hub[data-hub="hub-bbs"] .nav-item').map(b => b.dataset.route).join(",");
       eq(items(), "board/B001,board/B002,board/B003", "user");
       loginAs(e, "hq"); e.S.renderNav();
-      eq(items(), "board/B001,board/B002,board/B003,board/B004", "hq");
+      eq(items(), "board/B001,board/B002,board/B003,board/B004,weekly", "hq · 주간업무보고(hq)");
       loginAs(e, "vendor"); e.S.renderNav();
       ok(!e.S.canSee(e.S.data.menus.find(m => m.id === "bbs-B001")), "협력업체");
       loginAs(e, "user");

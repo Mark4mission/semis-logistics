@@ -22,6 +22,7 @@
     "sec-cases":    { view: 2, own: ["secCases"], files: { cases: "own" } },
     "sp-book":      { view: 2, own: ["spBook", "docs"], files: { docs: "own", "docs-ssi": "own" } },
     "safe-check":   { view: 3, own: ["safetyChecks"], files: { safety: "own" } },
+    weekly:         { view: 3, own: ["weeklyReports"], ref: ["schedules"] },
     "kc-ra":        { view: 3, own: ["kcra", "docs"], ref: ["contracts"], files: { docs: "own", "docs-ssi": "own", contracts: "ref" } },
     partners:       { view: 2, own: ["partners", "docs"], files: { docs: "own", "docs-ssi": "own" } },
     "aud-dash":     { view: 2, ref: ["audits", "patrol", "patrolCfg", "training", "seclog", "seclogCfg", "selfChecks", "selfCheckCfg", "learn", "dissem", "roster"] },
