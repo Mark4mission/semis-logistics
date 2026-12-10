@@ -115,6 +115,11 @@
 .ln-mdb:hover { background: var(--surface-2); }
 .ln-mdb.mdc-x { color: var(--text-2); font-weight: 500; }
 .ln-mdbar .ln-mdsep { width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
+.ln-mdtools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ln-mdtools[hidden], .ln-txtonly[hidden] { display: none; }
+.ln-mdbar .ln-fmt .seg-btn { min-width: 52px; }
+.ln-mdbar .ln-txtonly { font-size: max(var(--fs-min), .82rem); }
+.ln-sum .md-txt { white-space: pre-wrap; tab-size: 4; }
 
 /* 전파교육 표 — 교육 전파 · 서명에서 온 줄(v1.71) */
 .dv-x.dv-part { color: var(--accent-dark, #a85a06); font-weight: 600; }

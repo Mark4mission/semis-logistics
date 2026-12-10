@@ -16736,6 +16736,50 @@ function makeServer(opts = {}) {
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
+    t("LN39 교육 내용 편집 방식(v1.114): MD / TXT 전환 · TXT = 붙여 넣은 글 그대로(이스케이프 · 서식 기호 해석 없음) · 저장 글 표시 · 다시 열면 TXT · AI 요약은 MD · 기록부 · 엑셀 글", () => {
+      const { e, L } = lnEnv("hq", { courses: [] });
+      const M = e.w.SemisLearnMd;
+      const raw = "  ## 제목 아님\n- 목록 아님 **굵게 아님**\n\n| a | b |\n<script>x</script>\n\n";
+      const packed = M.pack("txt", raw);
+      ok(M.isTxt(packed) && packed.indexOf(M.TXT) === 0 && M.unTxt(packed) === raw && !M.isTxt(raw), "표시");
+      eq(M.pack("txt", "  \n "), "  \n ", "빈 글은 표시 없음");
+      eq(M.pack("md", raw), raw, "MD 는 그대로");
+      const h = M.html(packed);
+      eq(h, '<div class="md-txt">  ## 제목 아님\n- 목록 아님 **굵게 아님**\n\n| a | b |\n&lt;script&gt;x&lt;/script&gt;</div>', "TXT 그리기 " + h);
+      eq(M.plain(packed), raw, "글자 수 · 엑셀 = 글 그대로");
+      ok(/<h3>/.test(M.html("## 제목")), "MD 는 예전처럼");
+
+      go(e, "learn");
+      q(e, ".page-head [data-ln-new]").click();
+      const seg = () => Array.from(e.w.document.querySelectorAll("[data-lefmt]")).map(b => b.dataset.lefmt + ":" + b.getAttribute("aria-pressed")).join(",");
+      eq(seg(), "md:true,txt:false", "새 교육 = MD");
+      ok(!q(e, ".ln-mdtools").hidden && q(e, ".ln-txtonly").hidden && !q(e, ".ln-mdonly").hidden, "MD 서식 단추");
+      const ta = q(e, "#le-body");
+      ta.value = raw; ta.dispatchEvent(new e.w.Event("input", { bubbles: true }));
+      ok(/<h3>제목 아님<\/h3>/.test(q(e, "#le-prev").innerHTML), "MD 미리보기");
+      q(e, '[data-lefmt="txt"]').click();
+      eq(seg(), "md:false,txt:true", "TXT 고름");
+      ok(q(e, ".ln-mdtools").hidden && !q(e, ".ln-txtonly").hidden && q(e, ".ln-mdonly").hidden && /그대로/.test(ta.placeholder), "TXT — 서식 단추 숨김 · 안내 · 자리 글");
+      eq(ta.value, raw, "방식만 바꾸고 글은 그대로");
+      ok(q(e, "#le-prev .md-txt") && /## 제목 아님/.test(q(e, "#le-prev .md-txt").textContent) && !q(e, "#le-prev h3"), "TXT 미리보기");
+      q(e, "#le-title").value = "붙여 넣은 공지";
+      const cb = q(e, '[data-tg="안전보안파트"]'); cb.checked = true; cb.dispatchEvent(new e.w.Event("change", { bubbles: true }));
+      q(e, "#ln-esave").click();
+      const c = e.S.data.learn.courses[0];
+      ok(c && M.isTxt(c.body) && M.unTxt(c.body) === raw.replace(/\s+$/, ""), "저장 = 표시 + 글 " + JSON.stringify(c && c.body));
+      ok(q(e, ".ln-sum .md-txt"), "상세 화면도 그대로");
+      const rec = L.contentHTML(c, {});
+      ok(/class="md-txt"/.test(rec) && /## 제목 아님/.test(rec) && !/<h3>/.test(rec), "기록부 칸");
+      L.openEdit(c.id);
+      eq(seg(), "md:false,txt:true", "다시 열면 TXT");
+      eq(q(e, "#le-body").value, M.unTxt(c.body), "편집 칸에는 표시 없음");
+      q(e, '[data-lefmt="md"]').click();
+      ok(/<h3>/.test(q(e, "#le-prev").innerHTML), "MD 로 돌리면 서식으로");
+      q(e, "#ln-esave").click();
+      ok(!M.isTxt(e.S.data.learn.courses[0].body), "MD 로 저장하면 표시 없음");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
     t("LN14 요약 글 서식: 이스케이프 · 소제목 · 목록 · 번호 · 굵게 · 읽는 시간", () => {
       const { e } = lnEnv("hq");
       const M = e.w.SemisLearnMd;
@@ -17039,12 +17083,14 @@ function makeServer(opts = {}) {
       go(e, "learn");
       q(e, ".page-head [data-ln-new]").click();
       ok(q(e, ".ln-drop").compareDocumentPosition(q(e, "#le-ssi")) & 2, "SSI 표시는 올리는 칸 위");
+      q(e, '[data-lefmt="txt"]').click();
       // ① PDF 를 올리면 묻지 않고 채운다 — 파일 이름으로 넣은 임시 교육명은 AI 제목으로 바뀜
       dropFiles([F("협의체 결과.pdf", "application/pdf")]); await tick(120);
       eq(sums.length, 1, "올리자마자 한 번");
       eq(sums[0].op, "sum"); eq(sums[0].title, "", "임시 교육명은 힌트로 보내지 않음");
       eq(sums[0].parts[0].path, "learn/ab12_협의체 결과.pdf");
       eq(q(e, "#le-title").value, "지게차 통로 확보"); eq(q(e, "#le-ov").value, "통로 기준을 알립니다."); ok(/통로 1\.2m/.test(q(e, "#le-body").value));
+      eq(q(e, '[data-lefmt="md"]').getAttribute("aria-pressed"), "true", "AI 요약은 서식 글 — TXT 였어도 MD 로(v1.114)");
       // ② AI 가 넣은 그대로면 다음 자료 때 묻지 않고 다시 — 적어 둔 교육명은 지키고 힌트로 보냄
       reply = { ok: true, data: { title: "다른 제목", overview: "둘째 개요", body: "## 둘째" } };
       dropFiles([F("추가.pdf", "application/pdf")]); await tick(120);
@@ -17542,6 +17588,18 @@ function makeServer(opts = {}) {
       $l(x, "#ln-next1").click(); await tick(120);
       x.A._seen(); lfire(x, $l(x, "video[data-mi]"), "ended"); $l(x, "#ln-next2").click(); signP3(x); $l(x, "#ln-submit").click(); await tick(80);
       ok(x.A.st.view === "done" && !$l(x, "#ln-tomy"), "직접 입력은 버튼 없음");
+      eq(x.errors.length, 0, x.errors.join("|")); x.w.close();
+    });
+
+    await ta("LN40 학습 화면(v1.114): TXT 교육 내용 = 줄바꿈 · 기호 그대로(서식 해석 없음)", async () => {
+      const B = "\u2063\u2063\n## 그대로\n- 기호도 **그대로**\n<b>x</b>";
+      const x = makeLearn({ start: () => ({ ok: true, rid: "lr" + "1".repeat(18), minSec: 0, elapsed: 0, body: B, items: [], person: { name: "가나다", org: "에어제타", part: "안전보안파트", emp: "900001" } }) });
+      await tick(60);
+      $l(x, "#ln-name").value = "가나다"; $l(x, "#ln-find").click(); await tick(120);
+      $l(x, "#ln-next1").click(); await tick(120);
+      const t = $l(x, ".ln-body .md-txt");
+      ok(t && t.textContent === "## 그대로\n- 기호도 **그대로**\n<b>x</b>" && !$l(x, ".ln-body h3") && !$l(x, ".ln-body b"), "그대로 " + ($l(x, ".ln-body") || {}).innerHTML);
+      ok(/\.ln-body \.md-txt \{ white-space: pre-wrap/.test(read("css/learn.css")), "줄바꿈 · 띄어쓰기 유지 CSS");
       eq(x.errors.length, 0, x.errors.join("|")); x.w.close();
     });
 

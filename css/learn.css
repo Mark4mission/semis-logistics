@@ -118,6 +118,7 @@ input { caret-color: var(--primary); }
 .ln-body li { margin: 4px 0; }
 .ln-body strong { color: var(--tag-ink); background: linear-gradient(transparent 62%, #fde7b3 62%); }
 .ln-body:empty { display: none; }
+.ln-body .md-txt { white-space: pre-wrap; tab-size: 4; }
 .ln-media { display: flex; flex-direction: column; gap: 14px; margin-top: 16px; }
 .ln-body:empty + .ln-media { margin-top: 0; }
 .ln-media figure { border-radius: 12px; overflow: hidden; background: var(--surface-2); }

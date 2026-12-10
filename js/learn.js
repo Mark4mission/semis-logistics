@@ -492,7 +492,7 @@
   function blank() {
     const t = todayISO();
     return { id: "", code: "", state: "draft", title: "", kind: "보안", overview: "", host: "안전보안파트", place: "온라인", start: t, end: addDays(t, 7),
-      body: "", minSec: 0, ssi: false, offline: false, items: [], photos: [], targets: { groups: [], add: [], except: [] }, excuse: {}, dissem: "" };
+      body: "", fmt: "md", minSec: 0, ssi: false, offline: false, items: [], photos: [], targets: { groups: [], add: [], except: [] }, excuse: {}, dissem: "" };
   }
   function openEdit(id) {
     if (!canW()) return;
@@ -503,6 +503,8 @@
     ["groups", "add", "except"].forEach(k => { edit.targets[k] = arrOf(edit.targets[k]).slice(); });
     if (edit.offline) { edit.body = edit.recBody || ""; edit.items = arrOf(edit.recItems); }
     delete edit.recBody; delete edit.recItems;
+    edit.fmt = md() && md().isTxt(edit.body) ? "txt" : "md";
+    edit.body = md() ? md().unTxt(edit.body) : String(edit.body || "");
     edit.items = arrOf(edit.items).filter(isObj).map(i => Object.assign({}, i, { nosh: false }))
       .concat(arrOf(edit.refs).filter(isObj).map(i => Object.assign({}, i, { nosh: true })));
     delete edit.refs;
@@ -567,7 +569,7 @@
   function editView(root) {
     const e = edit;
     if (!e) { view = "list"; listView(root); return; }
-    const gs = groups();
+    const gs = groups(), txt = e.fmt === "txt";
     const dvs = arrOf(D().dissem && D().dissem.events).filter(Boolean).sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))).slice(0, 60);
     const am = autoMin(e);
     root.innerHTML = ui.head({ title: e.id ? "교육 수정" : "새 교육", meta: e.id ? e.title : "",
@@ -591,10 +593,13 @@
         ${e.items.length ? `<p class="ln-dim ln-note">'첨부 배포'를 끈 자료는 AI 요약에만 쓰고 ${e.offline ? "기록부" : "학습 화면 · 기록부"}에는 넣지 않습니다.</p>` : ""}
         <div class="ln-sumbar"><b>교육 내용(한 쪽 요약)</b><span class="spacer"></span>
           ${e.ssi ? "" : `<button type="button" class="btn btn-ghost btn-sm" id="le-ai">${icon("star", 15)}<span>AI 요약 만들기</span></button>`}</div>
-        <p class="ln-dim ln-note">문서(PDF · HWPX · DOCX · PPTX · XLSX) · 사진 · 동영상을 올리면 기록부 한 칸 분량으로 자동 정리해 왼쪽에 넣고, 오른쪽에 미리 보여 줍니다. 동영상은 화면 장면의 글 · 자막만 읽습니다(말소리 제외). 다시 만들려면 [AI 요약 만들기]. 표는 <span class="mono">| 칸 | 칸 |</span>, 흐름은 <span class="mono">[접수] -&gt; [보고]</span>, 글자색은 글을 고른 뒤 색 단추(<span class="mono">{빨강:글}</span>)로 적습니다.</p>
-        <div class="ln-mdbar" role="toolbar" aria-label="글자 서식"><button type="button" class="ln-mdb" data-md="b"><b>굵게</b></button><span class="ln-mdsep" aria-hidden="true"></span>${MD_BTNS}<button type="button" class="ln-mdb mdc-x" data-md="x">색 지우기</button></div>
-        <div class="ln-ed"><textarea id="le-body" rows="14" maxlength="20000" placeholder="## 소제목&#10;- 실무자가 지킬 것&#10;**강조**">${esc(e.body)}</textarea>
-          <div class="ln-sum ln-prev" id="le-prev" aria-label="미리보기">${md() ? md().html(e.body) : ""}</div></div>
+        <p class="ln-dim ln-note">문서(PDF · HWPX · DOCX · PPTX · XLSX) · 사진 · 동영상을 올리면 기록부 한 칸 분량으로 자동 정리해 왼쪽에 넣고, 오른쪽에 미리 보여 줍니다. 동영상은 화면 장면의 글 · 자막만 읽습니다(말소리 제외). 다시 만들려면 [AI 요약 만들기].<span class="ln-mdonly"${txt ? " hidden" : ""}> 표는 <span class="mono">| 칸 | 칸 |</span>, 흐름은 <span class="mono">[접수] -&gt; [보고]</span>, 글자색은 글을 고른 뒤 색 단추(<span class="mono">{빨강:글}</span>)로 적습니다.</span></p>
+        <div class="ln-mdbar"><div class="seg ln-fmt" role="group" aria-label="편집 방식">${FMTS.map(([k, lb]) => `<button type="button" class="seg-btn" data-lefmt="${k}" aria-pressed="${e.fmt === k}">${lb}</button>`).join("")}</div>
+          <span class="ln-mdsep" aria-hidden="true"></span>
+          <span class="ln-mdtools" role="toolbar" aria-label="글자 서식"${txt ? " hidden" : ""}><button type="button" class="ln-mdb" data-md="b"><b>굵게</b></button><span class="ln-mdsep" aria-hidden="true"></span>${MD_BTNS}<button type="button" class="ln-mdb mdc-x" data-md="x">색 지우기</button></span>
+          <small class="ln-dim ln-txtonly"${txt ? "" : " hidden"}>붙여 넣은 글이 줄바꿈 · 띄어쓰기 그대로 보입니다</small></div>
+        <div class="ln-ed"><textarea id="le-body" rows="14" maxlength="20000" placeholder="${txt ? TXT_PH : MD_PH}">${esc(e.body)}</textarea>
+          <div class="ln-sum ln-prev" id="le-prev" aria-label="미리보기">${prevHTML(e.fmt, e.body)}</div></div>
         <div class="ln-sumbar"><b>교육 장면 사진</b><small class="ln-dim">기록부에만 들어갑니다(4장까지) — 교육이 끝난 뒤 추가</small><span class="spacer"></span>
           <button type="button" class="btn btn-ghost btn-sm" id="le-photo-btn">${icon("plus", 15)}<span>사진 추가</span></button><input type="file" id="le-photo" multiple hidden accept="image/*"></div>
         <ul class="ln-items" id="le-photos">${e.photos.map(photoRow).join("")}</ul>
@@ -614,6 +619,11 @@
   const MD_COLORS = [["빨강", "r"], ["파랑", "b"], ["초록", "g"], ["주황", "o"]];
   const MD_BTNS = MD_COLORS.map(([n, c]) => `<button type="button" class="ln-mdb mdc-${c}" data-md="${n}">${n}</button>`).join("");
   const MD_COLOR_RE = /\{(빨강|파랑|초록|주황):([^{}\n]*)\}/g;
+  /* 편집 방식 — MD(서식 기호) · TXT(붙여 넣은 글 그대로). 저장 글에는 learn-md 의 표시로 남는다 */
+  const FMTS = [["md", "MD"], ["txt", "TXT"]];
+  const MD_PH = "## 소제목&#10;- 실무자가 지킬 것&#10;**강조**", TXT_PH = "메일 · 문서의 글을 그대로 붙여 넣으세요";
+  const packBody = (fmt, text) => (md() ? md().pack(fmt, text) : String(text || ""));
+  const prevHTML = (fmt, text) => (md() ? md().html(packBody(fmt, text)) : esc(text));
   const MD_SKIP = /^\s*\|.*\|\s*$|^\s*\[[^\]\n]{1,40}\](\s*(->|→)\s*\[[^\]\n]{1,40}\]){1,7}\s*$/;
   function mdColorAt(v, pos) {
     const a = v.lastIndexOf("\n", pos - 1) + 1, b = v.indexOf("\n", pos), line = v.slice(a, b < 0 ? v.length : b);
@@ -670,10 +680,20 @@
     const tl0 = $("#le-title", root); if (tl0) tl0.addEventListener("input", () => { e._tAuto = false; });
     $$("[data-lek]", root).forEach(b => b.onclick = () => { e.kind = b.dataset.lek; $$("[data-lek]", root).forEach(x => x.setAttribute("aria-pressed", String(x === b))); });
     const body = $("#le-body", root), prev = $("#le-prev", root), mn = $("#le-min", root);
-    body.oninput = () => { e.body = body.value; if (prev && md()) prev.innerHTML = md().html(body.value); if (e._auto) mn.value = autoMin(e); $("#le-auto", root).textContent = "자동(" + mmss(autoMin(e)) + ")"; };
+    body.oninput = () => { e.body = body.value; if (prev) prev.innerHTML = prevHTML(e.fmt, body.value); if (e._auto) mn.value = autoMin(e); $("#le-auto", root).textContent = "자동(" + mmss(autoMin(e)) + ")"; };
     $$("[data-md]", root).forEach(b => {
       b.addEventListener("mousedown", (ev) => ev.preventDefault());   // 입력 칸 선택을 잃지 않게
       b.onclick = () => mdApply(body, b.dataset.md);
+    });
+    /* 방식만 바꾸고 글은 그대로 — 화면을 다시 그리지 않아 쓰던 자리 · 되돌리기가 남는다 */
+    $$("[data-lefmt]", root).forEach(b => b.onclick = () => {
+      const f = b.dataset.lefmt === "txt" ? "txt" : "md";
+      if (e.fmt === f) return;
+      e.fmt = f;
+      $$("[data-lefmt]", root).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.lefmt === f)));
+      [[".ln-mdtools", f === "txt"], [".ln-mdonly", f === "txt"], [".ln-txtonly", f !== "txt"]].forEach(([q, hide]) => { const x = $(q, root); if (x) x.hidden = hide; });
+      body.placeholder = (f === "txt" ? TXT_PH : MD_PH).replace(/&#10;/g, "\n");
+      if (prev) prev.innerHTML = prevHTML(f, body.value);
     });
     mn.oninput = () => { e._auto = false; };
     $("#le-auto", root).onclick = () => { e._auto = true; mn.value = autoMin(e); };
@@ -924,7 +944,7 @@
         const put = () => {
           if (d.data.title && (!e.title || e._tAuto)) { e.title = d.data.title; e._tAuto = false; }
           if (d.data.overview && (!e.overview || e.overview === e._aiOv)) { e.overview = d.data.overview; e._aiOv = e.overview; }
-          if (d.data.body) { e.body = d.data.body; e._aiBody = e.body; }
+          if (d.data.body) { e.body = d.data.body; e._aiBody = e.body; e.fmt = "md"; }   // AI 요약은 서식 글
           if (e._auto) e.minSec = autoMin(e);
           toast(vids.length && !docs.length ? "동영상 장면으로 정리했습니다(말소리는 반영되지 않음). 확인하고 고치세요." : "교육명 · 개요 · 교육 내용을 넣었습니다. 확인하고 고치세요.");
           if (view === "edit" && edit === e) SeMIS.renderView();
@@ -950,7 +970,7 @@
     if (!e.offline && !String(e.body || "").trim() && !e.items.some(i => !i.nosh)) { toast(e.items.length ? "교육 내용(요약)을 넣거나 자료 하나는 '첨부 배포'로 두세요." : "교육 내용(요약)이나 자료를 넣으세요.", true); return; }
     const now = new Date().toISOString();
     const out = { id: e.id || uid("lc"), code: e.code || newCode(), state: e.state || "draft", title: e.title, kind: KINDS.indexOf(e.kind) >= 0 ? e.kind : "기타",
-      overview: e.overview, host: e.host, place: e.place, start: e.start, end: e.end, body: e.body, minSec: e.minSec, ssi: !!e.ssi,
+      overview: e.overview, host: e.host, place: e.place, start: e.start, end: e.end, body: packBody(e.fmt, e.body), minSec: e.minSec, ssi: !!e.ssi,
       items: e.items.filter(i => !i.nosh).map(itemOut), refs: e.items.filter(i => i.nosh).map(itemOut),
       photos: arrOf(e.photos).slice(0, 4).map(i => ({ id: i.id, name: i.name, size: i.size, url: i.url })),
       targets: { groups: e.targets.groups.slice(), add: e.targets.add.slice(), except: e.targets.except.slice() },
@@ -1004,6 +1024,7 @@
   .bd { height: 84mm; vertical-align: top; text-align: left; padding: 2.5mm 3mm; overflow: hidden; font-size: 9.5pt; line-height: 1.5; }
   .bd .in { height: 78mm; overflow: hidden; display: flex; flex-direction: column; gap: 1.5mm; }
   .bd .tx { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  .bd .tx .md-txt { white-space: pre-wrap; tab-size: 4; }
   .bd table { width: 100%; margin: 1.5mm 0; font-size: .95em; } .bd table th, .bd table td { height: auto; padding: .8mm 1.5mm; text-align: left; border: .4px solid #555; } .bd table th { background: #f1f1f1; }
   .bd .mdc-r { color: #c62828; } .bd .mdc-b { color: #1d4ed8; } .bd .mdc-g { color: #15803d; } .bd .mdc-o { color: #b45309; }
   .bd .md-flow { display: flex; flex-wrap: wrap; gap: 1mm 1.5mm; align-items: center; margin: 1.5mm 0; } .bd .md-flow > span { border: .4px solid #555; border-radius: 1.5mm; padding: .6mm 2mm; } .bd .md-flow i { font-style: normal; }
