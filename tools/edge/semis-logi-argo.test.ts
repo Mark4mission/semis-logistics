@@ -98,7 +98,7 @@ Deno.test("hq: 쓰기 도구 · 계약 목록 · 왕복 5회째는 도구 없이
   assert(b.tools.some((t: any) => t.name === "task_add") && b.tools.some((t: any) => t.name === "task_delete"), "할 일 도구");
   assert(b.tools.find((t: any) => t.name === "argos_records").input_schema.properties.collection.enum.includes("tasks"), "할 일 자료");
   const fi = b.tools.find((t: any) => t.name === "file_import");
-  assertEquals(fi.input_schema.properties.target.enum, ["contacts", "crisis", "us-rescreen"], "hq 대상 — 미주행 재보안검색 엑셀 반영은 안전보안파트 이상");
+  assertEquals(fi.input_schema.properties.target.enum, ["contacts", "crisis", "us-rescreen", "flow-pdf", "flow-src"], "hq 대상 — 미주행 재보안검색 엑셀 · 보고 체계도 반영은 안전보안파트 이상");
   assert(fi.input_schema.properties.months.items.type === "string" && b.system[0].text.includes("미주행 재보안검색 실적 · 연락처"), "hq 도 달 고르기 · 지침");
   assert(b.tools.some((t: any) => t.name === "file_check") && b.system[0].text.includes("file_check") && b.system[0].text.includes("file_import"), "표 파일 반영 지침");
   assert(b.tools.some((t: any) => t.name === "attachment_read") && b.system[0].text.includes("attachment_read"), "앞 질문 첨부 다시 읽기");
@@ -121,7 +121,7 @@ Deno.test("admin: 표 파일 반영(file_import — 미주행 재보안검색 �
   const b = aiCalls()[0].body as Record<string, any>;
   const t = b.tools.find((x: any) => x.name === "file_import");
   assert(t && t.input_schema.required.join() === "file" && t.input_schema.properties.months.items.type === "string", "도구 정의");
-  assertEquals(t.input_schema.properties.target.enum, ["contacts", "crisis", "us-rescreen"]);
+  assertEquals(t.input_schema.properties.target.enum, ["contacts", "crisis", "us-rescreen", "flow-pdf", "flow-src"]);
   assert(b.system[0].text.includes("미주행 재보안검색 실적 · 연락처") && b.system[0].text.includes("옮겨 적지 말고 file_import"), "시스템관리자 지침");
 });
 
@@ -162,4 +162,33 @@ Deno.test("모델 폴백 · 사용량 많음 · 키 오류", async () => {
   ai = () => new Response("{}", { status: 401 });
   r = await post({ messages: [userMsg("a")] }); d = await r.json();
   assertEquals(d.error, "bad_key");
+});
+
+Deno.test("주간업무보고 AI 다듬기(mode weekly): 안전보안파트 이상 · 도구 없이 JSON · key 만 받음 · 형식 오류 · 입력 검사 · 계량", async () => {
+  const W = { mode: "weekly", items: [{ key: "a:점검", col: "전주 실시", sec: "보안", status: "완료", title: "정기 점검", lines: ["□ (일시): 12월 1일(화)"], facts: ["□ (결과): 지적 없음"], docs: [{ name: "공문", text: "본문" }] }] };
+  calls.length = 0;
+  begin = { ok: true, rank: 2, role: "manager", name: "관리", used: 1, limit: 200 };
+  let r = await post(W);
+  assertEquals([r.status, (await r.json()).error], [403, "forbidden"], "화물팀 관리자 거절");
+  assertEquals(aiCalls().length, 0);
+  begin = { ok: true, rank: 3, role: "hq", name: "파트", used: 3, limit: 200 };
+  ai = () => new Response(JSON.stringify({ content: [{ type: "text", text: '다듬었습니다.\n{"items":[{"key":"a:점검","title":"정기 보안점검 실시","lines":["□ (일시): 12월 1일(화)","□ (결과): 지적 사항 없음"]},{"key":"모름","title":"x","lines":[]}]}' }],
+    usage: { input_tokens: 100, output_tokens: 40 } }), { status: 200 });
+  r = await post(W);
+  const d = await r.json();
+  assertEquals([d.ok, d.items.length, d.items[0].title, d.items[0].lines[1]], [true, 1, "정기 보안점검 실시", "□ (결과): 지적 사항 없음"], "입력 key 만");
+  const a = aiCalls()[0].body as Record<string, unknown>;
+  assert(!("tools" in a), "도구 없음");
+  assert(String(((a.system as Record<string, unknown>[])[0]).text).includes("지어내지 않"), "사실만 지침");
+  assert(String(JSON.stringify(a.messages)).includes("본문"), "첨부 글 전달");
+  assert(calls.some((c) => c.url.endsWith("/rpc/semis_logi_argo_meter")), "사용량 계량");
+  ai = () => new Response(JSON.stringify({ content: [{ type: "text", text: "JSON 아님" }] }), { status: 200 });
+  r = await post(W);
+  assertEquals([r.status, (await r.json()).error], [502, "ai_format"]);
+  r = await post({ mode: "weekly", items: [] });
+  assertEquals([r.status, (await r.json()).error], [400, "bad_request"]);
+  r = await post({ mode: "weekly", items: Array.from({ length: 13 }, (_, i) => ({ key: "k" + i })) });
+  assertEquals((await r.json()).detail, "items", "12개까지");
+  r = await post({ mode: "weekly", items: Array.from({ length: 12 }, (_, i) => ({ key: "k" + i, docs: [{ name: "a", text: "가".repeat(3000) }, { name: "b", text: "나".repeat(3000) }] })) });
+  assertEquals([r.status, (await r.json()).error], [413, "too_large"]);
 });

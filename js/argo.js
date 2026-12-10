@@ -358,6 +358,7 @@
       return arr(p.vendors).map(v => Object.assign({ type: "업체" }, slim(v))).concat(arr(p.staff).filter(s => s && !s.left).map(s => Object.assign({ type: "요원", vendor: vs[s.vid] || undefined }, slim(s)))); } },
     seclog: { mod: "inspection", label: "보안 기록부", rows: () => (window.SemisSeclog ? SemisSeclog.logs() : []).map(r => { const tp = SemisSeclog.tplOf(r.tid);
       return Object.assign({ form: tp ? tp.name : r.tid }, slim(Object.assign({}, r, { tid: undefined }))); }).sort((a, b) => String(b.date).localeCompare(String(a.date))) },
+    weekly: { mod: "weekly", label: "주간업무보고", rows: () => (window.SemisWeekly ? SemisWeekly.argoRows() : []) },
     contracts: { mod: "contracts", label: "계약 · 협약", rows: () => arr(D().contracts).filter(x => x && x.id).map(x => slim(x)) },
     kcra: { mod: "kc-ra", label: "상용화주 · RA", rows: () => arr(isObj(D().kcra) ? D().kcra.list : []).filter(x => x && x.id).map(x => slim(x)) }
   };
@@ -527,6 +528,18 @@
   }
 
   const W = {
+    /* 주간업무보고 — 검사 · 쓰기는 화면 함수(SemisWeekly.argoPrep · argoRun)와 같은 규칙 */
+    weekly_item: {
+      label: "주간업무보고 항목", verb: "저장하기", keys: ["weeklyReports"],
+      title: (inp, p) => (p && p.remove ? "주간업무보고 항목 삭제" : p && p.isNew ? "주간업무보고 항목 추가" : "주간업무보고 항목 고치기"),
+      danger: (inp, p) => !!(p && p.remove),
+      preview: (inp, p) => (p && p.lines ? p.lines : []),
+      prep(inp) {
+        if (!window.SemisWeekly || !canMod("weekly")) return deny("주간업무보고(안전보안파트 이상)");
+        return SemisWeekly.argoPrep(inp);
+      },
+      run(inp, ctx, p) { return SemisWeekly.argoRun(p); }
+    },
     schedule_add: {
       label: "일정 등록", verb: "등록하기", keys: ["schedules"],
       confirm: (inp) => arr(inp.items).length >= 2,
