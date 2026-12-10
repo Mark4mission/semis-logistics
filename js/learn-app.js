@@ -41,7 +41,7 @@
   const INIT = () => ({
     view: "load", code: "", info: null, err: "", errInfo: null,
     ticket: "", ticketExp: 0, ticketBusy: null,
-    q: "", list: null, findMsg: "", pick: null, manual: null, known: false, via: null,
+    q: "", list: null, findMsg: "", pick: null, manual: null, known: false, via: null, next: null,
     rid: "", body: "", items: [], minSec: 0, elapsed0: 0, t0: 0, person: null,
     media: {}, mediaExp: 0, mediaErr: "", seen: false, vids: {}, sid: "", ink: 0, msg: "", done: null, sign: "", cert: ""
   });
@@ -595,18 +595,50 @@
   function showMsg() { const m = $("#ln-msg"); if (m) { m.textContent = st.msg; m.hidden = !st.msg; } }
 
   /* ── 완료 ── */
+  /* 완료 화면 — 명단 사람이면 바로 아래 '다음 교육 진행하기' + 남은 교육(내 교육과 같은 서버 조회). 이수증은 그 아래 */
   function doneHTML() {
-    const d = st.done || {};
+    const d = st.done || {}, mine = !!(st.pick && st.pick.pid);
     return heroHTML(false) + `<section class="ln-card ln-done">
       <div class="ln-done-ico">${ICO.check}</div>
       <h1>${d.again ? "이미 이수하셨습니다." : "수고하셨습니다."}</h1>
       <p>${esc(d.name || "")}님의 교육 이수${d.again ? "가 확인됩니다" : "가 접수되었습니다"}.</p>
       <p class="mono">${esc(d.at || "")}</p>
-      ${!d.again && st.sign ? `<div class="ln-cert" id="ln-cert" hidden><img id="ln-cert-img" alt="교육 이수증">
-        ${isTouch() ? `<p class="ln-hold">이수증을 <b>길게 눌러</b> '이미지 저장'을 고르세요.</p>` : `<button type="button" class="ln-btn pri wide" id="ln-save">이수증 그림 내려받기</button>`}
-        <p class="ln-msg info" id="ln-save-msg" hidden></p></div>` : ""}
-      ${st.pick && st.pick.pid ? `<button type="button" class="ln-btn wide${d.again || isTouch() ? " pri" : ""} ln-tomy" id="ln-tomy">남은 교육 보기</button>` : ""}
-    </section>`;
+    </section>
+    ${mine ? `<div class="ln-next" id="ln-next">${nextHTML()}</div>` : ""}
+    ${!d.again && st.sign ? `<section class="ln-card ln-cert" id="ln-cert" hidden><h2>교육 이수증</h2><img id="ln-cert-img" alt="교육 이수증">
+        ${isTouch() ? `<p class="ln-hold">이수증을 <b>길게 눌러</b> '이미지 저장'을 고르세요.</p>` : `<button type="button" class="ln-btn wide" id="ln-save">이수증 그림 내려받기</button>`}
+        <p class="ln-msg info" id="ln-save-msg" hidden></p></section>` : ""}`;
+  }
+  function nextHTML() {
+    const n = st.next || { state: "load", list: [] }, list = n.list || [];
+    return `<button type="button" class="ln-btn pri wide ln-go" id="ln-go"${list.length ? "" : " disabled"}>${n.state === "load" ? '<span class="ln-spin sm" aria-hidden="true"></span>' : ""}<span>다음 교육 진행하기</span>${list.length ? ICO.next : ""}</button>
+      ${list.length ? `<section class="ln-group" aria-labelledby="ln-next-h"><h2 class="ln-group-h" id="ln-next-h">남은 교육 <span class="mono">${list.length}</span></h2><ul class="ln-list">${list.map(rowHTML).join("")}</ul></section>` : ""}
+      ${n.state === "ok" && !list.length ? `<p class="ln-next-msg">남은 교육이 없습니다. 모든 교육을 완료하셨습니다.</p>` : ""}
+      ${n.state === "err" ? `<p class="ln-next-msg">남은 교육을 불러오지 못했습니다. <button type="button" class="ln-link" id="ln-next-re">다시 확인</button></p>` : ""}
+      <button type="button" class="ln-link ln-tomy" id="ln-tomy">내 교육 목록 보기</button>`;
+  }
+  /* 다음 교육으로 넘어갈 때 본인을 이 기기에 기억(누를 때만 — 공용 기기에서 저절로 남지 않게) */
+  function remember() { const m = meGet(); if (st.pick && st.pick.pid && (!m || m.pid !== st.pick.pid)) meSet(st.q || st.pick.name, st.pick); }
+  function wireNext() {
+    const list = (st.next && st.next.list) || [];
+    const g = $("#ln-go"); if (g) g.onclick = () => { const c = list[0]; if (!c) return; remember(); viaSet(c.code, c.st === "doing" ? "doing" : "todo"); location.hash = c.code; };
+    $$("#ln-next .ln-item[data-code]").forEach(a => a.addEventListener("click", () => { remember(); viaSet(a.dataset.code, a.dataset.st); }));
+    const re = $("#ln-next-re"); if (re) re.onclick = loadNext;
+    const tm = $("#ln-tomy"); if (tm) tm.onclick = () => { remember(); viaDrop(); location.hash = "my"; };
+  }
+  function paintNext() { const box = $("#ln-next"); if (!box) return; box.innerHTML = nextHTML(); wireNext(); }
+  async function loadNext() {
+    if (!(st.pick && st.pick.pid)) return;
+    const code = st.code, pid = st.pick.pid, m = meGet();
+    const q = m && m.pid === pid ? m.q : (st.q || st.pick.name);
+    st.next = { state: "load", list: [] }; paintNext();
+    let next = { state: "err", list: [] };
+    try {
+      const d = await mineLoad(q, pid), p = d && d.ok && d.people && d.people[0];
+      if (p) next = { state: "ok", list: todoSort((Array.isArray(p.courses) ? p.courses : []).filter(c => c.st !== "done" && c.code !== code)) };
+    } catch (e) { /* 아래 안내 */ }
+    if (st.view !== "done" || st.code !== code) return;
+    st.next = next; paintNext();
   }
   /* ── 교육 이수증(서명 포함) 카드 그림 — 사진첩에 저장 ── */
   const LG_A = [[0.846, 0.151], [0.613, 0.151], [0.109, 0.551], [0.372, 0.551], [0.372, 0.389], [0.65, 0.389]];
@@ -695,8 +727,7 @@
     } catch (e) { say("그림을 마우스 오른쪽 단추로 눌러 저장하세요."); }
   }
   async function wireDone() {
-    const tm = $("#ln-tomy");
-    if (tm) tm.onclick = () => { const m = meGet(); if (st.pick && (!m || m.pid !== st.pick.pid)) meSet(st.q || st.pick.name, st.pick); viaDrop(); location.hash = "my"; };
+    if ($("#ln-next")) { wireNext(); loadNext(); }
     const box = $("#ln-cert");
     if (!box) return;
     if (!st.cert) st.cert = await makeCert();
@@ -841,11 +872,15 @@
       <span class="ln-item-go">${ICO.next}</span></a></li>`;
   }
   const doneRowHTML = (c) => `<li><span class="ln-dl-ico">${ICO.done}</span><span class="ln-dl-t">${esc(c.title || "교육")}</span><span class="ln-dl-at mono">${esc(String(c.at || "").slice(5, 10).replace("-", "."))}</span></li>`;
+  /* 마감이 가까운 것부터, 같으면 하던 것 먼저 */
+  function todoSort(list) {
+    const due = (c) => (isISO(c.end) ? c.end : "9999");
+    return list.sort((a, b) => (due(a) < due(b) ? -1 : due(a) > due(b) ? 1 : (b.st === "doing") - (a.st === "doing")));
+  }
   function mListHTML() {
     const p = my.person || {}, cs = Array.isArray(p.courses) ? p.courses : [];
     const todo = cs.filter(c => c.st !== "done"), done = cs.filter(c => c.st === "done");
-    const due = (c) => (isISO(c.end) ? c.end : "9999");   // 마감이 가까운 것부터, 같으면 하던 것 먼저
-    todo.sort((a, b) => (due(a) < due(b) ? -1 : due(a) > due(b) ? 1 : (b.st === "doing") - (a.st === "doing")));
+    todoSort(todo);
     const who = `<p class="ln-my-who"><span>${esc([p.org, p.part].filter(Boolean).join(" · "))}</span><button type="button" class="ln-link" id="ln-my-other">다른 사람으로 확인</button></p>`;
     const doneList = done.length ? `<section class="ln-group" aria-labelledby="ln-my-done"><h2 class="ln-group-h" id="ln-my-done">이수한 교육 <span class="mono">${done.length}</span></h2>
       <ul class="ln-dlist">${done.map(doneRowHTML).join("")}</ul></section>` : "";

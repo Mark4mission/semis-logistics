@@ -16834,6 +16834,8 @@ function makeServer(opts = {}) {
       ok(/learn\.html#abcdefgh2345$/.test(q(e, "#ln-url").textContent), q(e, "#ln-url").textContent);
       ok(q(e, ".ln-qr svg"), "QR");
       ok(/이 기기에서 교육 받기/.test(q(e, "#modal-box .ln-acts a").textContent), "'새 창' 대신 뜻이 보이는 이름(v1.69)");
+      const st6 = q(e, "#ln-sendtxt").textContent;
+      ok(/^\[교육 안내\] 11월 협의체 결과 회람/.test(st6) && /learn\.html#abcdefgh2345/.test(st6) && /https:\/\/logi\.test\/learn\.html$/.test(st6) && q(e, "#ln-copy-t"), "안내 문구 = 이 교육 주소 + 남은 교육 고정 주소(v1.115.2) " + st6);
       ok(/준비 중/.test(q(e, "#modal-box").textContent));
       q(e, "#ln-open").click();
       eq(e.S.data.learn.courses[0].state, "open");
@@ -17453,7 +17455,7 @@ function makeServer(opts = {}) {
       go(e, "learn");
       q(e, ".page-head [data-ln-new]").click();
       const ta = q(e, "#le-body"), B = (k) => q(e, '.ln-mdbar [data-md="' + k + '"]');
-      eq(qa(e, ".ln-mdbar [data-md]").map(b => b.textContent).join(","), "굵게,빨강,파랑,초록,주황,색 지우기");
+      eq(qa(e, ".ln-mdbar [data-md]").map(b => b.textContent).join(","), "굵게,빨강,파랑,초록,주황,서식 지우기");
       const set = (v, a, b) => { ta.value = v; ta.dispatchEvent(new e.w.Event("input", { bubbles: true })); ta.setSelectionRange(a, b); };
       set("통로를 확보하세요", 0, 2); B("빨강").click();
       eq(ta.value, "{빨강:통로}를 확보하세요");
@@ -17461,7 +17463,7 @@ function makeServer(opts = {}) {
       ok(q(e, "#le-prev .mdc-r") && q(e, "#le-prev .mdc-r").textContent === "통로", "미리보기");
       B("파랑").click(); eq(ta.value, "{파랑:통로}를 확보하세요", "다른 색으로 바꿈(겹치지 않음)");
       ta.setSelectionRange(3, 3); B("초록").click(); eq(ta.value, "{초록:통로}를 확보하세요", "커서만 있어도 그 색 글");
-      ta.setSelectionRange(0, ta.value.length); B("x").click(); eq(ta.value, "통로를 확보하세요", "색 지우기");
+      ta.setSelectionRange(0, ta.value.length); B("x").click(); eq(ta.value, "통로를 확보하세요", "서식 지우기");
       set("통로를 확보하세요", 0, 2); B("b").click(); eq(ta.value, "**통로**를 확보하세요");
       B("b").click(); eq(ta.value, "통로를 확보하세요", "굵게 끄기");
       set("## 기준\n- 통로 확보\n| 가 | 나 |\n[발견] -> [보고]\n\n1. 보고", 0, 999); B("주황").click();
@@ -17471,6 +17473,46 @@ function makeServer(opts = {}) {
       set("앞 뒤", 2, 2); B("빨강").click(); eq(ta.value, "앞 {빨강:글자}뒤"); eq(ta.value.slice(ta.selectionStart, ta.selectionEnd), "글자", "자리 글자 골라 둠");
       q(e, "#ln-esave").click();
       ok(/\.ln-mdbar \{ display: none !important; \}|\.ln-mdbar \{ display: none/.test(read("css/learn-admin.css")) || /\.ln-tx, \.ln-mdbar \{ display: none !important; \}/.test(read("css/learn-admin.css")), "인쇄 때 숨김");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("LN34b 서식 단추 겹침 없음(v1.115.2): 굵게 → 빨강 = 빨강 → 굵게 = {빨강:**글**} · 같은 단추 다시 = 끔 · 여러 번 눌러도 한 겹 · 안쪽 · 일부 · 표시를 가로지른 범위는 덩어리로 · 서식 지우기(깨진 글도)", () => {
+      const { e } = lnEnv("hq", { courses: [] });
+      go(e, "learn");
+      q(e, ".page-head [data-ln-new]").click();
+      const ta = q(e, "#le-body"), B = (k) => q(e, '.ln-mdbar [data-md="' + k + '"]');
+      const set = (v, a, b) => { ta.value = v; ta.dispatchEvent(new e.w.Event("input", { bubbles: true })); ta.setSelectionRange(a, b); };
+      const pick = () => ta.value.slice(ta.selectionStart, ta.selectionEnd);
+      const T = "적용시점: 즉시";
+      [["b", "빨강"], ["빨강", "b"]].forEach(seq => {
+        set(T, 0, 4); seq.forEach(k => B(k).click());
+        eq(ta.value, "{빨강:**적용시점**}: 즉시", seq.join("→") + " 같은 모양");
+        ok(q(e, "#le-prev .mdc-r strong") && q(e, "#le-prev .mdc-r strong").textContent === "적용시점", "미리보기 빨강 + 굵게");
+      });
+      B("b").click(); eq(ta.value, "{빨강:적용시점}: 즉시", "굵게 다시 = 끔(색은 그대로)");
+      B("b").click(); eq(ta.value, "{빨강:**적용시점**}: 즉시", "다시 켬");
+      for (let i = 0; i < 5; i++) B("b").click();
+      ok((ta.value.match(/\*\*/g) || []).length <= 2 && !/\*{3,}/.test(ta.value), "여러 번 눌러도 한 겹 " + ta.value);
+      set("{빨강:**적용시점**}: 즉시", 0, 13); B("빨강").click(); eq(ta.value, "**적용시점**: 즉시", "같은 색 다시 = 색 끔(굵게는 그대로)");
+      for (let i = 0; i < 3; i++) B("빨강").click();
+      eq(ta.value, "{빨강:**적용시점**}: 즉시", "색도 여러 번 눌러 한 겹");
+      set("{빨강:**적용시점**}: 즉시", 6, 10); eq(pick(), "적용시점"); B("파랑").click();
+      eq(ta.value, "{파랑:**적용시점**}: 즉시", "안쪽 글만 골라도 덩어리 색을 바꿈(겹치지 않음)");
+      set("{빨강:**적용시점**}: 즉시", 9, 13); B("b").click();
+      eq(ta.value, "{빨강:적용시점}: 즉시", "표시를 가로지른 범위 = 덩어리");
+      set("**적용시점**: 즉시", 2, 4); B("빨강").click();
+      eq(ta.value, "**{빨강:적용}시점**: 즉시", "굵은 글 일부에 색");
+      ok(q(e, "#le-prev strong .mdc-r"), "미리보기 — 굵게 안 색");
+      set("**가나** 그리고 {파랑:다라}", 4, 15); B("빨강").click();
+      eq(ta.value, "{빨강:**가나** 그리고 다라}", "두 덩어리에 걸치면 넓혀서 · 안쪽 다른 색은 바꿈 · 굵게는 남김");
+      set("********{빨강:**다. 적용시점**}********: 즉시", 0, 37); B("x").click();
+      eq(ta.value, "다. 적용시점: 즉시", "서식 지우기 — 겹쳐 깨진 표시도");
+      set("{빨강:**적용시점**}: 즉시", 9, 9); B("x").click();
+      eq(ta.value, "적용시점: 즉시", "커서만 두고 서식 지우기 = 그 덩어리");
+      set("그냥 글", 0, 4); B("x").click(); eq(ta.value, "그냥 글");
+      ok(/지울 서식이 없습니다/.test(q(e, "#toast-wrap").textContent), "지울 서식 없음 안내");
+      set("## 기준\n- 통로 확보\n\n1. 보고", 0, 99); B("b").click(); B("빨강").click(); B("b").click(); B("빨강").click();
+      eq(ta.value, "## 기준\n- 통로 확보\n\n1. 보고", "여러 줄도 켜고 끄기");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
@@ -17803,13 +17845,16 @@ function makeServer(opts = {}) {
       x.A._seen(); lfire(x, $l(x, "video[data-mi]"), "ended");
       $l(x, "#ln-next2").click(); signP3(x); $l(x, "#ln-submit").click(); await tick(80);
       eq(x.A.st.view, "done");
+      await tick(120);
+      ok($l(x, "#ln-go").disabled && /모든 교육을 완료하셨습니다/.test($l(x, "#ln-next").textContent) && !$l(x, "#ln-next .ln-list"), "남은 교육이 없으면 '다음 교육 진행하기' 꺼짐 · 안내");
+      ok($l(x, ".ln-done").compareDocumentPosition($l(x, "#ln-next")) & 4, "완료 알림 바로 아래");
       const tm = $l(x, "#ln-tomy");
-      ok(tm && /남은 교육 보기/.test(tm.textContent), "완료 뒤 '남은 교육 보기'");
+      ok(tm && /내 교육 목록 보기/.test(tm.textContent), "완료 뒤 '내 교육 목록 보기'");
       tm.click(); await tick(120);
       eq(x.A.st.view, "mlist");
       const last = x.srv.mines[x.srv.mines.length - 1];
       ok(last.p_pid === "p1" && last.p_q === "가 나다", "기억한 본인으로 다시 " + JSON.stringify(last));
-      eq(x.srv.mtickets, 1, "화면을 오가도 표는 그대로");
+      eq(x.srv.mtickets, 1, "화면을 오가도 표는 그대로(완료 화면의 남은 교육 조회도 같은 표)");
       ok(/모든 교육을 완료하셨습니다\./.test($l(x, ".ln-alldone h1").textContent) && /가나다님, 수고 많으셨습니다/.test($l(x, ".ln-alldone").textContent), "모두 마침");
       ok($l(x, ".ln-alldone .ln-draw") && !$l(x, ".ln-list"), "체크 그림 · 남은 목록 없음");
       eq($$l(x, ".ln-dlist li").length, 3, "이수한 교육 3");
@@ -17910,6 +17955,51 @@ function makeServer(opts = {}) {
       ok(t && t.textContent === "## 그대로\n- 기호도 그대로\n<b>x</b>" && !$l(x, ".ln-body h3") && !$l(x, ".ln-body li") && !$l(x, ".ln-body b") && $l(x, ".ln-body .md-txt strong"), "줄 모양 그대로 · 굵게만 서식 " + ($l(x, ".ln-body") || {}).innerHTML);
       ok(/\.ln-body \.md-txt \{ white-space: pre-wrap/.test(read("css/learn.css")), "줄바꿈 · 띄어쓰기 유지 CSS");
       eq(x.errors.length, 0, x.errors.join("|")); x.w.close();
+    });
+
+    await ta("LN41 완료 화면 '다음 교육 진행하기'(v1.115.2): 제출 뒤 바로 아래 큰 단추 + 남은 교육(마감 가까운 순 · 방금 교육 빼고) · 누르면 이름 확인 없이 다음 교육 · 불러오는 동안 · 못 불러오면 다시 확인 · 직접 입력은 없음", async () => {
+      const LEFT = [
+        { code: "abcdefgh2345", title: "11월 협의체 결과 회람", kind: "안전", end: "2026-11-20", minSec: 300, st: "done", at: "2026-11-12 10:30" },
+        { code: "defghjkm2345", title: "동절기 결빙 구간", kind: "안전", end: "2026-11-30", minSec: 120, st: "todo", at: "" },
+        { code: "bcdefghj2345", title: "12월 보안 회람", kind: "보안", end: "2026-11-14", minSec: 30, st: "doing", at: "" },
+        { code: "cdefghjk2345", title: "10월 위험물 회람", kind: "안전", end: "2026-11-30", minSec: 0, st: "done", at: "2026-11-10 09:00" }];
+      let hold = null;
+      const x = makeLearn({ mine: (b) => hold ? hold(b) : ({ ok: true, by: "name", people: [MP({ courses: LEFT })] }) });
+      x.A._clock(KST_1112);
+      await tick(60);
+      $l(x, "#ln-name").value = "가나다"; $l(x, "#ln-find").click(); await tick(120);
+      $l(x, "#ln-next1").click(); await tick(120);
+      x.A._seen(); lfire(x, $l(x, "video[data-mi]"), "ended"); $l(x, "#ln-next2").click(); signP3(x);
+      let release; hold = () => new Promise(r => { release = () => r({ ok: true, by: "name", people: [MP({ courses: LEFT })] }); });
+      $l(x, "#ln-submit").click(); await tick(120);
+      eq(x.A.st.view, "done");
+      ok($l(x, "#ln-go").disabled && $l(x, "#ln-go .ln-spin"), "불러오는 동안 꺼짐 · 도는 표시");
+      release(); hold = null; await tick(60);
+      const go = $l(x, "#ln-go");
+      ok(!go.disabled && /다음 교육 진행하기/.test(go.textContent) && go.classList.contains("pri"), "큰 주 단추");
+      const last = x.srv.mines[x.srv.mines.length - 1];
+      ok(last.p_pid === "p1" && last.p_q === "가나다", "본인으로 조회 " + JSON.stringify(last));
+      eq($$l(x, "#ln-next .ln-item").map(a => a.dataset.code).join(","), "bcdefghj2345,defghjkm2345", "남은 교육 = 마감 가까운 순 · 이수 · 방금 교육 빼고");
+      ok(/남은 교육\s*2/.test($l(x, "#ln-next-h").textContent) && /진행 중/.test($$l(x, "#ln-next .ln-item")[0].textContent), "건수 · 진행 중");
+      ok($l(x, "#ln-next").compareDocumentPosition($l(x, "#ln-cert")) & 4, "이수증은 그 아래");
+      eq(x.w.localStorage.getItem("semisl:learn:me"), null, "누르기 전에는 기억하지 않음");
+      go.click(); await tick(80);
+      const me = JSON.parse(x.w.localStorage.getItem("semisl:learn:me"));
+      ok(me.pid === "p1" && JSON.parse(x.w.sessionStorage.getItem("semisl:learn:via")).code === "bcdefghj2345", "누르면 본인 기억 · 다음 교육 표시");
+      await tick(120);
+      ok(x.A.st.view === "p1" && x.A.st.known && x.A.st.code === "bcdefghj2345" && $l(x, "#ln-next1").textContent === "이어서 하기", "이름 확인 없이 다음 교육(하던 것 = 이어서 하기)");
+      x.w.close();
+
+      const y = makeLearn({ mine: () => ({ ok: false, error: "x" }) });
+      await tick(60);
+      $l(y, "#ln-name").value = "가나다"; $l(y, "#ln-find").click(); await tick(120);
+      $l(y, "#ln-next1").click(); await tick(120);
+      y.A._seen(); lfire(y, $l(y, "video[data-mi]"), "ended"); $l(y, "#ln-next2").click(); signP3(y);
+      $l(y, "#ln-submit").click(); await tick(150);
+      ok($l(y, "#ln-go").disabled && /불러오지 못했습니다/.test($l(y, "#ln-next").textContent) && $l(y, "#ln-next-re"), "못 불러오면 안내 · 다시 확인");
+      const n0 = y.srv.mines.length; $l(y, "#ln-next-re").click(); await tick(100);
+      eq(y.srv.mines.length, n0 + 1, "다시 확인 = 다시 조회");
+      eq(y.errors.length, 0, y.errors.join("|")); y.w.close();
     });
 
     await ta("LN32 학습 화면(v1.93): 문서 자료 — PDF 는 열어 보기 · 내려받기(download= 원래 이름) · 그 밖 형식은 내려받기만 · 주소 받기 전에는 막힘 · 3시간 지나 누르면 새 주소로 · 보던 동영상 주소는 그대로", async () => {

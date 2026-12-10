@@ -410,13 +410,16 @@
         <div class="ln-link-r"><code class="ln-url mono" id="ln-url">${esc(url)}</code>
           <div class="ln-acts"><button type="button" class="btn btn-ghost btn-sm" id="ln-copy">${icon("copy", 15)}<span>주소 복사</span></button>
             <a class="btn btn-ghost btn-sm" href="${esc(url)}" target="_blank" rel="noopener">${icon("external", 15)}<span>이 기기에서 교육 받기</span></a>
-            <button type="button" class="btn btn-ghost btn-sm" id="ln-qrp">${icon("print", 15)}<span>QR 안내문 인쇄</span></button></div>
-          <p class="ln-dim">${esc(span(c.start, c.end))} · 대상 ${targetCount(c)}명</p></div></div>
+            <button type="button" class="btn btn-ghost btn-sm" id="ln-qrp">${icon("print", 15)}<span>QR 안내문 인쇄</span></button>
+            <button type="button" class="btn btn-ghost btn-sm" id="ln-copy-t">${icon("copy", 15)}<span>안내 문구 복사</span></button></div>
+          <p class="ln-dim">${esc(span(c.start, c.end))} · 대상 ${targetCount(c)}명</p>
+          <p class="ln-sendtxt" id="ln-sendtxt">${esc(courseText(c, url))}</p></div></div>
       <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="cancel">닫기</button>
         ${c.state === "draft" ? `<button type="button" class="btn btn-primary" id="ln-open">교육 열기</button>` : ""}</div>`, { wide: true });
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     $("#ln-copy").onclick = async () => { try { await navigator.clipboard.writeText(url); toast("주소를 복사했습니다."); } catch (e) { toast("복사하지 못했습니다. 주소를 직접 선택해 복사하세요.", true); } };
     $("#ln-qrp").onclick = () => printQR(c, url);
+    $("#ln-copy-t").onclick = async () => { try { await navigator.clipboard.writeText(courseText(c, url)); toast("안내 문구를 복사했습니다. 메일이나 카카오톡에 붙여 넣으세요."); } catch (e) { toast("복사하지 못했습니다. 글을 직접 선택해 복사하세요.", true); } };
     const op = $("#ln-open");
     if (op) op.onclick = () => {
       if (!isISO(c.start) || !isISO(c.end)) { toast("교육 기간을 먼저 정하세요.", true); return; }
@@ -429,6 +432,9 @@
   /* 내 교육 확인 주소 — 모두에게 같은 주소 하나(learn.html). 받은 사람이 이름 · 사번으로 남은 교육을 보고 눌러서 이수 */
   const MY_STEPS = ["휴대폰 카메라로 QR 을 비춥니다.", "이름이나 사번을 넣습니다.", "남은 교육을 눌러 끝까지 보고 서명합니다."];
   const myText = (url) => "[교육 안내] 아직 마치지 않은 교육이 있는지 확인해 주세요.\n아래 주소를 열고 이름이나 사번을 넣으면 남은 교육을 바로 이수할 수 있습니다.\n" + url;
+  /* 교육 하나의 안내 문구 — 이 교육 주소 + 모두 같은 '남은 교육 확인' 주소(고정) */
+  const courseText = (c, url) => "[교육 안내] " + c.title + "\n교육 기간: " + span(c.start, c.end) + "\n교육 받기: " + url
+    + "\n\n아직 마치지 않은 다른 교육은 아래 주소에서 이름이나 사번을 넣어 확인하고 바로 이수할 수 있습니다.\n" + learnUrl("");
   function myLinkModal() {
     const url = learnUrl(""), Q = window.SemisQR;
     const copy = async (txt, done) => { try { await navigator.clipboard.writeText(txt); toast(done); } catch (e) { toast("복사하지 못했습니다. 글을 직접 선택해 복사하세요.", true); } };
@@ -596,7 +602,7 @@
         <p class="ln-dim ln-note">문서(PDF · HWPX · DOCX · PPTX · XLSX) · 사진 · 동영상을 올리면 기록부 한 칸 분량으로 자동 정리해 왼쪽에 넣고, 오른쪽에 미리 보여 줍니다. 동영상은 화면 장면의 글 · 자막만 읽습니다(말소리 제외). 다시 만들려면 [AI 요약 만들기].<span class="ln-mdonly"${txt ? " hidden" : ""}> 표는 <span class="mono">| 칸 | 칸 |</span>, 흐름은 <span class="mono">[접수] -&gt; [보고]</span>, 글자색은 글을 고른 뒤 색 단추(<span class="mono">{빨강:글}</span>)로 적습니다.</span></p>
         <div class="ln-mdbar"><span class="ln-fmtw"><span class="ln-fmt-l" id="le-fmt-l">편집 방식</span><span class="ln-fmt" role="group" aria-labelledby="le-fmt-l" data-on="${e.fmt}">${FMTS.map(([k, lb]) => `<button type="button" class="ln-fmt-b" data-lefmt="${k}" aria-pressed="${e.fmt === k}">${lb}</button>`).join("")}</span></span>
           <span class="ln-mdsep" aria-hidden="true"></span>
-          <span class="ln-mdtools" role="toolbar" aria-label="글자 서식"><button type="button" class="ln-mdb" data-md="b"><b>굵게</b></button><span class="ln-mdsep" aria-hidden="true"></span>${MD_BTNS}<button type="button" class="ln-mdb mdc-x" data-md="x">색 지우기</button></span>
+          <span class="ln-mdtools" role="toolbar" aria-label="글자 서식"><button type="button" class="ln-mdb" data-md="b"><b>굵게</b></button><span class="ln-mdsep" aria-hidden="true"></span>${MD_BTNS}<button type="button" class="ln-mdb mdc-x" data-md="x">서식 지우기</button></span>
           <small class="ln-dim ln-txtonly"${txt ? "" : " hidden"}>줄바꿈 · 띄어쓰기 그대로</small></div>
         <div class="ln-ed"><textarea id="le-body" rows="14" maxlength="20000" placeholder="${txt ? TXT_PH : MD_PH}">${esc(e.body)}</textarea>
           <div class="ln-sum ln-prev" id="le-prev" aria-label="미리보기">${prevHTML(e.fmt, e.body)}</div></div>
@@ -614,8 +620,10 @@
       </section>`;
     wireEdit(root);
   }
-  /* 글자 서식 단추 — 고른 글을 **굵게** · {빨강:글} 로 감싼다(여러 줄이면 줄마다, 목록 · 제목 기호는 밖에 두고 표 · 흐름 줄 전체는 건너뜀).
-     고른 글이 없으면 커서가 있는 색 글 하나를 고른 것으로 보고, 그것도 없으면 '글자' 자리를 넣어 골라 둔다. 되돌리기(Ctrl Z)가 되게 insertText 를 먼저 쓴다 */
+  /* 글자 서식 단추 — 고른 글(여러 줄이면 줄마다, 목록 · 제목 기호는 밖에)을 한 덩어리로 보고 굵게 · 색을 켜고 끈다.
+     덩어리는 늘 {색:**글**} 한 모양으로 다시 써서 겹치지 않게 한다(겹친 ** 는 미리보기가 깨짐). 같은 단추를 다시 누르면 끔.
+     고른 글이 서식 표시 바로 안쪽이거나 같은 종류 서식 덩어리의 일부면 그 덩어리 전체로 넓힌다.
+     고른 글이 없으면 커서가 있는 서식 덩어리, 그것도 없으면 '글자' 자리를 넣어 골라 둔다. 되돌리기(Ctrl Z)가 되게 insertText 를 먼저 쓴다 */
   const MD_COLORS = [["빨강", "r"], ["파랑", "b"], ["초록", "g"], ["주황", "o"]];
   const MD_BTNS = MD_COLORS.map(([n, c]) => `<button type="button" class="ln-mdb mdc-${c}" data-md="${n}">${n}</button>`).join("");
   const MD_COLOR_RE = /\{(빨강|파랑|초록|주황):([^{}\n]*)\}/g;
@@ -625,43 +633,112 @@
   const packBody = (fmt, text) => (md() ? md().pack(fmt, text) : String(text || ""));
   const prevHTML = (fmt, text) => (md() ? md().html(packBody(fmt, text)) : esc(text));
   const MD_SKIP = /^\s*\|.*\|\s*$|^\s*\[[^\]\n]{1,40}\](\s*(->|→)\s*\[[^\]\n]{1,40}\]){1,7}\s*$/;
-  function mdColorAt(v, pos) {
-    const a = v.lastIndexOf("\n", pos - 1) + 1, b = v.indexOf("\n", pos), line = v.slice(a, b < 0 ? v.length : b);
+  const MD_CNAME = "빨강|파랑|초록|주황";
+  const MD_CUNIT = new RegExp("^\\{(" + MD_CNAME + "):([\\s\\S]*)\\}$");
+  const isColorUnit = (x) => { const m = MD_CUNIT.exec(x); return !!m && (!/[{}]/.test(m[2]) || isColorUnit(m[2])); };
+  /* 겉 껍질(굵게 · 색 — 겹친 것도) → { t 안 글, b, c } */
+  function fmtPeel(x) {
+    let t = x, b = false, c = "", m;
+    for (let i = 0; i < 16; i++) {
+      if (t.length >= 4 && t.slice(0, 2) === "**" && t.slice(-2) === "**") {
+        const inn = t.slice(2, -2);
+        if (inn.indexOf("**") < 0 || (inn.slice(0, 2) === "**" && inn.slice(-2) === "**") || isColorUnit(inn)) { b = true; t = inn; continue; }
+      }
+      if ((m = MD_CUNIT.exec(t)) && (!/[{}]/.test(m[2]) || isColorUnit(m[2]))) { c = m[1]; t = m[2]; continue; }
+      break;
+    }
+    return { t, b, c };
+  }
+  const stripColor = (x) => { let y = x, z; do { z = y; y = y.replace(MD_COLOR_RE, "$2"); } while (y !== z); return y; };
+  const stripBold = (x) => x.replace(/\*\*([^*\n]+?)\*\*/g, "$1").replace(/\*{2,}/g, "");
+  function fmtBuild(t, b, c, clear) {
+    if (clear) t = stripBold(stripColor(t));
+    if (b) t = stripBold(t);
+    if (c) t = stripColor(t);
+    const o = b ? "**" + t + "**" : t;
+    return c ? "{" + c + ":" + o + "}" : o;
+  }
+  /* 한 줄 안 서식 덩어리 [시작, 끝, 종류 b|c, 안 글 시작, 안 글 끝] */
+  function fmtSpans(v, pos) {
+    const a = v.lastIndexOf("\n", pos - 1) + 1, e = v.indexOf("\n", pos), line = v.slice(a, e < 0 ? v.length : e), out = [];
     let m;
-    MD_COLOR_RE.lastIndex = 0;
-    while ((m = MD_COLOR_RE.exec(line))) { if (a + m.index <= pos && pos <= a + m.index + m[0].length) return [a + m.index, a + m.index + m[0].length]; }
-    return null;
+    const cr = new RegExp("\\{(?:" + MD_CNAME + "):[^{}\\n]*\\}", "g"), br = /\*\*[^*\n]+?\*\*/g;
+    while ((m = cr.exec(line))) { const x0 = a + m.index, x1 = x0 + m[0].length; out.push([x0, x1, "c", x0 + m[0].indexOf(":") + 1, x1 - 1]); }
+    while ((m = br.exec(line))) { const x0 = a + m.index, x1 = x0 + m[0].length; out.push([x0, x1, "b", x0 + 2, x1 - 2]); }
+    return out;
+  }
+  /* 고른 글 바로 바깥의 서식 표시까지 넓힘 — '**' ⋯ '**' · '{빨강:' ⋯ '}' */
+  function fmtGrow(v, s, t) {
+    const cl = new RegExp("\\{(?:" + MD_CNAME + "):$");
+    for (let i = 0; i < 16; i++) {
+      const L = v.slice(Math.max(0, s - 8), s), R = v.slice(t, t + 2);
+      let m;
+      if (L.slice(-2) === "**" && R === "**") { s -= 2; t += 2; continue; }
+      if ((m = cl.exec(L)) && R.charAt(0) === "}") { s -= m[0].length; t += 1; continue; }
+      break;
+    }
+    return [s, t];
   }
   function mdApply(ta, kind, txtMode) {
     const v = ta.value;
     let s = ta.selectionStart, t = ta.selectionEnd;
-    if (s === t) { const sp = mdColorAt(v, s); if (sp && kind !== "b") { s = sp[0]; t = sp[1]; } }
-    const sel = v.slice(s, t), strip = (x) => x.replace(MD_COLOR_RE, "$2");
-    let out, f = s, g;
-    if (kind === "x") {
-      if (!sel) { toast("색을 지울 글을 고르세요."); return; }
-      out = strip(sel);
-    } else {
-      const a = kind === "b" ? "**" : "{" + kind + ":", b = kind === "b" ? "**" : "}";
-      const base = kind === "b" ? sel : strip(sel);
-      const bm = kind === "b" && /^\*\*([^*\n]+)\*\*$/.exec(base);
-      if (bm) out = bm[1];   // 이미 굵게면 풂
-      else if (!base.trim()) { out = a + "글자" + b; f = s + a.length; g = f + 2; }
-      else out = base.split("\n").map(x => {
-        if (!txtMode && MD_SKIP.test(x)) return x;
-        const m = /^(\s*(?:#{2,}\s+|[-*•·]\s+|\d{1,2}[.)]\s+)?)(.*?)(\s*)$/.exec(x);
-        return m[2] ? m[1] + a + m[2] + b + m[3] : x;
-      }).join("\n");
-      if (out === sel) { toast("표 · 흐름 줄 전체에는 넣을 수 없습니다. 칸 안의 글만 고르세요."); return; }
+    const nl = v.indexOf("\n", s), oneLine = nl < 0 || nl >= t;
+    if (s === t) {
+      const sp = fmtSpans(v, s).filter(x => x[0] <= s && s <= x[1]).sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0];
+      if (sp) [s, t] = fmtGrow(v, sp[0], sp[1]);
+      else if (kind === "x") { toast("서식을 지울 글을 고르세요."); return; }
+      else {
+        const a = kind === "b" ? "**" : "{" + kind + ":", b = kind === "b" ? "**" : "}";
+        mdPut(ta, v, s, t, a + "글자" + b, s + a.length, s + a.length + 2);
+        return;
+      }
+    } else if (oneLine && v.slice(s, t).trim()) {
+      [s, t] = fmtGrow(v, s, t);
+      /* 고른 범위는 덩어리를 통째로 품거나 덩어리 안 글 속에 있어야 한다 — 표시를 가로지르면 그 덩어리까지 넓혀 반쪽 표시가 남지 않게 */
+      for (let i = 0, moved = true; moved && i < 8; i++) {
+        moved = false;
+        fmtSpans(v, s).forEach(x => {
+          const over = x[0] < t && s < x[1], whole = s <= x[0] && t >= x[1], inner = s >= x[3] && t <= x[4];
+          if (over && !whole && !inner) { s = Math.min(s, x[0]); t = Math.max(t, x[1]); moved = true; }
+        });
+        if (moved) [s, t] = fmtGrow(v, s, t);
+      }
+      /* 같은 종류 서식 덩어리의 일부만 골랐으면 그 덩어리로(굵게 안 굵게 · 색 안 색은 미리보기가 깨짐) */
+      const want = kind === "b" ? "b" : kind === "x" ? "" : "c";
+      const en = fmtSpans(v, s).filter(x => x[0] <= s && t <= x[1] && (x[1] - x[0]) > (t - s) && (!want || x[2] === want))
+        .sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0];
+      if (en) [s, t] = fmtGrow(v, en[0], en[1]);
     }
-    if (out.length - sel.length + v.length > 20000) { toast("교육 내용이 너무 깁니다.", true); return; }
+    const sel = v.slice(s, t), lines = sel.split("\n");
+    const segs = lines.map(x => {
+      if (!txtMode && MD_SKIP.test(x)) return null;
+      const m = /^(\s*(?:#{2,}\s+|[-*•·]\s+|\d{1,2}[.)]\s+)?)(.*?)(\s*)$/.exec(x);
+      return m && m[2] ? { pre: m[1], post: m[3], f: fmtPeel(m[2]) } : null;
+    });
+    const live = segs.filter(Boolean);
+    if (!live.length) { toast(txtMode ? "서식을 넣을 글을 고르세요." : "표 · 흐름 줄 전체에는 넣을 수 없습니다. 칸 안의 글만 고르세요."); return; }
+    const allB = live.every(g => g.f.b), allC = live.every(g => g.f.c === kind);
+    const out = lines.map((x, i) => {
+      const g = segs[i];
+      if (!g) return x;
+      const f = g.f;
+      const body = kind === "x" ? fmtBuild(f.t, false, "", true)
+        : kind === "b" ? fmtBuild(f.t, !allB, f.c, false)
+        : fmtBuild(f.t, f.b, allC ? "" : kind, false);
+      return g.pre + body + g.post;
+    }).join("\n");
+    if (out === sel) { toast(kind === "x" ? "지울 서식이 없습니다." : "바뀐 것이 없습니다."); return; }
+    mdPut(ta, v, s, t, out, s, s + out.length);
+  }
+  function mdPut(ta, v, s, t, out, f, g) {
+    if (out.length - (t - s) + v.length > 20000) { toast("교육 내용이 너무 깁니다.", true); return; }
     const want = v.slice(0, s) + out + v.slice(t);
     ta.focus();
     ta.setSelectionRange(s, t);
     let ok = false;
     try { ok = !!(document.execCommand && document.execCommand("insertText", false, out)); } catch (e) { ok = false; }
     if (!ok || ta.value !== want) ta.value = want;
-    ta.setSelectionRange(f, g == null ? s + out.length : g);
+    ta.setSelectionRange(f, g);
     ta.dispatchEvent(new Event("input", { bubbles: true }));
   }
   function pullForm(root) {

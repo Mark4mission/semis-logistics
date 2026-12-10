@@ -176,7 +176,8 @@ html.ln-signing, html.ln-signing body { overscroll-behavior: none; }
 .ln-done h1 { font-size: 1.6rem; letter-spacing: -.02em; }
 .ln-done p { margin-top: 8px; color: var(--text-2); }
 .ln-done .mono { color: var(--text); }
-.ln-cert { margin-top: 20px; }
+.ln-cert { text-align: center; }
+.ln-cert h2 { text-align: left; }
 .ln-cert img { display: block; width: 100%; max-width: 300px; height: auto; margin: 0 auto 14px; border-radius: 10px; box-shadow: 0 2px 14px rgba(0,0,0,.12); -webkit-touch-callout: default; }
 .ln-err { text-align: center; padding: 40px 22px; }
 .ln-err h1 { font-size: 1.25rem; margin-bottom: 8px; }
@@ -280,3 +281,10 @@ html.ln-signing, html.ln-signing body { overscroll-behavior: none; }
 .ln-me-emp .mono { display: block; font-size: 1.05rem; font-weight: 600; color: var(--text); }
 #ln-me-not { margin-top: 6px; }
 .ln-tomy { margin-top: 14px; }
+
+/* 완료 화면 — 다음 교육 */
+.ln-next { display: flex; flex-direction: column; gap: 10px; }
+.ln-go svg { margin-right: -6px; }
+.ln-btn .ln-spin.sm { width: 16px; height: 16px; border-width: 2px; }
+.ln-next-msg { text-align: center; font-size: .95rem; color: var(--text-2); padding: 2px 8px; }
+.ln-next .ln-tomy { align-self: center; }
