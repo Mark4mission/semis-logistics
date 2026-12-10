@@ -12233,7 +12233,7 @@ function makeServer(opts = {}) {
       const au = by(ap, "a:" + W.tkey("[수검] 서울지방항공청 정기점검"));
       eq(au.t0 + " (" + au.st0 + ")", "서울지방항공청 정기점검 수검 (res)");
       eq(au.d0, "□ (일시): 12월 1일(화) ~ 12월 2일(수)\n□ (장소): 화물터미널 B동\n□ (기관): 서울지방항공청 · 정기점검\n□ (결과): 시정조치 1 · 개선권고 2 (조치 완료 1/3)");
-      eq(JSON.stringify(au.viz), '{"k":"bars","title":"지적 사항","sub":"조치 완료 1/3","rows":[{"label":"시정조치","v":1},{"label":"개선권고","v":2}]}');
+      eq(JSON.stringify(au.viz), '{"k":"split","title":"지적 사항","sub":"조치 완료 1/3","rows":[{"label":"시정조치","v":1},{"label":"개선권고","v":2}]}', "구성 = 나눈 막대");
       ok(!au.facts.some(f => /장소: 화물터미널/.test(f)), "메모의 장소 줄은 장소와 겹치므로 뺌");
       const mn = by(ap, "a:" + W.tkey("보안장비 협의회"));
       eq(mn.d0, "□ (일시): 12월 3일(목) 14:00\n□ (결정): 실화물 부하 전력 테스트를 인씨스와 협의해 진행 외 1건");
@@ -12264,27 +12264,59 @@ function makeServer(opts = {}) {
       eq(by(ac, "sld").viz.days.map(c => c.st).slice(0, 3).join(), "none,wait,wait", "오늘 · 앞날 = 기다림(누락 아님)");
       const ln = by(ac, "ln:c1");
       eq(ln.t0 + "|" + ln.d0 + "|" + ln.st0, "위험물 취급 교육 전파|□ (기간): 12월 7일(월) ~ 12월 18일(금)\n□ (이수): 3/4명 (75%)|prog");
-      eq(JSON.stringify(ln.viz), '{"k":"pct","title":"교육 이수","sub":"3/4명","ok":3,"n":4}');
+      eq(JSON.stringify(ln.viz), '{"k":"meter","title":"교육 이수","sub":"3/4명","ok":3,"n":4}', "비율 하나 = 큰 숫자 + 막대");
       const svg = W.vizSVG(au.viz) + W.vizSVG(sld.viz) + W.vizSVG(ln.viz);
       ok(/role="img"/.test(svg) && /aria-label="지적 사항 조치 완료 1\/3 — 시정조치 1, 개선권고 2"/.test(svg) && /75%/.test(svg) && /✕/.test(svg) && !/<script/i.test(svg), "표 · 그래프 SVG(이름 · 값 이름표)");
-      ok(!W.vizSVG({ k: "bars", title: "<b>", rows: [{ label: "<i>", v: 1 }] }).includes("<b>"), "글자 이스케이프");
+      ok(!W.vizSVG({ k: "rank", title: "<b>", rows: [{ label: "<i>", v: 1 }] }).includes("<b>"), "글자 이스케이프");
       const t0 = makeEnv(); loginAs(t0, "manager"); t0.w.SemisWeekly.setToday("2026-12-07"); WK_FX(t0);
       ok(!t0.w.SemisWeekly.autoItems("2026-11-29", "2026-12-05", "prev").some(x => /^t:/.test(x.key)), "할 일을 못 쓰는 계정은 할 일 원천 없음");
       eq(e.errors.length + t0.errors.length, 0, e.errors.concat(t0.errors).join("|")); e.w.close(); t0.w.close();
+    });
+
+    t("WK11 표 · 그래프: 자료 성격별 모양(순위 = 가로 막대 · 구성 = 나눈 막대 · 비율 = 큰 숫자 + 막대 · 요일 칸) · 높이는 내용만큼(낮게) · 글자는 본문보다 작게 · 좁은 칸 건수는 범례로 · 넷 넘으면 '기타' · 표만 있으면 띠 행도 낮게(사진 있으면 6행) · 안전 → 보안 → 기타", () => {
+      const e = wkEnv("hq", { fx: true, sl: true, ln: true, today: "2026-12-07" }); const W = e.w.SemisWeekly;
+      const ap = W.autoItems("2026-11-29", "2026-12-05", "prev"), ac = W.autoItems(WK, "2026-12-12", "cur");
+      const by = (l, k) => { const x = l.find(y => y.key === k); if (!x) throw new Error("없음 " + k); return x; };
+      const zs = [by(ac, "g:spb").viz, by(ap, "a:" + W.tkey("[수검] 서울지방항공청 정기점검")).viz, by(ap, "a:" + W.tkey("현장 안전점검")).viz, by(ac, "ln:c1").viz, by(ap, "sld").viz];
+      eq(zs.map(z => z.k).join(), "rank,split,split,meter,days", "자료 성격별 모양");
+      eq(zs.map(z => W.vizDims(z).w + "x" + W.vizDims(z).h).join(), "200x62,200x66,200x80,200x58,200x74", "높이 = 내용만큼(예전 240x144)");
+      zs.forEach(z => {
+        const svg = W.vizSVG(z), fs = Array.from(svg.matchAll(/font-size="([\d.]+)"/g)).map(m => +m[1]);
+        ok(fs.length && fs.every(f => f <= 11 || (z.k === "meter" && f === 16)), z.k + " 글자 " + fs.join());
+        ok(svg.includes('width="200" height="' + W.vizDims(z).h + '"') && /role="img"/.test(svg) && /<title>/.test(svg) === (z.k !== "meter"), z.k + " 크기 · 이름 · 마우스 올림");
+      });
+      const sp = W.vizSVG({ k: "split", title: "지적", rows: [{ label: "가", v: 20 }, { label: "나", v: 1 }] });
+      ok(/>20<\/text>/.test(sp) && />나 1<\/text>/.test(sp) && />가<\/text>/.test(sp), "좁은 칸 건수는 범례로");
+      ok(W.vizSVG({ k: "split", title: "y", rows: [1, 2, 3, 4].map(v => ({ label: "x" + v, v: 5 })) }).includes('fill="#0b0b0b"'), "노랑 칸 글자는 진한 색");
+      eq(JSON.stringify(W.vzFold([1, 5, 3, 2, 4].map((v, i) => ({ label: "x" + i, v })), 4).map(r => r.label + r.v)), '["x15","x44","x23","기타3"]', "넷 넘으면 큰 셋 + 기타");
+      ok(!W.vizSVG({ k: "rank", title: "r", rows: [{ label: "a", v: 3 }, { label: "b", v: 0 }] }).includes(">b<"), "0 은 그리지 않음");
+      const rep = W.report(WK), it = (k) => rep.prev.items.find(x => x.key === k);
+      eq(W.figRows(it("a:" + W.tkey("[수검] 서울지방항공청 정기점검"))) + "|" + W.figRows(it("a:" + W.tkey("현장 안전점검"))), "3|6", "표만 = 3행 · 사진 = 6행");
+      eq(rep.prev.secs.map(s => s.id).join() + "|" + rep.secIds.join(), "saf,sec,etc|saf,sec", "안전 → 보안 → 기타");
+      const h = W.reportHTML(WK);
+      ok(h.indexOf("[안전]") < h.indexOf("[보안]") && h.includes(".fv svg { display: block; width: 44mm; height: auto;") && h.includes(".fg.fv { flex: 0 0 auto; }") && /\.figs \{ display: flex; flex-wrap: wrap;/.test(h), "인쇄 — 순서 · 표 폭 44mm(줄이지 않고 다음 줄로)");
+      const media = new Map();
+      ["prev", "cur"].forEach(c => rep[c].items.forEach(x => { if (x.inc && x.figOn) x.figs.forEach(f => media.set(f, f.k === "viz" ? { data: new Uint8Array([1]), ext: "png", w: W.vizDims(f.viz).w, h: W.vizDims(f.viz).h } : { data: new Uint8Array([2]), ext: "jpeg", w: 190, h: 144 })); }));
+      const dr = W.bookParts(rep, media).find(p => p.name === "xl/drawings/drawing1.xml").text;
+      ok(dr.includes('cx="' + 200 * 9525 + '" cy="' + 66 * 9525 + '"'), "엑셀 표 = 200x66");
+      go(e, "weekly");
+      const sv = qa(e, "#wk-sheet .wk-fv svg");
+      ok(sv.length >= 1 && sv.every(x => x.getAttribute("width") === "200" && +x.getAttribute("height") <= 92), "화면 표 크기 그대로(늘리지 않음)");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
     t("WK03 상태 · 선별 · 한 장: 제목 끝 괄호(자동 · 고침 · 숨김) · 칸마다 5개 · 분류마다 하나 · 중요도 낮음 · 꼭 넣기 · 빼기 · 옛 '빼기'(c off) · 이어받은 상태는 다시 계산 · A4 한 장(그림 → 항목 순으로 줄임 · 꼭 넣은 것만으로 넘치면 표시)", () => {
       const e = wkEnv("hq", { fx: true, today: "2026-12-07" }); const W = e.w.SemisWeekly;
       let rep = W.report(WK);
       eq(rep.prev.secs.map(s => s.label + ":" + s.items.map(x => x.t + "(" + x.st + ")").join("/")).join(" | "),
-        "보안:서울지방항공청 정기점검 수검(res)/보안 감독 대비 자체 점검표 작성(done)/보안장비 협의회(res)/CCTV 사각지대 개선 견적 받기(late) | 안전:현장 안전점검(res) | 기타:", "전주 — 중요도 순");
+        "안전:현장 안전점검(res) | 보안:서울지방항공청 정기점검 수검(res)/보안 감독 대비 자체 점검표 작성(done)/보안장비 협의회(res)/CCTV 사각지대 개선 견적 받기(late) | 기타:", "전주 — 안전 · 보안 · 기타 순, 분류 안은 중요도 순");
       eq(rep.cur.secs.map(s => s.label + ":" + s.items.map(x => x.t + "(" + x.st + ")").join("/")).join(" | "),
-        "보안:항공보안 감독 대비 회의(plan)/ACC3 인증 갱신 서류 제출(plan)/위해물품 적발 사례 공유(plan)/TSA 화물보안 실사 준비(plan) | 안전:리튬배터리 화재 대응 훈련(plan) | 기타:", "금주 — 분류마다 하나 먼저");
+        "안전:리튬배터리 화재 대응 훈련(plan) | 보안:항공보안 감독 대비 회의(plan)/ACC3 인증 갱신 서류 제출(plan)/위해물품 적발 사례 공유(plan)/TSA 화물보안 실사 준비(plan) | 기타:", "금주 — 분류마다 하나 먼저");
       eq(rep.cur.out.map(x => x.t + ":" + x.out).join("|"), "인천공항경찰대 K-9 합동 순찰:칸마다 5개까지|특별보안검색:칸마다 5개까지|앱 개선 회의:중요도 낮음|파트장 연차:근태 · 개인 일정", "넣지 않은 항목 · 사유");
-      eq(rep.secIds.join(), "sec,saf", "빈 기타는 줄 없음");
+      eq(rep.secIds.join(), "saf,sec", "빈 기타는 줄 없음 · 안전 먼저");
       ok(rep.rows.length <= W.PAGE_ROWS && !rep.over, "한 장");
       const r1 = rep.rows.find(r => r.k === "body" && r.l.k === "title");
-      eq(r1.l.x + "|" + r1.l.st, " 1. 서울지방항공청 정기점검 수검 (결과)|res", "제목 끝 괄호");
+      eq(r1.l.x + "|" + r1.l.st, " 1. 현장 안전점검 (결과)|res", "제목 끝 괄호");
       const k9 = K(e, "인천공항경찰대 K-9 합동 순찰"), app = K(e, "앱 개선 회의"), acc = "t:t3";
       W.setItem(WK, "cur", k9, { sel: 1, s: "hold" });
       W.setItem(WK, "cur", acc, { s: "none" });
@@ -12338,7 +12370,7 @@ function makeServer(opts = {}) {
       ok(!q(e, "#wk-reset") && !q(e, ".wk-over"), "저장 전 되돌리기 없음 · 한 장");
       eq(q(e, ".wk-range").textContent, "2026. 12. 6.(일) ~ 12. 12.(토)"); ok(!q(e, "#wk-today"), "이번 주");
       eq(qa(e, ".wk-hdr .wk-c").map(x => x.textContent.trim()).join("|"), "전주 실시 사항 (11월 29일 ~ 12월 5일)|금주 계획 사항 (12월 6일 ~ 12월 12일)");
-      eq(qa(e, ".wk-body").map(r => r.dataset.sec).join(","), "sec,saf", "분류 줄");
+      eq(qa(e, ".wk-body").map(r => r.dataset.sec).join(","), "saf,sec", "분류 줄(안전 먼저)");
       eq(qa(e, '.wk-body[data-sec="sec"] [data-col="prev"] .wk-it').length, 4);
       const t1 = q(e, '.wk-body[data-sec="sec"] [data-col="prev"] .wk-t');
       eq(t1.textContent.replace(/\s+/g, ""), "1.서울지방항공청정기점검수검(결과)"); ok(q(e, '.wk-body[data-sec="sec"] [data-col="prev"] .wk-st.wk-st-res'), "상태 색");
@@ -12400,7 +12432,7 @@ function makeServer(opts = {}) {
       clickOk(e);
       const ov2 = e.S.data.weeklyReports[WK].prev.ov[mk];
       ok(/참석/.test(ov2.d) && ov2.img.length === 1 && /weekly\/up_1\.jpg$/.test(ov2.img[0].url) && ov2.o === 10, JSON.stringify(ov2));
-      eq(W.report(WK).prev.secs[0].items[0].key, mk, "맨 위로");
+      eq(W.report(WK).prev.secs.find(x => x.id === "sec").items[0].key, mk, "맨 위로");
       q(e, `.wk-it[data-wki="prev|${mk}"]`).click();
       ok(q(e, '#modal-box [data-act="restore"]'), "자동 문장으로"); q(e, '#modal-box [data-act="restore"]').click();
       ok(!("d" in e.S.data.weeklyReports[WK].prev.ov[mk]) && e.S.data.weeklyReports[WK].prev.ov[mk].img.length === 1, "문장만 되돌림(그림 그대로)");
@@ -12474,7 +12506,7 @@ function makeServer(opts = {}) {
     await ta("WK07 엑셀: 시트 KF · 원본 열 너비 · 행마다 A:P / Q:AF 병합 · 파트 A:AF · 머리 분홍 · 파트 연보라 · 굵게 · 제목 끝 상태만 상태 색(글자 묶음) · 앞 공백 보존 · 그림 띠 6행 · 그림(사진 JPEG · 표 PNG) 자리 · 마지막 줄 아래 선 · 인쇄 영역 · 제목 행 · A4 세로 57% · ZIP(그림을 못 그리는 곳은 글만)", async () => {
       const e = wkEnv("hq", { fx: true, today: "2026-12-07" }); const W = e.w.SemisWeekly;
       const rep = W.report(WK), rows = rep.rows;
-      eq(rows[0].k + rows[1].k, "hdrpart"); eq(rows[2].l.x + "|" + rows[2].r.x, " [보안]| [보안]");
+      eq(rows[0].k + rows[1].k, "hdrpart"); eq(rows[2].l.x + "|" + rows[2].r.x, " [안전]| [안전]", "안전 → 보안 → 기타");
       const parts = W.bookParts(rep);
       eq(parts.map(p => p.name).join(","), "[Content_Types].xml,_rels/.rels,xl/workbook.xml,xl/_rels/workbook.xml.rels,xl/styles.xml,xl/worksheets/sheet1.xml", "그림 없이");
       const sh = parts[5].text, st = parts[4].text, wb = parts[2].text;
@@ -12494,7 +12526,7 @@ function makeServer(opts = {}) {
       ok(/<bottom style="thin">/.test(bds[S("A" + rows.length)[2]]), "마지막 줄 아래 선");
       const figRows = rows.map((r, i) => ({ r, i })).filter(x => x.r.k === "body" && ((x.r.l.k === "fig" && x.r.l.n === 0) || (x.r.r.k === "fig" && x.r.r.n === 0)));
       eq(figRows.length, 3, "그림 띠: 수검 표 · 안전점검(사진 2 + 표) · 감독 회의 사진");
-      eq(rows.filter(r => r.k === "body" && r.l.k === "fig").length, 12, "전주 칸 띠 2개 × 6행");
+      eq(rows.filter(r => r.k === "body" && r.l.k === "fig").length, 9, "전주 칸 띠 — 사진 있는 안전점검 6행 + 표만 있는 수검 3행");
       const media = new Map();
       ["prev", "cur"].forEach(c => rep[c].items.forEach(it => { if (it.inc && it.figOn) it.figs.forEach((f, j) => media.set(f, { data: new Uint8Array([j + 1, 2, 3]), ext: f.k === "viz" ? "png" : "jpeg", w: f.k === "viz" ? 240 : 190, h: 144 })); }));
       const p2 = W.bookParts(rep, media);
@@ -12504,10 +12536,10 @@ function makeServer(opts = {}) {
       ok(p2.find(p => p.name === "xl/worksheets/sheet1.xml").text.includes('<drawing r:id="rId1"/></worksheet>') && p2.some(p => p.name === "xl/worksheets/_rels/sheet1.xml.rels"), "시트 → 그림");
       const anc = Array.from(dr.matchAll(/<xdr:from><xdr:col>(\d+)<\/xdr:col><xdr:colOff>(\d+)<\/xdr:colOff><xdr:row>(\d+)<\/xdr:row>/g)).map(m => [+m[1], +m[2], +m[3]]);
       eq(anc.length, 5);
-      eq(anc.map(a => a[0] + "@" + a[2]).join(), ["17@" + figRows[0].i, "1@" + figRows[1].i, "1@" + figRows[2].i, anc[3][0] + "@" + figRows[2].i, anc[4][0] + "@" + figRows[2].i].join(), "띠 첫 행 — 금주 감독 회의 사진(R) · 전주 수검 표(B) · 안전점검 셋");
-      ok(anc[1][1] === 0 && anc[2][1] === 0 && anc[4][0] > anc[3][0] && anc[3][0] > 1, "왼칸 B 부터 · 옆으로");
+      eq(anc.map(a => a[0] + "@" + a[2]).join(), ["1@" + figRows[0].i, anc[1][0] + "@" + figRows[0].i, anc[2][0] + "@" + figRows[0].i, "17@" + figRows[1].i, "1@" + figRows[2].i].join(), "띠 첫 행 — 전주 안전점검 셋(B~) · 금주 감독 회의 사진(R) · 전주 수검 표(B)");
+      ok(anc[0][1] === 0 && anc[4][1] === 0 && anc[2][0] > anc[1][0] && anc[1][0] > 1, "왼칸 B 부터 · 옆으로");
       ok(/descr="지적 유형"/.test(dr) && /cx="1428750"/.test(dr), "세 장이면 사진 폭 150px");
-      ok(dr.includes('r:embed="rId1"') && p2.find(p => p.name === "xl/drawings/_rels/drawing1.xml.rels").text.includes('Target="../media/image1.jpeg"') && p2.some(p => p.name === "xl/media/image2.png"), "그림 관계");
+      ok(dr.includes('r:embed="rId1"') && p2.find(p => p.name === "xl/drawings/_rels/drawing1.xml.rels").text.includes('Target="../media/image1.jpeg"') && p2.some(p => p.name === "xl/media/image3.png"), "그림 관계");
       const u8 = await W.xlsxBytes(WK);
       const ents = await e.w.SemisHwpx.unzip(u8);
       eq(ents.map(x => x.name).join(","), parts.map(p => p.name).join(","), "ZIP(그림을 못 그리는 곳 = 글만)");

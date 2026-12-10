@@ -16,7 +16,7 @@
   const TITLE = "주간업무보고";
   const PART = "안전보안파트";
   const FOLDER = "weekly";
-  const SECS = [{ id: "sec", label: "보안" }, { id: "saf", label: "안전" }, { id: "etc", label: "기타" }];
+  const SECS = [{ id: "saf", label: "안전" }, { id: "sec", label: "보안" }, { id: "etc", label: "기타" }];
   const SEC_IDS = SECS.map(s => s.id);
   const COLS = [{ id: "prev", label: "전주 실시 사항", short: "전주 실시" }, { id: "cur", label: "금주 계획 사항", short: "금주 계획" }];
   const NONE_LINE = "    - 해당 없음";
@@ -31,6 +31,7 @@
   const PAGE_ROWS = 72;
   const FIG_ROWS = 6;            // 그림 · 표 띠 = 6행(108pt)
   const FIG_PX = 144;            // 띠 높이(px, 96dpi)
+  const ROW_PX = 24;             // 엑셀 한 행(18pt)
   const MIN_SCORE = 0;           // 이보다 낮은 항목(회색 · 반복 · 일상 점검)은 자리가 남아도 넣지 않는다 — 칸이 비면 하나는 넣는다
   const SEC_SCORE = 10;          // 분류마다 하나를 먼저 넣는 문턱(이보다 낮으면 다른 분류의 중요한 항목이 먼저)
   /* 분류 낱말 — 제목은 2점, 메모는 1점(최대 2점). 같으면 분야별 담당(접수 카운터) → 제목에서 먼저 나온 쪽 */
@@ -305,7 +306,7 @@
         evs.forEach(e => { const a = clean(String(e.title || "").replace(/^\[특별보안검색\]\s*/, "")) || "기타"; by.set(a, (by.get(a) || 0) + uniq.filter(o => o.e === e).length); });
         const rows = Array.from(by.entries()).sort((x, y) => y[1] - x[1]).map(([label, v]) => ({ label, v }));
         put(b, col === "prev" ? "실적" : "예정", uniq.length + "건 — " + rows.map(r => r.label + " " + r.v).join(" · "), true);
-        if (rows.length >= 2) b.viz = { k: "bars", title: "대리점별", sub: uniq.length + "건", rows: rows.slice(0, 4) };
+        if (rows.length >= 2) b.viz = { k: "rank", title: "대리점별", sub: uniq.length + "건", rows: rows.slice(0, 4) };
         b.bonus += 6 + Math.min(6, uniq.length * 2);
       }
       /* 수검 · 지적 조치(수검 대응 센터 연동 일정) */
@@ -326,7 +327,7 @@
             const cnt = Object.keys(FT).map(k => ({ label: FT[k], v: fs.filter(f => f.type === k).length })).filter(r => r.v);
             const dn = fs.filter(f => f.status === "done").length;
             put(b, "결과", cnt.map(r => r.label + " " + r.v).join(" · ") + " (조치 완료 " + dn + "/" + fs.length + ")", true);
-            b.viz = { k: "bars", title: "지적 사항", sub: "조치 완료 " + dn + "/" + fs.length, rows: cnt };
+            b.viz = { k: "split", title: "지적 사항", sub: "조치 완료 " + dn + "/" + fs.length, rows: vzFold(cnt, 4) };
             b.res = true;
           }
         }
@@ -385,7 +386,7 @@
   function safeFacts(b, s) {
     if (s.n) put(b, "지적", s.n + "건 — " + s.rows.slice(0, 3).map(r => r.label + " " + r.v).join(", "), true);
     put(b, "조치", "완료 " + s.fixed + "건" + (s.open ? " · 진행 " + s.open + "건" : ""), true);
-    if (s.rows.length) b.viz = { k: "bars", title: "지적 유형", sub: "조치 완료 " + s.fixed + "건", rows: s.rows.slice(0, 4) };
+    if (s.rows.length) b.viz = { k: "split", title: "지적 유형", sub: "조치 완료 " + s.fixed + "건", rows: vzFold(s.rows, 4) };
     s.pics.forEach(p => { if (!b.pics.some(x => x.url === p.url)) b.pics.push(p); });
     b.res = true; b.bonus += 6;
   }
@@ -483,7 +484,7 @@
       if (m && +m[2]) {
         const okN = +m[1], n = +m[2];
         put(b, "이수", okN + "/" + n + "명 (" + Math.round(okN / n * 100) + "%)", true);
-        b.viz = { k: "pct", title: "교육 이수", sub: okN + "/" + n + "명", ok: okN, n };
+        b.viz = { k: "meter", title: "교육 이수", sub: okN + "/" + n + "명", ok: okN, n };
       }
       b.st0 = x.done ? "done" : x.start <= today && today <= x.end ? "prog" : col === "prev" ? (x.end > to ? "prog" : "done") : "plan";
       b.bonus += 4;
@@ -595,7 +596,7 @@
   }
   function secsShown(vp, vc) {
     const s = SEC_IDS.filter(id => [vp, vc].some(v => v.secs.find(x => x.id === id).items.length));
-    return s.length ? s : ["sec", "saf"];
+    return s.length ? s : ["saf", "sec"];
   }
   /* 한 장을 넘으면: ① 하위(셋째 뒤) 항목의 그림 ② 중요도 낮은 항목(분류마다 하나는 남김) ③ 남은 그림 ④ 분류 마지막 항목 순으로 줄인다 — 꼭 넣기는 그대로 */
   function fitPage(rep) {
@@ -768,7 +769,7 @@
       const tl = wrap(" " + (i + 1) + ". " + titleText(it));
       tl.forEach((x, j) => out.push({ k: "title", x, st: j === tl.length - 1 ? it.st : "" }));
       detailLines(it.d).forEach(l => { if (!l) out.push({ k: "blank", x: "" }); else wrap(l).forEach(x => out.push({ k: "line", x })); });
-      if (it.figOn) for (let n = 0; n < FIG_ROWS; n++) out.push({ k: "fig", x: "", it, n });
+      if (it.figOn) for (let n = 0, m = figRows(it); n < m; n++) out.push({ k: "fig", x: "", it, n });
       out.push({ k: "blank", x: "" });
     });
     return out;
@@ -785,43 +786,88 @@
     return rows;
   }
 
-  /* ── 표 · 그래프(작은 그림, SVG) — 화면 · 인쇄는 그대로, 엑셀은 PNG 로 ──
-     막대 = 한 계열(파랑 · 값 이름표), 일일 점검 = 요일 칸(기록 ✓ 초록 · 누락 ✕ 빨강 · 해당 없음 –), 이수율 = 큰 숫자 + 막대 */
-  const VZ = { W: 240, H: 144, bar: "#257de0", track: "#e8ebef", ok: "#0aac23", miss: "#dc3c3d", none: "#eef0f3", ink: "#1f2937", ink2: "#4b5563", line: "#d0d7de",
+  /* ── 표 · 그래프(작은 그림, SVG) — 화면 · 인쇄는 그대로, 엑셀은 PNG 로. 자료 성격으로 모양을 고른다 ──
+     rank = 순위 비교(가로 막대 · 한 색) · split = 한 묶음의 구성(나눈 막대 · 칸 안 건수 + 범례) · meter = 비율 하나(큰 숫자 + 막대)
+     · days = 요일 칸(기록 ✓ 초록 · 누락 ✕ 빨강 · 해당 없음 –). 글자는 본문보다 작게, 높이는 내용만큼 */
+  const VZ = { W: 200, bar: "#257de0", track: "#cce3fd", ok: "#0aac23", miss: "#dc3c3d", none: "#eef0f3", ink: "#191919", ink2: "#666666", line: "#d9dde3",
+    cat: ["#257de0", "#f47230", "#00b894", "#f2a600"], catInk: ["#ffffff", "#ffffff", "#ffffff", "#0b0b0b"],
     font: "'Malgun Gothic','맑은 고딕','Apple SD Gothic Neo','Noto Sans KR',sans-serif" };
+  const VZ_TOP = 24;
+  const vzRows = (z) => arrOf(z.rows).filter(r => r && r.v > 0).slice(0, 4);
+  function vizDims(z) {
+    const n = vzRows(z).length;
+    const h = z.k === "rank" ? VZ_TOP + n * 16 + 6
+      : z.k === "split" ? 50 + Math.ceil(Math.max(1, n) / 2) * 14 + 2
+      : z.k === "meter" ? 58
+      : z.k === "days" ? 74 : 48;
+    return { w: VZ.W, h };
+  }
+  /* 4개를 넘는 구성은 넷째부터 '기타'로 합친다 */
+  function vzFold(rows, k) {
+    const xs = arrOf(rows).filter(r => r && r.v > 0);
+    if (xs.length <= k) return xs;
+    xs.sort((a, b) => b.v - a.v);
+    return xs.slice(0, k - 1).concat([{ label: "기타", v: xs.slice(k - 1).reduce((s, r) => s + r.v, 0) }]);
+  }
   function vizSVG(z) {
-    const { W, H } = VZ;
-    const tx = (x, y, s, o) => `<text x="${x}" y="${y}" font-size="${(o && o.size) || 13}"${o && o.bold ? ' font-weight="700"' : ""}${o && o.end ? ' text-anchor="end"' : o && o.mid ? ' text-anchor="middle"' : ""} fill="${(o && o.fill) || VZ.ink}">${esc(s)}</text>`;
+    const { W } = VZ, H = vizDims(z).h;
+    const tx = (x, y, s, o) => `<text x="${x}" y="${y}" font-size="${(o && o.size) || 10}"${o && o.bold ? ' font-weight="700"' : ""}${o && o.end ? ' text-anchor="end"' : o && o.mid ? ' text-anchor="middle"' : ""} fill="${(o && o.fill) || VZ.ink}">${esc(s)}</text>`;
+    const short = (s, n) => { const t = String(s).replace(/\s*·\s*/g, "·"); return t.length > n ? t.slice(0, n) + "…" : t; };
     let body = "", aria = z.title + (z.sub ? " " + z.sub : "");
-    if (z.k === "bars") {
-      const rows = arrOf(z.rows).slice(0, 4), max = Math.max(1, ...rows.map(r => r.v));
-      const rh = Math.min(28, 100 / Math.max(1, rows.length)), x0 = 92, bw = 112;
+    if (z.k === "rank") {
+      const rows = vzRows(z), max = Math.max(1, ...rows.map(r => r.v)), x0 = 72, bw = 96;
       rows.forEach((r, i) => {
-        const y = 38 + i * rh, w = Math.max(3, Math.round(bw * r.v / max));
-        const lb = String(r.label).replace(/\s*·\s*/g, "·");
-        const lb2 = lb.length > 6 ? lb.slice(0, 6) + "…" : lb;
-        body += `<g><title>${esc(r.label + " " + r.v)}</title>${tx(10, y + rh / 2 + 5, lb2, { fill: VZ.ink2 })}<rect x="${x0}" y="${y + rh / 2 - 7}" width="${w}" height="14" rx="2" fill="${VZ.bar}"/>${tx(x0 + w + 5, y + rh / 2 + 5, String(r.v), { bold: true })}</g>`;
+        const y = VZ_TOP + i * 16, w = Math.max(3, Math.round(bw * r.v / max));
+        body += `<g><title>${esc(r.label + " " + r.v)}</title>${tx(8, y + 11, short(r.label, 6), { fill: VZ.ink2 })}`
+          + `<path d="M${x0} ${y + 4}h${w - 3}a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3h${-(w - 3)}z" fill="${VZ.bar}"/>${tx(x0 + w + 4, y + 11, String(r.v), { bold: true })}</g>`;
       });
       aria += " — " + rows.map(r => r.label + " " + r.v).join(", ");
+    } else if (z.k === "split") {
+      const rows = vzRows(z), sum = rows.reduce((s, r) => s + r.v, 0) || 1, x0 = 8, full = W - 16, gap = 2;
+      const avail = full - gap * Math.max(0, rows.length - 1);
+      let x = x0;
+      const fits = rows.map(() => true);
+      rows.forEach((r, i) => {
+        const w = i === rows.length - 1 ? x0 + full - x : Math.max(2, Math.round(avail * r.v / sum));
+        const lab = String(r.v);
+        fits[i] = w >= lab.length * 6 + 8;
+        body += `<g><title>${esc(r.label + " " + r.v + "건 (" + Math.round(r.v / sum * 100) + "%)")}</title><rect x="${x}" y="${VZ_TOP}" width="${Math.max(1, w)}" height="18" rx="3" fill="${VZ.cat[i]}"/>`
+          + (fits[i] ? tx(x + 4, VZ_TOP + 13, lab, { bold: true, fill: VZ.catInk[i] }) : "") + "</g>";
+        x += w + gap;
+      });
+      rows.forEach((r, i) => {
+        const lx = i % 2 ? W / 2 + 2 : 8, ly = 56 + Math.floor(i / 2) * 14;
+        body += `<rect x="${lx}" y="${ly - 8}" width="8" height="8" rx="2" fill="${VZ.cat[i]}"/>` + tx(lx + 12, ly, short(r.label, 7) + (fits[i] ? "" : " " + r.v), { fill: VZ.ink2 });
+      });
+      aria += " — " + rows.map(r => r.label + " " + r.v).join(", ");
+    } else if (z.k === "meter") {
+      const p = z.n ? Math.round(z.ok / z.n * 100) : 0, tw = W - 16;
+      body += tx(8, 40, p + "%", { size: 16, bold: true })
+        + `<rect x="8" y="46" width="${tw}" height="6" rx="3" fill="${VZ.track}"/>` + (p ? `<rect x="8" y="46" width="${Math.max(6, Math.round(tw * p / 100))}" height="6" rx="3" fill="${VZ.bar}"/>` : "");
+      aria += " — " + p + "%";
     } else if (z.k === "days") {
-      const cells = arrOf(z.days).slice(0, 7), cwd = 30, gap = 2, x0 = (W - cells.length * cwd - (cells.length - 1) * gap) / 2;
+      const cells = arrOf(z.days).slice(0, 7), cw = 20, gap = 3, x0 = Math.round((W - cells.length * cw - (cells.length - 1) * gap) / 2);
       cells.forEach((c, i) => {
-        const x = x0 + i * (cwd + gap), fill = c.st === "ok" ? VZ.ok : c.st === "miss" ? VZ.miss : c.st === "wait" ? "#ffffff" : VZ.none;
+        const x = x0 + i * (cw + gap), fill = c.st === "ok" ? VZ.ok : c.st === "miss" ? VZ.miss : c.st === "wait" ? "#ffffff" : VZ.none;
         const mark = c.st === "ok" ? "✓" : c.st === "miss" ? "✕" : c.st === "wait" ? "·" : "–";
         const lbl = { ok: "기록", miss: "누락", wait: "예정", none: "해당 없음" }[c.st] || "";
-        body += `<g><title>${esc(c.d + " " + lbl)}</title><rect x="${x}" y="40" width="${cwd}" height="40" rx="3" fill="${fill}" stroke="${c.st === "wait" ? "#c4c9d1" : fill}"/>`
-          + tx(x + cwd / 2, 66, mark, { mid: true, bold: true, size: 17, fill: c.st === "ok" || c.st === "miss" ? "#ffffff" : VZ.ink2 }) + tx(x + cwd / 2, 100, c.d, { mid: true, fill: VZ.ink2 }) + "</g>";
+        body += `<g><title>${esc(c.d + " " + lbl)}</title><rect x="${x}" y="${VZ_TOP}" width="${cw}" height="18" rx="3" fill="${fill}" stroke="${c.st === "wait" ? "#c4c9d1" : fill}"/>`
+          + tx(x + cw / 2, VZ_TOP + 13, mark, { mid: true, bold: true, size: 11, fill: c.st === "ok" || c.st === "miss" ? "#ffffff" : VZ.ink2 }) + tx(x + cw / 2, VZ_TOP + 29, c.d, { mid: true, size: 9.5, fill: VZ.ink2 }) + "</g>";
       });
-      body += tx(W / 2, 128, "✓ 기록 · ✕ 누락", { mid: true, size: 12, fill: VZ.ink2 });
+      body += tx(W / 2, 67, "✓ 기록 · ✕ 누락", { mid: true, size: 9.5, fill: VZ.ink2 });
       aria += " — " + cells.map(c => c.d + (c.st === "ok" ? " 기록" : c.st === "miss" ? " 누락" : "")).join(", ");
-    } else if (z.k === "pct") {
-      const p = z.n ? Math.round(z.ok / z.n * 100) : 0;
-      body += tx(10, 82, p + "%", { size: 32, bold: true }) + tx(W - 10, 82, (z.ok || 0) + "/" + (z.n || 0) + "명", { end: true, fill: VZ.ink2 })
-        + `<rect x="10" y="96" width="${W - 20}" height="12" rx="2" fill="${VZ.track}"/><rect x="10" y="96" width="${Math.max(3, Math.round((W - 20) * p / 100))}" height="12" rx="2" fill="${VZ.bar}"/>`;
     }
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(aria)}" font-family="${VZ.font}">`
       + `<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="4" fill="#ffffff" stroke="${VZ.line}"/>`
-      + tx(10, 24, z.title, { bold: true, size: 14 }) + (z.sub ? tx(W - 10, 24, z.sub, { end: true, size: 12, fill: VZ.ink2 }) : "") + body + "</svg>";
+      + tx(8, 15, z.title, { bold: true, size: 11 }) + (z.sub ? tx(W - 8, 15, z.sub, { end: true, fill: VZ.ink2 }) : "") + body + "</svg>";
+  }
+  /* 그림 띠 높이(엑셀 행 수) — 사진이 있으면 FIG_ROWS, 표 · 그래프만 있으면 그 높이만큼 */
+  function figRows(it) {
+    const figs = arrOf(it && it.figs);
+    if (!figs.length) return 0;
+    if (figs.some(f => f.k !== "viz")) return FIG_ROWS;
+    const h = Math.max(0, ...figs.map(f => vizDims(f.viz).h));
+    return Math.max(2, Math.ceil((h + 6) / ROW_PX));
   }
 
   /* ── 엑셀(.xlsx) — 팀 주간업무보고 KF 시트와 같은 열 · 병합 · 글꼴 · 채움 · 테두리 · 인쇄 설정. ZIP = SemisHwpx.zip ── */
@@ -1009,12 +1055,13 @@
   async function vizPng(z) {
     const img = await loadImg("data:image/svg+xml;charset=utf-8," + encodeURIComponent(vizSVG(z)));
     const cv = document.createElement("canvas");
-    cv.width = VZ.W * 2; cv.height = VZ.H * 2;
+    const dm = vizDims(z);
+    cv.width = dm.w * 2; cv.height = dm.h * 2;
     const g = cv.getContext && cv.getContext("2d");
     if (!g) throw new Error("canvas");
     g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
     g.drawImage(img, 0, 0, cv.width, cv.height);
-    return { data: await blobU8(await canvasBlob(cv, "image/png")), ext: "png", w: VZ.W, h: VZ.H };
+    return { data: await blobU8(await canvasBlob(cv, "image/png")), ext: "png", w: dm.w, h: dm.h };
   }
   async function figMedia(rep) {
     const figs = [];
@@ -1094,11 +1141,12 @@
       .ln { --wi: .3em; padding-left: calc(var(--wi) + 1.1em); text-indent: -1.1em; white-space: pre-wrap; }
       .i1 { --wi: .6em; } .i2 { --wi: 1.2em; } .i3 { --wi: 1.9em; } .i4 { --wi: 2.6em; }
       .gap { height: .6em; }
-      .figs { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 2mm; margin: 1.5mm 0 0 1.6em; }
+      .figs { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2mm; margin: 1.5mm 0 0 1.6em; }
       .fg { margin: 0; flex: 0 1 auto; min-width: 0; }
       .fg img { display: block; height: 21mm; width: auto; max-width: 100%; object-fit: cover; border: .3pt solid #999; }
       .fg figcaption { font-size: 7pt; color: #444; text-align: center; line-height: 1.2; }
-      .fv svg { display: block; height: 24mm; width: auto; max-width: 100%; }
+      .fg.fv { flex: 0 0 auto; }
+      .fv svg { display: block; width: 44mm; height: auto; max-width: 100%; }
       .foot { margin-top: 4px; font-size: 7.5pt; color: #555; text-align: right; }
     </style></head><body>
       <div class="cap"><b>${esc(TITLE)} — 인천화물팀 ${esc(PART)}</b><span>${esc(dotYMD(w))} ~ ${esc(dotYMD(addDays(w, 6)))}</span></div>
@@ -1609,7 +1657,7 @@
     SECS, COLS, ST, KF_COLS, WRAP, MAX_ITEMS, PAGE_ROWS, FIG_ROWS,
     weekOf, rangeOf, occs, autoItems, classify, memoOf, whenText, splitPlace, tidyTitle, tkey, htmlBits, sentence, scrub,
     colView, colSrc, report, figsOf, setItem, addItem, delItem, placeAt, mutate,
-    stdLine, detailLines, textW, wrap, colLines, sheetRows, bookParts, xlsxBytes, fileName, reportHTML, hdrText, vizSVG, cellText, fitDoc,
+    stdLine, detailLines, textW, wrap, colLines, sheetRows, bookParts, xlsxBytes, fileName, reportHTML, hdrText, vizSVG, vizDims, vzFold, figRows, cellText, fitDoc,
     editForm, addForm, exportXlsx, polishAll, polishItems, aiPayload, aiClean, aiCall,
     argoRows, argoPrep, argoRun,
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
