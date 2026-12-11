@@ -256,6 +256,69 @@ await setCtx(null);
   eq((await rpc("semis_logi_learn_mine", [MTK, "김철수", null])).error, "limit", "MN20 표당 40번");
 }
 
+/* ─ 결재 ─ */
+{
+  const DOC = "<!doctype html><html><body>" + "기록부".repeat(40) + "</body></html>";
+  const ap = (p) => rpc("semis_logi_learn_appr", [JSON.stringify(p)]);
+  await setIp("9.9.9.1");
+  await setCtx(null);
+  eq((await ap({ act: "list", cid: "c1" })).error, "forbidden", "AP01 로그인 없으면 목록 불가");
+  await setCtx(2);
+  eq(await ap({ act: "list", cid: "c1" }), { ok: true, rows: [] }, "AP02 manager 목록(빈)");
+  eq((await ap({ act: "issue", cid: "c1", slot: "a", doc: DOC })).error, "forbidden", "AP03 manager 는 요청 불가");
+  await setCtx(3);
+  eq((await ap({ act: "issue", cid: "c1", slot: "x", doc: DOC })).error, "slot", "AP04 칸 이름");
+  eq((await ap({ act: "issue", cid: "nope", slot: "a", doc: DOC })).error, "course", "AP05 없는 교육");
+  eq((await ap({ act: "issue", cid: "c1", slot: "a", doc: "<p>x</p>" })).error, "doc", "AP06 기록부 HTML 아님");
+  let r = await ap({ act: "issue", cid: "c1", slot: "a", name: "  최  상일 ", doc: DOC });
+  ok(r.ok && /^[0-9a-f]{40}$/.test(r.token) && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(r.exp), "AP07 요청 → 링크 " + JSON.stringify(r));
+  const T1 = r.token;
+  eq(await one("select count(*)::int from semis_logi_private.learn_appr where token_hash = $1", [T1]), 0, "AP08 링크는 해시만 저장");
+  eq(await one("select name from semis_logi_private.learn_appr where course_id='c1' and slot='a'"), "최 상일", "AP09 이름 정리");
+  const nOk = await one("select count(*)::int from semis_logi_private.learn_done where course_id='c1' and state='ok'");
+  eq(await one("select n from semis_logi_private.learn_appr where course_id='c1' and slot='a'"), nOk, "AP10 요청 때 이수 인원");
+  await setCtx(null);
+  r = await rpc("semis_logi_learn_appr_view", [T1]);
+  ok(r.ok && r.state === "wait" && r.label === "승인" && r.name === "최 상일" && r.title === "11월 안전보건협의체 결과" && r.doc === DOC, "AP11 결재자 보기 " + JSON.stringify({ ...r, doc: r.doc && r.doc.length }));
+  const bad0 = await one("select count(*)::int from semis_logi_private.edu_hits where ip='9.9.9.1' and kind='bad'");
+  eq((await rpc("semis_logi_learn_appr_view", ["0".repeat(40)])).error, "invalid", "AP12 없는 링크");
+  eq((await rpc("semis_logi_learn_appr_view", ["xyz"])).error, "invalid", "AP13 형식 틀림");
+  eq(await one("select count(*)::int from semis_logi_private.edu_hits where ip='9.9.9.1' and kind='bad'"), bad0 + 2, "AP14 잘못된 시도 셈");
+  eq((await rpc("semis_logi_learn_appr_sign", [T1, "data:image/jpeg;base64,AAAA"])).error, "sign", "AP15 PNG 만");
+  eq((await rpc("semis_logi_learn_appr_sign", [T1, "data:image/png;base64," + "A".repeat(300001)])).error, "sign", "AP16 크기 한도");
+  const SG = "data:image/png;base64,iVBORw0KGgo=";
+  r = await rpc("semis_logi_learn_appr_sign", [T1, SG]);
+  ok(r.ok && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(r.at), "AP17 서명 " + JSON.stringify(r));
+  eq((await rpc("semis_logi_learn_appr_sign", [T1, SG])).error, "done", "AP18 두 번 못 함");
+  r = await rpc("semis_logi_learn_appr_view", [T1]);
+  ok(r.ok && r.state === "done" && r.signedAt && r.doc === undefined, "AP19 한 뒤에는 기록부 없이 한 때만");
+  eq(await one("select count(*)::int from semis_logi_private.audit where action='learn_appr_sign'"), 1, "AP20 감사 기록");
+  await setCtx(2);
+  r = await ap({ act: "list", cid: "c1" });
+  ok(r.ok && r.rows.length === 1 && r.rows[0].slot === "a" && r.rows[0].state === "done" && r.rows[0].sign === SG && r.rows[0].signedAt, "AP21 목록 = 서명 그림(인쇄용)");
+  await setCtx(3);
+  eq((await ap({ act: "issue", cid: "c1", slot: "a", doc: DOC })).error, "signed", "AP22 결재한 칸은 redo 없이 다시 요청 불가");
+  r = await ap({ act: "issue", cid: "c1", slot: "a", doc: DOC, redo: true });
+  ok(r.ok && r.token !== T1, "AP23 다시 받기 = 새 링크");
+  eq((await rpc("semis_logi_learn_appr_view", [T1])).error, "invalid", "AP24 앞 링크는 못 씀");
+  eq(await one("select state || '|' || sign from semis_logi_private.learn_appr where course_id='c1' and slot='a'"), "wait|", "AP25 다시 받으면 서명 지움");
+  const T2 = r.token;
+  await db.query("update semis_logi_private.learn_appr set expires_at = now() - interval '1 minute' where course_id='c1' and slot='a'");
+  eq((await rpc("semis_logi_learn_appr_view", [T2])).error, "expired", "AP26 기한 지남");
+  eq((await rpc("semis_logi_learn_appr_sign", [T2, SG])).error, "expired", "AP27 기한 지나면 서명 불가");
+  await setCtx(2);
+  ok((await ap({ act: "list", cid: "c1" })).rows[0].expired === true, "AP28 목록에 기한 지남 표시");
+  await setCtx(3);
+  r = await ap({ act: "issue", cid: "c1", slot: "w", name: "작성자", doc: DOC });
+  eq((await ap({ act: "clear", cid: "c1", slot: "w" })).ok, true, "AP29 칸 지움");
+  eq((await rpc("semis_logi_learn_appr_view", [r.token])).error, "invalid", "AP30 지운 칸 링크 못 씀");
+  eq((await ap({ act: "purge", cid: "c1" })).error, "exists", "AP31 있는 교육은 정리 불가");
+  await db.query("insert into semis_logi_private.learn_appr(course_id, slot, token_hash, expires_at) values ('gone', 'a', 'h-gone', now() + interval '1 day')");
+  eq((await ap({ act: "purge", cid: "gone" })).n, 1, "AP32 지운 교육의 결재 정리");
+  eq((await ap({ act: "zap", cid: "c1", slot: "a" })).error, "act", "AP33 없는 작업");
+  await setCtx(null);
+}
+
 /* ─ 실행 권한 ─ */
 const ex = async (fn, role) => one(`select has_function_privilege('${role}', '${fn}', 'execute')`);
 eq(await ex("public.semis_logi_learn_media_ok(text, text, text)", "anon"), false, "P01 media_ok 는 anon 불가");
@@ -267,6 +330,10 @@ eq(await ex("public.semis_logi_learn_mine(text, text, text)", "anon"), true, "P0
 eq(await ex("public.semis_logi_learn_mine_ticket(jsonb)", "anon"), true, "P07 내 교육 표 anon");
 eq(await ex("public.semis_logi_learn_mine(text, text, text)", "authenticated"), false, "P08 내 교육 authenticated 차단");
 eq(await ex("semis_logi_private.learn_mine_list(jsonb)", "anon"), false, "P09 내 교육 보조 함수 차단");
+eq(await ex("public.semis_logi_learn_appr_view(text)", "anon"), true, "P10 결재 보기 anon");
+eq(await ex("public.semis_logi_learn_appr_sign(text, text)", "anon"), true, "P11 결재 서명 anon");
+eq(await ex("public.semis_logi_learn_appr(jsonb)", "authenticated"), false, "P12 결재 관리 authenticated 차단");
+eq(await ex("semis_logi_private.learn_appr_row(text, text)", "anon"), false, "P13 결재 보조 함수 차단");
 
 console.log(`\n교육 전파 SQL: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

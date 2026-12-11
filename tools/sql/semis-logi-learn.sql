@@ -1,5 +1,6 @@
 /* H:drive — 교육 전파 · 서명(온라인 이수) 서버 원본. 공개 저장소 — 명단 · 계정 · 키를 넣지 않는다.
-   마이그레이션 semis_logi_learn_1 ('내 교육' 구간 앞까지) · semis_logi_learn_mine (learn_limit + '내 교육' 구간). PGlite 시험: tools/sql/semis-logi-learn.test.mjs
+   마이그레이션 semis_logi_learn_1 ('내 교육' 구간 앞까지) · semis_logi_learn_mine (learn_limit + '내 교육' 구간) · semis_logi_learn_appr ('결재' 구간).
+   PGlite 시험: tools/sql/semis-logi-learn.test.mjs
 
    - 교육 정의 = 공용 행 learn(권한표 2/3) { courses[{ id, code, state(draft|open|closed), title, kind, overview, host, place,
      start, end, body, items[{ id, type(doc|image|video), name, size, url, dur }], minSec, targets{ groups[], add[], except[] } … }] }
@@ -10,6 +11,8 @@
      자료 파일은 Edge semis-logi-learn(op media)이 learn_media_ok(서비스 권한만)로 확인한 뒤 서명 URL
    - 관리(세션): stats · signs(manager 이상) · admin(hq 이상 — 무효 · 되살리기 · 명단 연결 · 지운 교육 기록 정리)
    - 내 교육(learn.html, 코드 없음): mine_ticket(작업증명) → mine(이름 또는 사번) = 지금 받을 수 있는 교육 중 대상이거나 이수한 것
+   - 결재(approve.html#링크): 관리 화면이 기록부를 그 자리 모양 그대로(그림 포함 한 장 HTML) 넣고 칸(작성 · 검토 · 승인)마다 링크를 만든다 →
+     결재자는 로그인 없이 링크로 보기 · 서명. 링크는 40자 무작위(서버에는 해시만), 14일
    - 시도 제한 표는 보안교육 이수 등록과 같은 edu_hits(종류 이름 l_*) */
 
 insert into semis_logi_private.key_acl(key, read_rank, write_rank) values ('learn',2,3), ('roster',2,3)
@@ -550,3 +553,140 @@ end $$;
 revoke all on function semis_logi_private.learn_mine_list(jsonb) from public, anon, authenticated;
 revoke execute on function public.semis_logi_learn_mine_ticket(jsonb), public.semis_logi_learn_mine(text, text, text) from public, anon, authenticated;
 grant execute on function public.semis_logi_learn_mine_ticket(jsonb), public.semis_logi_learn_mine(text, text, text) to anon, service_role;
+
+/* ═════════════ 결재 (기록부 결재란 — 작성 · 검토 · 승인) ═════════════
+   칸마다 한 줄. 관리 화면이 요청할 때 기록부를 HTML 한 장(서명 · 사진은 data URL)으로 넣는다 = 결재자가 본 그대로가 남는다.
+   링크(무작위 20바이트)는 해시만 둔다 — 잃어버리면 다시 만들기(앞 링크는 못 씀). 순서(작성 → 검토 → 승인) 강제는 아직 없음 */
+create table if not exists semis_logi_private.learn_appr (
+  course_id   text not null,
+  slot        text not null check (slot in ('w', 'r', 'a')),
+  token_hash  text not null unique,
+  name        text not null default '',
+  state       text not null default 'wait' check (state in ('wait', 'done')),
+  doc         text not null default '',
+  n           int not null default 0,
+  sign        text not null default '',
+  signed_at   timestamptz,
+  ip          text not null default '',
+  created_at  timestamptz not null default now(),
+  expires_at  timestamptz not null,
+  created_by  text not null default '',
+  primary key (course_id, slot)
+);
+alter table semis_logi_private.learn_appr enable row level security;
+revoke all on semis_logi_private.learn_appr from public, anon, authenticated;
+
+create or replace function semis_logi_private.learn_appr_label(p_slot text) returns text
+language sql immutable set search_path = '' as $$
+  select case p_slot when 'w' then '작성' when 'r' then '검토' when 'a' then '승인' else '' end
+$$;
+/* 링크 → 줄. 형식이 틀리거나 없으면 '잘못된 시도'로 센다 */
+create or replace function semis_logi_private.learn_appr_row(p_t text, p_ip text) returns semis_logi_private.learn_appr
+language plpgsql volatile security definer set search_path = '' as $$
+declare a semis_logi_private.learn_appr%rowtype;
+begin
+  if p_t is not null and p_t ~ '^[0-9a-f]{40}$' then
+    select * into a from semis_logi_private.learn_appr x where x.token_hash = encode(extensions.digest(p_t, 'sha256'), 'hex');
+    if found then return a; end if;
+  end if;
+  insert into semis_logi_private.edu_hits(ip, kind) values (p_ip, 'bad');
+  return null;
+end $$;
+
+/* 관리(세션) — list(manager 이상: 칸별 상태 · 서명 그림, 인쇄용) · issue(hq 이상: 요청 = 새 링크) · clear(hq: 그 칸 지움) · purge(hq: 지운 교육) */
+create or replace function public.semis_logi_learn_appr(p jsonb) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare me record; v_act text := coalesce(p ->> 'act', ''); v_cid text := coalesce(p ->> 'cid', ''); v_slot text := coalesce(p ->> 'slot', '');
+  v_tk text; v_doc text; v_name text; a semis_logi_private.learn_appr%rowtype; n int; v_had boolean;
+begin
+  select * into me from semis_logi_private.learn_me();
+  if me.rank is null or me.rank < 2 then return jsonb_build_object('ok', false, 'error', 'forbidden'); end if;
+  if v_act = 'list' then
+    return jsonb_build_object('ok', true, 'rows', coalesce((
+      select jsonb_agg(jsonb_build_object('slot', x.slot, 'name', x.name, 'state', x.state, 'n', x.n,
+               'at', semis_logi_private.learn_kst(x.created_at), 'exp', semis_logi_private.learn_kst(x.expires_at),
+               'expired', x.state = 'wait' and x.expires_at < now(),
+               'signedAt', case when x.signed_at is null then '' else semis_logi_private.learn_kst(x.signed_at) end,
+               'sign', case when x.state = 'done' then x.sign else '' end) order by x.slot)
+        from semis_logi_private.learn_appr x where x.course_id = v_cid), '[]'::jsonb));
+  end if;
+  if me.rank < 3 then return jsonb_build_object('ok', false, 'error', 'forbidden'); end if;
+  if v_act = 'purge' then
+    if v_cid = '' or semis_logi_private.learn_course_by_id(v_cid) is not null then return jsonb_build_object('ok', false, 'error', 'exists'); end if;
+    delete from semis_logi_private.learn_appr x where x.course_id = v_cid;
+    get diagnostics n = row_count;
+    return jsonb_build_object('ok', true, 'n', n);
+  end if;
+  if v_slot not in ('w', 'r', 'a') then return jsonb_build_object('ok', false, 'error', 'slot'); end if;
+  if semis_logi_private.learn_course_by_id(v_cid) is null then return jsonb_build_object('ok', false, 'error', 'course'); end if;
+  select * into a from semis_logi_private.learn_appr x where x.course_id = v_cid and x.slot = v_slot;
+  v_had := found;
+  if v_act = 'issue' then
+    if v_had and a.state = 'done' and coalesce((p ->> 'redo')::boolean, false) is not true then return jsonb_build_object('ok', false, 'error', 'signed'); end if;
+    v_doc := coalesce(p ->> 'doc', '');
+    if length(v_doc) < 100 or length(v_doc) > 12000000 or v_doc !~* '^<!doctype html>' then return jsonb_build_object('ok', false, 'error', 'doc'); end if;
+    v_name := left(btrim(regexp_replace(coalesce(p ->> 'name', ''), '\s+', ' ', 'g')), 30);
+    v_tk := encode(extensions.gen_random_bytes(20), 'hex');
+    select count(*) into n from semis_logi_private.learn_done d where d.course_id = v_cid and d.state = 'ok';
+    insert into semis_logi_private.learn_appr(course_id, slot, token_hash, name, state, doc, n, sign, signed_at, ip, created_at, expires_at, created_by)
+    values (v_cid, v_slot, encode(extensions.digest(v_tk, 'sha256'), 'hex'), v_name, 'wait', v_doc, n, '', null, '', now(), now() + interval '14 days', coalesce(me.login_id, ''))
+    on conflict (course_id, slot) do update set token_hash = excluded.token_hash, name = excluded.name, state = 'wait', doc = excluded.doc, n = excluded.n,
+      sign = '', signed_at = null, ip = '', created_at = excluded.created_at, expires_at = excluded.expires_at, created_by = excluded.created_by;
+    insert into semis_logi_private.audit(actor, action, detail, ip)
+    values (me.account_id, 'learn_appr_issue', jsonb_build_object('cid', v_cid, 'slot', v_slot, 'redo', v_had), semis_logi_private.client_ip());
+    return jsonb_build_object('ok', true, 'token', v_tk, 'exp', semis_logi_private.learn_kst(now() + interval '14 days'));
+  elsif v_act = 'clear' then
+    delete from semis_logi_private.learn_appr x where x.course_id = v_cid and x.slot = v_slot;
+    insert into semis_logi_private.audit(actor, action, detail, ip)
+    values (me.account_id, 'learn_appr_clear', jsonb_build_object('cid', v_cid, 'slot', v_slot), semis_logi_private.client_ip());
+    perform semis_logi_private.learn_notify();
+    return jsonb_build_object('ok', true);
+  end if;
+  return jsonb_build_object('ok', false, 'error', 'act');
+end $$;
+
+/* 결재자(로그인 없이) — 보기: 기다리는 중이면 기록부 HTML, 이미 했으면 한 때만 */
+create or replace function public.semis_logi_learn_appr_view(p_t text) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v_ip text := semis_logi_private.client_ip(); v_err jsonb; a semis_logi_private.learn_appr%rowtype; c jsonb; v_base jsonb;
+begin
+  v_err := semis_logi_private.learn_limit('l_appr', v_ip);
+  if v_err is not null then return v_err; end if;
+  a := semis_logi_private.learn_appr_row(p_t, v_ip);
+  if a.course_id is null then return jsonb_build_object('ok', false, 'error', 'invalid'); end if;
+  c := semis_logi_private.learn_course_by_id(a.course_id);
+  if c is null then return jsonb_build_object('ok', false, 'error', 'invalid'); end if;
+  v_base := jsonb_build_object('slot', a.slot, 'label', semis_logi_private.learn_appr_label(a.slot), 'name', a.name,
+    'title', coalesce(c ->> 'title', ''), 'start', coalesce(c ->> 'start', ''), 'end', coalesce(c ->> 'end', ''));
+  if a.state = 'done' then
+    return v_base || jsonb_build_object('ok', true, 'state', 'done', 'signedAt', semis_logi_private.learn_kst(a.signed_at));
+  end if;
+  if a.expires_at < now() then return v_base || jsonb_build_object('ok', false, 'error', 'expired'); end if;
+  return v_base || jsonb_build_object('ok', true, 'state', 'wait', 'exp', semis_logi_private.learn_kst(a.expires_at), 'doc', a.doc);
+end $$;
+/* 결재자 서명 — 기다리는 중 · 기한 안 · PNG 그림만 */
+create or replace function public.semis_logi_learn_appr_sign(p_t text, p_sign text) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v_ip text := semis_logi_private.client_ip(); v_err jsonb; a semis_logi_private.learn_appr%rowtype;
+begin
+  v_err := semis_logi_private.learn_limit('l_apprs', v_ip);
+  if v_err is not null then return v_err; end if;
+  a := semis_logi_private.learn_appr_row(p_t, v_ip);
+  if a.course_id is null or semis_logi_private.learn_course_by_id(a.course_id) is null then return jsonb_build_object('ok', false, 'error', 'invalid'); end if;
+  if a.state = 'done' then return jsonb_build_object('ok', false, 'error', 'done', 'signedAt', semis_logi_private.learn_kst(a.signed_at)); end if;
+  if a.expires_at < now() then return jsonb_build_object('ok', false, 'error', 'expired'); end if;
+  if p_sign is null or length(p_sign) > 300000 or p_sign !~ '^data:image/png;base64,[A-Za-z0-9+/]+=*$' then
+    return jsonb_build_object('ok', false, 'error', 'sign'); end if;
+  update semis_logi_private.learn_appr x set state = 'done', sign = p_sign, signed_at = now(), ip = v_ip
+   where x.course_id = a.course_id and x.slot = a.slot and x.state = 'wait';
+  insert into semis_logi_private.audit(actor, action, detail, ip)
+  values ('approver', 'learn_appr_sign', jsonb_build_object('cid', a.course_id, 'slot', a.slot, 'name', a.name), v_ip);
+  perform semis_logi_private.learn_notify();
+  return jsonb_build_object('ok', true, 'at', semis_logi_private.learn_kst(now()));
+end $$;
+
+revoke all on function semis_logi_private.learn_appr_label(text), semis_logi_private.learn_appr_row(text, text) from public, anon, authenticated;
+revoke execute on function public.semis_logi_learn_appr(jsonb), public.semis_logi_learn_appr_view(text), public.semis_logi_learn_appr_sign(text, text)
+  from public, anon, authenticated;
+grant execute on function public.semis_logi_learn_appr(jsonb), public.semis_logi_learn_appr_view(text), public.semis_logi_learn_appr_sign(text, text)
+  to anon, service_role;

@@ -310,3 +310,15 @@ html.ln-signing, html.ln-signing body { overscroll-behavior: none; }
 .ln-btn .ln-spin.sm { width: 16px; height: 16px; border-width: 2px; }
 .ln-next-msg { text-align: center; font-size: .95rem; color: var(--text-2); padding: 2px 8px; }
 .ln-next .ln-tomy { align-self: center; }
+
+/* 결재 화면(approve.html, v1.118) — 기록부 A4 쪽을 화면 폭에 맞게 줄여 보이고, 아래에 서명하기 */
+.ap-head h1 { font-size: 1.3rem; line-height: 1.35; letter-spacing: -.02em; margin-top: 10px; }
+.ap-chip { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--accent-soft); color: var(--accent-dark); font-size: .82rem; font-weight: 700; }
+.ap-sub { color: var(--text-2); margin-top: 4px; font-size: .95rem; }
+.ap-to { margin-top: 10px; font-weight: 600; }
+.ap-doc { position: relative; overflow: hidden; border-radius: 12px; background: #e6e6eb; }
+.ap-scale { transform-origin: 0 0; }
+.ap-scale iframe { display: block; border: 0; background: #e6e6eb; }
+.ap-bar { position: sticky; bottom: 0; z-index: 2; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--bg) 72%, rgba(242, 242, 247, 0)); }
+.ap-act { margin-top: 22px; }
+.ap-closed { margin-top: 12px; color: var(--text-3); font-size: .9rem; }

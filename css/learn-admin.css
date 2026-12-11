@@ -138,3 +138,18 @@
 .dv-auto { margin: 0 0 12px; }
 .dv-auto { display: flex; gap: 6px; align-items: flex-start; }
 .dv-auto svg { flex: none; margin-top: 2px; }
+
+/* 결재(v1.118) — 칸마다 한 줄: 이름 · 상태 · 단추 */
+.ln-apopt { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 10px; }
+.ln-apsw { display: inline-flex; align-items: center; gap: 6px; font-size: .9rem; cursor: pointer; }
+.ln-apsw input { width: 16px; height: 16px; accent-color: var(--primary); }
+.ln-apls { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.ln-apl { display: flex; align-items: center; gap: 12px; padding: 9px 2px; border-bottom: 1px solid var(--line); min-height: 52px; }
+.ln-apk { flex: none; width: 44px; font-weight: 700; color: var(--tag-ink); }
+.ln-aps { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: .9rem; }
+.ln-apb { flex: none; display: inline-flex; gap: 4px; }
+.ln-apsg { height: 32px; max-width: 96px; object-fit: contain; }
+.ln-apwait, .ln-apwarn { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: max(var(--fs-min), .76rem); font-weight: 700; }
+.ln-apwait { background: var(--tag); color: var(--tag-ink); }
+.ln-apwarn { background: var(--accent-soft); color: var(--accent-dark); }
+@media (max-width: 560px) { .ln-apl { flex-wrap: wrap; } .ln-apb { width: 100%; justify-content: flex-end; } }

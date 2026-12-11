@@ -5856,7 +5856,7 @@ function makeServer(opts = {}) {
       eq(sc.join(","), SRC.join(","), "스크립트 순서(흉내 → 계산 → 운항 → 설치 안내 → 화면)");
       const ver = /const VERSION = "([\d.]+)"/.exec(read("js/app.js"))[1];
       ok((FH.match(/\?v=([\d.]+)"/g) || []).every(x => x.indexOf("?v=" + ver + '"') >= 0) && (FH.match(/\?v=/g) || []).length === 7, "스탬프 = 앱 버전");
-      ok(/\["edu\.html", "learn\.html", "flight\.html", "install\.html"\]/.test(read("tools/bump-version.cjs")), "bump 도구가 flight.html · install.html 도");
+      ok(/\["edu\.html", "learn\.html", "approve\.html", "flight\.html", "install\.html"\]/.test(read("tools/bump-version.cjs")), "bump 도구가 flight.html · install.html · approve.html 도");
       ok(!/인쇄|print/i.test(FH + read("js/flight-app.js")), "인쇄 단추 없음(현장용 예외 — Mark 결정)");
     });
     t("FA02 홈 화면 앱 설명서 · 아이콘(192 · 512, 모서리까지 채움)", () => {
@@ -18087,6 +18087,181 @@ function makeServer(opts = {}) {
       const c = makeLearn(); await tick(80);
       ok(c.A.st.view === "p1" && !$l(c, "#ln-bm"), "교육 화면에는 없음"); c.w.close();
       ok(/@media print \{[^}]*\.ln-bm, \.ln-bm-pop/.test(read("css/learn.css")), "인쇄에서 숨김");
+    });
+
+    t("LN43 기록부 결재란(v1.118.0): 첫 장 오른쪽 위 작성 · 검토 · 승인(기본) · 검토 생략 · 결재란 없이 · 서명한 칸 = 그림 + 날짜 · 다음 쪽에는 없음 · 본 표 줄 순서 그대로", () => {
+      const { e, L } = lnEnv("hq");
+      const c = e.S.data.learn.courses[0];
+      const D = (h) => new JSDOM(h).window.document;
+      let doc = D(L.recordHTML(c, {}, null));
+      const pgs = Array.from(doc.querySelectorAll("section.pg"));
+      const first = pgs.find(s => s.querySelector("h1"));
+      const ap = first.querySelector("table.ap");
+      ok(ap && first.classList.contains("apx"), "기본 = 결재란");
+      eq(Array.from(ap.querySelectorAll("th")).map(x => x.textContent).join("|"), "결재|작성|검토|승인", "칸");
+      ok(ap.classList.contains("n3") && ap.querySelectorAll("td.aps").length === 3 && !ap.querySelector("img"), "빈칸(손 서명 가능)");
+      ok(first.lastElementChild === ap && first.querySelectorAll("tr")[1].children[1].textContent === first.querySelectorAll("tr")[1].children[1].textContent, "본 표 뒤(줄 순서 그대로)");
+      eq(first.querySelectorAll(":scope > table")[0].querySelectorAll("tr")[1].children[0].textContent, "파트명·소속", "본 표 둘째 줄");
+      eq(doc.querySelectorAll("table.ap").length, doc.querySelectorAll("section.pg h1").length, "장마다 첫 쪽에만");
+      const SG = "data:image/png;base64,AAAA";
+      doc = D(L.recordHTML(c, {}, null, [{ slot: "w", state: "done", sign: SG, signedAt: "2026-12-10 09:12" }, { slot: "a", state: "wait", sign: "" }]));
+      const tds = doc.querySelectorAll("table.ap td.aps");
+      ok(tds[0].querySelector("img").getAttribute("src") === SG && tds[0].querySelector(".apd").textContent === "12.10", "작성 서명 · 날짜");
+      ok(!tds[2].querySelector("img") && !tds[2].textContent.trim(), "대기 칸은 빈칸");
+      c.apprNoRev = true;
+      doc = D(L.recordHTML(c, {}, null));
+      eq(Array.from(doc.querySelector("table.ap").querySelectorAll("th")).map(x => x.textContent).join("|"), "결재|작성|승인", "검토 생략");
+      ok(doc.querySelector("table.ap").classList.contains("n2"));
+      c.apprOff = true;
+      doc = D(L.recordHTML(c, {}, null));
+      ok(!doc.querySelector("table.ap") && !doc.querySelector(".apx"), "결재란 없이");
+      ok(/\.apx h1 \{ padding-right: 70mm; \}/.test(L.recordHTML(c, {}, null)) && /table\.ap \{ position: absolute; top: 0; right: 0;/.test(L.recordHTML(c, {}, null)), "제목은 왼쪽 칸 가운데 · 결재란은 첫 줄 오른쪽 빈자리");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    await ta("LN44 결재 관리(v1.118.0): 상세 '결재' 카드(작성 결재 · 검토 대기 · 승인 요청 안 함) · 결재란 · 검토 칸 끄기 · 요청 = 지금 기록부 HTML 과 함께 → 링크(approve.html#40자) · 안내 문구 · 취소 · 다시 받기 · 준비 중 · 담당 아닌 사람", async () => {
+      const { e, L } = lnEnv("hq", { courses: [COURSE({ items: [] })] });
+      const SG = "data:image/png;base64,AAAA", TK = "ab".repeat(20), calls = [];
+      L._recWait(30);
+      let rows = [{ slot: "w", name: "최상일", state: "done", n: 1, signedAt: "2026-12-10 09:12", sign: SG, exp: "2026-12-24 09:00", expired: false },
+        { slot: "r", name: "박철성", state: "wait", n: 3, signedAt: "", sign: "", exp: "2026-12-24 09:00", expired: false }];
+      const base = e.w.SemisSync.rpc;
+      e.w.SemisSync.rpc = async (name, args) => {
+        if (name !== "semis_logi_learn_appr") return base(name, args);
+        const p = args.p; calls.push(p);
+        if (p.act === "list") return { ok: true, rows };
+        if (p.act === "issue") return { ok: true, token: TK, exp: "2026-12-25 10:00" };
+        if (p.act === "clear") { rows = rows.filter(r => r.slot !== p.slot); return { ok: true }; }
+        return { ok: false };
+      };
+      L.setState({ view: "detail", sel: "lc1" }); go(e, "learn"); await tick(80); e.S.renderView(); await tick(20);
+      const q = (s) => e.w.document.querySelector(s), qa = (s) => Array.from(e.w.document.querySelectorAll(s));
+      const card = q("#ln-appr");
+      ok(card && /결재/.test(card.querySelector(".ct-t").textContent), "결재 카드");
+      eq(qa("#ln-appr .ln-apl .ln-apk").map(x => x.textContent).join(","), "작성,검토,승인");
+      const lines = qa("#ln-appr .ln-apl");
+      ok(lines[0].querySelector("img.ln-apsg") && /최상일 · 12\.10 결재/.test(lines[0].textContent) && /결재 뒤 이수 2명/.test(lines[0].textContent), "작성 결재 · 뒤에 늘어난 이수 " + lines[0].textContent);
+      ok(/결재 대기/.test(lines[1].textContent) && /12\.24까지/.test(lines[1].textContent) && lines[1].querySelector('[data-apx="relink"]') && lines[1].querySelector('[data-apx="clear"]'), "검토 대기");
+      ok(/요청 안 함/.test(lines[2].textContent) && lines[2].querySelector('[data-apx="ask"]'), "승인 요청 안 함");
+      ok(q("#ln-ap-on").checked && q("#ln-ap-rev").checked, "기본 켬");
+      // 요청
+      lines[2].querySelector('[data-apx="ask"]').click();
+      ok(/승인 결재 요청/.test(q("#modal-box h3").textContent));
+      q("#ln-ap-name").value = "  홍  길동 "; q("#ln-ap-go").click();
+      for (let i = 0; i < 60 && !calls.some(c => c.act === "issue"); i++) await tick(50);
+      await tick(80);
+      const is = calls.find(c => c.act === "issue");
+      ok(is && is.cid === "lc1" && is.slot === "a" && is.name === "홍 길동" && is.redo === false, "요청 인자 " + JSON.stringify({ ...is, doc: is && is.doc.length }));
+      ok(/^<!doctype html>/.test(is.doc) && /교육 실시 결과 기록부/.test(is.doc) && /class="ap n3"/.test(is.doc) && is.doc.indexOf(SG) > 0, "지금 기록부(결재란 · 받은 서명 포함)");
+      ok(/approve\.html#(ab){20}$/.test(q("#ln-url").textContent), "결재 링크 " + q("#ln-url").textContent);
+      ok(/^\[결재 요청\] 교육 실시 결과 기록부 — 11월 협의체 결과 회람\n승인 결재 부탁드립니다/.test(q("#ln-sendtxt").textContent), "안내 문구");
+      e.w.document.querySelector("#modal-box [data-act=cancel]").click();
+      // 취소
+      e.S.renderView(); await tick(30);
+      q('#ln-appr [data-apx="clear"][data-slot="r"]').click();
+      ok(/검토 결재 요청을 취소할까요/.test(q("#modal-box").textContent));
+      q("#modal-box [data-act=ok]") ? q("#modal-box [data-act=ok]").click() : q("#modal-box .btn-primary").click();
+      await tick(80);
+      ok(calls.some(c => c.act === "clear" && c.slot === "r"), "취소 = clear");
+      // 다시 받기
+      e.S.renderView(); await tick(30);
+      q('#ln-appr [data-apx="redo"][data-slot="w"]').click();
+      ok(/받은 서명을 지우고 새로 받습니다/.test(q("#modal-box").textContent), "다시 받기 경고");
+      q("#ln-ap-go").click();
+      for (let i = 0; i < 60 && calls.filter(c => c.act === "issue").length < 2; i++) await tick(50);
+      ok(calls.filter(c => c.act === "issue")[1].redo === true, "redo");
+      e.w.document.querySelector("#modal-box [data-act=cancel]").click();
+      // 끄기
+      e.S.renderView(); await tick(30);
+      const c = e.S.data.learn.courses[0];
+      q("#ln-ap-rev").checked = false; q("#ln-ap-rev").dispatchEvent(new e.w.Event("change"));
+      ok(c.apprNoRev === true && qa("#ln-appr .ln-apl .ln-apk").map(x => x.textContent).join(",") === "작성,승인", "검토 칸 끔");
+      q("#ln-ap-on").checked = false; q("#ln-ap-on").dispatchEvent(new e.w.Event("change"));
+      ok(c.apprOff === true && /결재란 없이 인쇄합니다/.test(q("#ln-appr").textContent) && !q("#ln-ap-rev"), "결재란 끔");
+      // 준비 중 교육 · 일반 직원
+      c.state = "draft"; e.S.renderView(); await tick(30);
+      ok(!q("#ln-appr"), "준비 중 교육은 카드 없음");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+      ok(/act: "purge", cid: id \} \}\);\n      delete S\.appr\[id\];/.test(read("js/learn.js").replace(/try \{ await rpc\("semis_logi_learn_appr", \{ p: \{ act: "purge", cid: id \} \}\); \} catch \(e\) \{ \/\* 다음에 다시 정리 \*\/ \}/, 'act: "purge", cid: id } });')), "교육을 지우면 결재도 정리");
+    });
+
+    const AHTML = read("approve.html"), AJS = read("js/learn-approve.js");
+    function makeAppr(o) {
+      o = o || {};
+      const vc = new VirtualConsole(), errors = [];
+      vc.on("jsdomError", (er) => { const m = String(er && er.message || er); if (m.indexOf("Not implemented") < 0) errors.push(m); });
+      const dom = new JSDOM(AHTML.replace(/<script[\s\S]*?<\/script>/g, ""), { url: "https://logi.test/approve.html" + (o.hash == null ? "#" + "cd".repeat(20) : o.hash), runScripts: "outside-only", pretendToBeVisual: true, virtualConsole: vc });
+      const w = dom.window, srv = { calls: [] };
+      w.scrollTo = () => {};
+      if (o.ua) Object.defineProperty(w.navigator, "userAgent", { value: o.ua, configurable: true });
+      w.fetch = async (url, init) => {
+        const name = String(url).split("/rpc/")[1], body = JSON.parse(init.body || "{}");
+        srv.calls.push({ name, body });
+        if (o.net) throw new Error("net");
+        const d = name === "semis_logi_learn_appr_view" ? (o.view || { ok: true, state: "wait", slot: "a", label: "승인", name: "홍길동", title: "11월 협의체 결과 회람", start: "2026-11-10", end: "2026-11-20", exp: "2026-11-24 10:00", doc: "<!doctype html><html><head><style>p{}</style></head><body><section class=\"pg\"><h1>교육 실시 결과 기록부</h1></section></body></html>" })
+          : name === "semis_logi_learn_appr_sign" ? (o.sign || { ok: true, at: "2026-11-21 15:20" }) : { ok: false };
+        return { ok: true, status: 200, json: async () => d };
+      };
+      w.eval(AJS);
+      w.SemisApprove.exportSign = () => PNG;
+      return { dom, w, srv, errors, A: w.SemisApprove };
+    }
+    await ta("LN45 결재 화면(approve.html, v1.118.0): 링크 → 기록부(스크립트 없는 틀, A4 쪽 화면 모양) → 서명하기 → 서명 · 완료 → '승인해 주셔서 감사합니다.' · 창 닫기(카카오톡은 카카오 방식) · 이미 결재 · 기한 지남 · 잘못된 링크 · 연결 오류 · 보안 머리말", async () => {
+      ok(/script-src 'self';/.test(AHTML) && !/script-src[^;]*unsafe-inline/.test(AHTML) && /style-src 'self' 'unsafe-inline'/.test(AHTML) && /frame-src 'self'/.test(AHTML) && /connect-src https:\/\/mzyuzrxkdcpzxojenwat\.supabase\.co;/.test(AHTML), "CSP — 스크립트는 파일만, 기록부 모양 때문에 style 만 인라인 허용");
+      ok(/<meta name="robots" content="noindex">/.test(AHTML) && /no-referrer/.test(AHTML), "검색 · 리퍼러 막음");
+      const x = makeAppr();
+      await tick(60);
+      const q = (s) => x.w.document.querySelector(s);
+      eq(x.srv.calls[0].name, "semis_logi_learn_appr_view"); eq(x.srv.calls[0].body.p_t, "cd".repeat(20), "링크 그대로");
+      ok(/승인 결재/.test(q(".ap-chip").textContent) && /11월 협의체 결과 회람/.test(q(".ap-head h1").textContent) && /2026\.11\.10 ~ 11\.20/.test(q(".ap-sub").textContent) && /홍길동 님/.test(q(".ap-to").textContent), "머리 카드");
+      const fr = q("#ap-frame");
+      eq(fr.getAttribute("sandbox"), "allow-same-origin", "틀 안 스크립트 금지");
+      ok(/\.pg\{box-sizing:border-box;width:210mm/.test(fr.srcdoc) && /<\/style><\/head>/.test(fr.srcdoc) && /교육 실시 결과 기록부/.test(fr.srcdoc) && /table\.ap\{top:12mm;right:12mm\}/.test(fr.srcdoc), "A4 쪽 화면 모양 + 기록부");
+      q("#ap-go").click();
+      eq(x.A.st.view, "sign");
+      ok(/승인 서명/.test(q(".ln-sign h2").textContent) && q("#ap-done").disabled, "서명 전 완료 막힘");
+      const cv = q("#ln-canvas");
+      for (let i = 0; i < 10; i++) cv.dispatchEvent(new x.w.MouseEvent(i ? "pointermove" : "pointerdown", { bubbles: true, cancelable: true, clientX: 10 + i * 5, clientY: 20 }));
+      ok(!q("#ap-done").disabled, "서명하면 완료");
+      q("#ln-clear").click(); ok(q("#ap-done").disabled, "지우기");
+      for (let i = 0; i < 10; i++) cv.dispatchEvent(new x.w.MouseEvent(i ? "pointermove" : "pointerdown", { bubbles: true, cancelable: true, clientX: 10 + i * 5, clientY: 20 }));
+      q("#ap-back").click(); eq(x.A.st.view, "view", "기록부 다시 보기"); q("#ap-go").click();
+      for (let i = 0; i < 10; i++) q("#ln-canvas").dispatchEvent(new x.w.MouseEvent(i ? "pointermove" : "pointerdown", { bubbles: true, cancelable: true, clientX: 10 + i * 5, clientY: 20 }));
+      q("#ap-done").click(); await tick(40);
+      const sg = x.srv.calls.find(c => c.name === "semis_logi_learn_appr_sign");
+      ok(sg && sg.body.p_t === "cd".repeat(20) && sg.body.p_sign === PNG, "서명 보냄");
+      ok(/승인해 주셔서 감사합니다\./.test(q(".ap-msg h1").textContent) && /승인 결재 · 2026\.11\.21 15:20/.test(q(".ap-msg p").textContent), "완료 인사");
+      let closed = 0; x.w.close = () => { closed++; };
+      q("#ap-close").click(); await tick(450);
+      ok(closed === 1 && !q("#ap-closed").hidden, "창 닫기 · 안 닫히면 안내");
+      eq(x.errors.length, 0, x.errors.join("|")); x.w.close = () => {}; x.dom.window.close();
+
+      const k = makeAppr({ ua: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36 KAKAOTALK/10.8.0", view: { ok: true, state: "done", slot: "r", label: "검토", title: "회람", signedAt: "2026-11-20 10:00" } });
+      const op = []; k.A._open = (u) => op.push(u);
+      await tick(60);
+      ok(/이미 결재하셨습니다/.test(k.w.document.querySelector(".ap-msg h1").textContent) && /검토 결재 · 2026\.11\.20 10:00/.test(k.w.document.querySelector(".ap-msg p").textContent), "이미 결재");
+      k.w.document.querySelector("#ap-close").click();
+      eq(op[0], "kakaotalk://inappbrowser/close", "카카오톡 창 닫기");
+      k.dom.window.close();
+
+      for (const [view, re] of [[{ ok: false, error: "expired" }, /결재 기한이 지났습니다/], [{ ok: false, error: "invalid" }, /열 수 없는 링크입니다/], [{ ok: false, error: "limit" }, /잠시 뒤 다시 열어 주세요/]]) {
+        const y = makeAppr({ view }); await tick(60);
+        ok(re.test(y.w.document.querySelector(".ap-msg h1").textContent), view.error); y.dom.window.close();
+      }
+      const z = makeAppr({ hash: "#nope" }); await tick(40);
+      ok(/열 수 없는 링크입니다/.test(z.w.document.querySelector(".ap-msg h1").textContent) && z.srv.calls.length === 0, "형식이 틀리면 서버 안 부름"); z.dom.window.close();
+      const n = makeAppr({ net: true }); await tick(60);
+      ok(/연결이 원활하지 않습니다/.test(n.w.document.querySelector(".ap-msg h1").textContent) && n.w.document.querySelector("#ap-retry"), "연결 오류 · 다시 시도"); n.dom.window.close();
+      const d2 = makeAppr({ sign: { ok: false, error: "done", signedAt: "2026-11-21 09:00" } }); await tick(60);
+      d2.w.document.querySelector("#ap-go").click();
+      for (let i = 0; i < 10; i++) d2.w.document.querySelector("#ln-canvas").dispatchEvent(new d2.w.MouseEvent(i ? "pointermove" : "pointerdown", { bubbles: true, cancelable: true, clientX: 10 + i * 5, clientY: 20 }));
+      d2.w.document.querySelector("#ap-done").click(); await tick(40);
+      ok(/이미 결재하셨습니다/.test(d2.w.document.querySelector(".ap-msg h1").textContent), "보내는 사이 다른 곳에서 결재"); d2.dom.window.close();
+      const e2 = makeAppr({ sign: { ok: false, error: "limit" } }); await tick(60);
+      e2.w.document.querySelector("#ap-go").click();
+      for (let i = 0; i < 10; i++) e2.w.document.querySelector("#ln-canvas").dispatchEvent(new e2.w.MouseEvent(i ? "pointermove" : "pointerdown", { bubbles: true, cancelable: true, clientX: 10 + i * 5, clientY: 20 }));
+      e2.w.document.querySelector("#ap-done").click(); await tick(40);
+      ok(!e2.w.document.querySelector("#ap-msg").hidden && /잠시 뒤/.test(e2.w.document.querySelector("#ap-msg").textContent) && !e2.w.document.querySelector("#ap-done").disabled, "실패하면 그 자리에서 다시"); e2.dom.window.close();
     });
 
     await ta("LN32 학습 화면(v1.93): 문서 자료 — PDF 는 열어 보기 · 내려받기(download= 원래 이름) · 그 밖 형식은 내려받기만 · 주소 받기 전에는 막힘 · 3시간 지나 누르면 새 주소로 · 보던 동영상 주소는 그대로", async () => {

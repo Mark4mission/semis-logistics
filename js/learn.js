@@ -68,7 +68,7 @@
   const targetCount = (c) => active().filter(p => isTarget(c, p)).length;
 
   /* ── 이수 기록(서버) ── */
-  const S = { rows: null, at: 0, busy: null, err: "", signs: {} };
+  const S = { rows: null, at: 0, busy: null, err: "", signs: {}, appr: {} };
   const rpc = (name, args) => (window.SemisSync && SemisSync.rpc ? SemisSync.rpc(name, args) : Promise.reject(new Error("offline")));
   function loadStats(force) {
     if (S.busy) return S.busy;
@@ -280,6 +280,7 @@
             <div id="ln-mem-b">${memBody(c, g)}</div>`)}
           ${ui.pane("lnd", "grp", dtab, grpBody(g))}
         </section>
+        ${apprShown(c) ? apprCard(c, g) : ""}
         <section class="card ln-info"><h2 class="card-title"><span class="ct-t">교육 내용</span>${c.ssi ? ` ${ui.chip("민감보안정보", "red")}` : ""}</h2>
           <dl class="ln-dl"><dt>교육 주관</dt><dd>${esc(c.host || "-")}</dd><dt>장소</dt><dd>${esc(c.place || "-")}</dd>${c.offline ? "<dt>방식</dt><dd>집체 교육 · 서명만</dd>" : `<dt>최소 학습 시간</dt><dd>${mmss(c.minSec || 0)}</dd>`}
             ${dv ? `<dt>보안 전파교육</dt><dd>${esc(dot(dv.date) + " " + (dv.title || ""))}</dd>` : ""}</dl>
@@ -300,9 +301,11 @@
     $("#ln-dgrp", root).onchange = (ev) => { dgrp = ev.target.value; repaint(); };
     $$("[data-lng]", root).forEach(el => el.onclick = (ev) => { ev.stopPropagation(); dgrp = el.dataset.lng; dtab = "mem"; SeMIS.renderView(); });
     wireMem(root, c);
+    wireAppr(root, c);
     const need = !S.rows || Date.now() - S.at > 60000;
-    Promise.all([need ? loadStats() : Promise.resolve(false), c.state !== "draft" && !S.signs[c.id] ? loadSigns(c.id).then(() => true, () => false) : Promise.resolve(false)])
-      .then(([a, b]) => { if ((a || b) && view === "detail" && sel === c.id && routeIs()) SeMIS.renderView(); });
+    Promise.all([need ? loadStats() : Promise.resolve(false), c.state !== "draft" && !S.signs[c.id] ? loadSigns(c.id).then(() => true, () => false) : Promise.resolve(false),
+      apprShown(c) && !c.apprOff && !S.appr[c.id] ? loadAppr(c.id).then(() => true, () => false) : Promise.resolve(false)])
+      .then(([a, b, d]) => { if ((a || b || d) && view === "detail" && sel === c.id && routeIs()) SeMIS.renderView(); });
   }
   function wireMem(root, c) {
     $$("[data-lnm]", root).forEach(b => b.onclick = () => memMenu(c, b.dataset.lnm));
@@ -390,6 +393,8 @@
       L().courses = courses().filter(x => x.id !== id);
       SeMIS.save();
       try { await rpc("semis_logi_learn_admin", { p: { act: "purge", cid: id } }); } catch (e) { /* 다음에 다시 정리 */ }
+      try { await rpc("semis_logi_learn_appr", { p: { act: "purge", cid: id } }); } catch (e) { /* 다음에 다시 정리 */ }
+      delete S.appr[id];
       go("list", "");
     });
   }
@@ -451,6 +456,111 @@
     $("#ln-copy").onclick = () => copy(url, "주소를 복사했습니다.");
     $("#ln-copy-t").onclick = () => copy(myText(url), "안내 문구를 복사했습니다. 메일이나 카카오톡에 붙여 넣으세요.");
     $("#ln-qrp").onclick = () => printQR(null, url, { kicker: "교육 안내", title: "내 교육 확인", sub: "아직 마치지 않은 교육을 확인하고 바로 이수할 수 있습니다.", steps: MY_STEPS });
+  }
+
+  /* ── 결재(v1.118) — 기록부 첫 장 오른쪽 위 결재란(작성 · 검토 · 승인). 기본 넣음, 교육마다 '결재란 없이' · '검토 생략'(c.apprOff · c.apprNoRev).
+     칸마다 결재자 링크(approve.html#40자)를 만든다. 요청할 때 기록부를 지금 모양 그대로(그림을 넣은 HTML 한 장) 서버에 넣어 결재자가 본 것이 남는다.
+     결재 순서(작성 → 검토 → 승인) 강제는 아직 없다 — 칸마다 따로 받는다 */
+  const AP_SLOTS = [["w", "작성"], ["r", "검토"], ["a", "승인"]];
+  const apSlots = (c) => AP_SLOTS.filter(([k]) => k !== "r" || !c.apprNoRev);
+  const apLabel = (k) => (AP_SLOTS.find(x => x[0] === k) || ["", ""])[1];
+  const apprShown = (c) => c.state !== "draft" && SeMIS.roleRank() >= 2;
+  const apprUrl = (t) => learnUrl("").replace(/learn\.html$/, "approve.html") + "#" + t;
+  const apDay = (s) => String(s || "").slice(5, 10).replace("-", ".");
+  async function loadAppr(cid, force) {
+    if (!force && S.appr[cid]) return S.appr[cid];
+    const d = await rpc("semis_logi_learn_appr", { p: { act: "list", cid } });
+    if (!d || !d.ok) throw new Error((d && d.error) || "appr");
+    S.appr[cid] = arrOf(d.rows).filter(isObj);
+    return S.appr[cid];
+  }
+  function apprCard(c, g) {
+    const rows = S.appr[c.id], by = {}, w = canW();
+    arrOf(rows).forEach(r => { by[r.slot] = r; });
+    const sw = (id, on, lb) => `<label class="ln-apsw"><input type="checkbox" id="${id}"${on ? " checked" : ""}${w ? "" : " disabled"}><span>${lb}</span></label>`;
+    const bt = (k, a, lb) => (w ? `<button type="button" class="btn btn-ghost btn-sm" data-apx="${a}" data-slot="${k}">${lb}</button>` : "");
+    const line = ([k, lb]) => {
+      const r = by[k];
+      let st, act;
+      if (!r) { st = `<span class="ln-dim">요청 안 함</span>`; act = bt(k, "ask", "결재 요청"); }
+      else if (r.state === "done") {
+        const more = g.loaded && g.ok > (Number(r.n) || 0) ? `<span class="ln-apwarn">결재 뒤 이수 ${g.ok - (Number(r.n) || 0)}명</span>` : "";
+        st = `${r.sign ? `<img class="ln-apsg" src="${esc(r.sign)}" alt="">` : ""}<span>${esc(r.name ? r.name + " · " : "")}${esc(apDay(r.signedAt))} 결재</span>${more}`;
+        act = bt(k, "redo", "다시 받기");
+      } else if (r.expired) { st = `<span class="ln-apwarn">기한 지남</span><span>${esc(r.name || "")}</span>`; act = bt(k, "ask", "다시 요청") + bt(k, "clear", "취소"); }
+      else { st = `<span class="ln-apwait">결재 대기</span><span>${esc(r.name ? r.name + " · " : "")}${esc(apDay(r.exp))}까지</span>`; act = bt(k, "relink", "링크 다시 만들기") + bt(k, "clear", "취소"); }
+      return `<li class="ln-apl"><span class="ln-apk">${lb}</span><span class="ln-aps">${st}</span><span class="ln-apb">${act}</span></li>`;
+    };
+    return `<section class="card ln-appr" id="ln-appr"><h2 class="card-title"><span class="ct-t">결재</span></h2>
+      <div class="ln-apopt">${sw("ln-ap-on", !c.apprOff, "기록부에 결재란")}${c.apprOff ? "" : sw("ln-ap-rev", !c.apprNoRev, "검토 칸")}</div>
+      ${c.apprOff ? `<p class="ln-dim">결재란 없이 인쇄합니다.</p>` : rows ? `<ul class="ln-apls">${apSlots(c).map(line).join("")}</ul>` : `<p class="ln-dim">불러오는 중</p>`}
+    </section>`;
+  }
+  function wireAppr(root, c) {
+    const flag = (k, v) => { if (!canW()) return; c[k] = v; c.updatedAt = new Date().toISOString(); c.updatedBy = who(); SeMIS.save(); SeMIS.renderView(); };
+    const on = $("#ln-ap-on", root), rv = $("#ln-ap-rev", root);
+    if (on) on.onchange = () => flag("apprOff", !on.checked);
+    if (rv) rv.onchange = () => flag("apprNoRev", !rv.checked);
+    $$("[data-apx]", root).forEach(b => b.onclick = () => apprAct(c, b.dataset.apx, b.dataset.slot));
+  }
+  function apprAct(c, a, k) {
+    if (!canW()) return;
+    if (a === "clear") return confirmModal(apLabel(k) + " 결재 요청을 취소할까요? 보낸 링크는 더 이상 열리지 않습니다.", async () => {
+      try { const d = await rpc("semis_logi_learn_appr", { p: { act: "clear", cid: c.id, slot: k } }); if (!d || !d.ok) throw new Error("clear"); }
+      catch (e) { toast("취소하지 못했습니다. 잠시 뒤 다시 해 보세요.", true); return; }
+      try { await loadAppr(c.id, true); } catch (e) { /* 다음에 */ }
+      toast("결재 요청을 취소했습니다."); SeMIS.renderView();
+    });
+    apprAsk(c, k, a);
+  }
+  function apprAsk(c, k, mode) {
+    const prev = arrOf(S.appr[c.id]).find(r => r.slot === k), lb = apLabel(k);
+    openModal(`<h3>${lb} 결재 요청 <small class="ln-dim">${esc(c.title)}</small></h3>
+      <div class="form-row"><label for="ln-ap-name">결재자 이름</label><input id="ln-ap-name" maxlength="30" autocomplete="off" placeholder="비워 둬도 됩니다" value="${esc(prev && prev.name || "")}"></div>
+      <p class="ln-dim">지금 기록부를 결재자에게 보냅니다. 링크는 14일 동안 열립니다.</p>
+      ${mode === "redo" ? `<p class="ln-warn">받은 서명을 지우고 새로 받습니다.</p>` : mode === "relink" ? `<p class="ln-warn">먼저 보낸 링크는 더 이상 열리지 않습니다.</p>` : ""}
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="cancel">닫기</button><button type="button" class="btn btn-primary" id="ln-ap-go">링크 만들기</button></div>`);
+    $("#modal-box [data-act=cancel]").onclick = closeModal;
+    const go = $("#ln-ap-go");
+    go.onclick = async () => {
+      const name = norm($("#ln-ap-name").value).slice(0, 30);
+      go.disabled = true; go.textContent = "기록부를 만드는 중…";
+      let d = null;
+      try { const doc = await recordSnapshot(c); d = await rpc("semis_logi_learn_appr", { p: { act: "issue", cid: c.id, slot: k, name, doc, redo: mode === "redo" } }); }
+      catch (e) { d = null; }
+      if (!d || !d.ok || !d.token) {
+        go.disabled = false; go.textContent = "링크 만들기";
+        toast(d && d.error === "doc" ? "기록부가 너무 큽니다. 사진을 줄여 주세요." : d && d.error === "signed" ? "이미 결재했습니다." : "링크를 만들지 못했습니다. 잠시 뒤 다시 해 보세요.", true);
+        return;
+      }
+      try { await loadAppr(c.id, true); } catch (e) { /* 다음에 */ }
+      apprLinkModal(c, k, name, String(d.token), String(d.exp || ""));
+      SeMIS.renderView();
+    };
+  }
+  const apprText = (c, k, url) => "[결재 요청] 교육 실시 결과 기록부 — " + c.title + "\n" + apLabel(k) + " 결재 부탁드립니다. 아래 주소를 열면 기록부를 보고 서명할 수 있습니다.\n" + url;
+  function apprLinkModal(c, k, name, token, exp) {
+    const url = apprUrl(token), Q = window.SemisQR;
+    const copy = async (txt, done) => { try { await navigator.clipboard.writeText(txt); toast(done); } catch (e) { toast("복사하지 못했습니다. 글을 직접 선택해 복사하세요.", true); } };
+    openModal(`<h3>${apLabel(k)} 결재 링크 <small class="ln-dim">${esc(name || c.title)}</small></h3>
+      <div class="ln-link"><div class="ln-qr">${Q ? Q.svg(url, { ecc: "M", size: 200, margin: 2 }) : ""}</div>
+        <div class="ln-link-r"><code class="ln-url mono" id="ln-url">${esc(url)}</code>
+          <div class="ln-acts"><button type="button" class="btn btn-ghost btn-sm" id="ln-copy">${icon("copy", 15)}<span>주소 복사</span></button>
+            <button type="button" class="btn btn-ghost btn-sm" id="ln-copy-t">${icon("copy", 15)}<span>안내 문구 복사</span></button>
+            <a class="btn btn-ghost btn-sm" href="${esc(url)}" target="_blank" rel="noopener">${icon("external", 15)}<span>이 기기에서 열기</span></a></div>
+          <p class="ln-dim">${exp ? esc(dot(exp.slice(0, 10))) + "까지 · " : ""}이 링크는 지금만 보입니다. 잃어버리면 '링크 다시 만들기'</p>
+          <p class="ln-sendtxt" id="ln-sendtxt">${esc(apprText(c, k, url))}</p></div></div>
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="cancel">닫기</button></div>`, { wide: true });
+    $("#modal-box [data-act=cancel]").onclick = closeModal;
+    $("#ln-copy").onclick = () => copy(url, "주소를 복사했습니다.");
+    $("#ln-copy-t").onclick = () => copy(apprText(c, k, url), "안내 문구를 복사했습니다. 카카오톡이나 메일에 붙여 넣으세요.");
+  }
+  /* 기록부 첫 장 결재란 — 서명한 칸은 그림 + 날짜, 나머지는 빈칸(종이에 손으로 서명해도 되게) */
+  function apprBox(c, rows) {
+    const by = {}, sl = apSlots(c);
+    arrOf(rows).forEach(r => { if (r && r.state === "done") by[r.slot] = r; });
+    return `<table class="ap n${sl.length}"><tr><th rowspan="2" class="apk">결<br>재</th>${sl.map(([, lb]) => `<th>${lb}</th>`).join("")}</tr>
+      <tr>${sl.map(([k]) => { const r = by[k]; return `<td class="aps">${r && r.sign ? `<img src="${esc(r.sign)}" alt="">` : ""}${r ? `<span class="apd">${esc(apDay(r.signedAt))}</span>` : ""}</td>`; }).join("")}</tr></table>`;
   }
 
   /* 보안 전파교육 이행표 — 파트별 완료 현황을 전파교육 건의 파트 칸으로 */
@@ -1118,7 +1228,12 @@
   .sg { height: 9mm; padding: .5mm; } .sg img { max-height: 8mm; max-width: 100%; display: block; margin: 0 auto; }
   .nt { font-size: 9pt; color: #333; }
   td.mt { padding: 0; height: auto; } table.mem { border-style: hidden; } .mono { font-family: Consolas, "D2Coding", monospace; font-size: 9.5pt; }
-  .cont { font-size: 9pt; color: #333; margin: 0 0 2mm; }`;
+  .cont { font-size: 9pt; color: #333; margin: 0 0 2mm; }
+  .pg { position: relative; } .apx h1 { padding-right: 70mm; }
+  table.ap { position: absolute; top: 0; right: 0; table-layout: fixed; } table.ap.n3 { width: 69.5mm; } table.ap.n2 { width: 48.5mm; }
+  .ap th, .ap td { height: auto; padding: .3mm .5mm; font-size: 9pt; } .ap th { height: 5.5mm; } .ap th.apk { width: 6.5mm; line-height: 1.5; }
+  .ap td.aps { height: 16mm; position: relative; } .ap td.aps img { display: block; max-width: 19mm; max-height: 11mm; margin: 0 auto; }
+  .ap .apd { position: absolute; left: 0; right: 0; bottom: .4mm; font-size: 6.5pt; color: #444; text-align: center; }`;
   /* 교육 대상자 칸(v1.78.1) — 대상자명 · 사번 · 서명 × 2, 여섯 칸 같은 너비. 위쪽 표와 칸 경계가 달라 한 칸(colspan 7) 안의 표로 그린다 */
   function memRowsHTML(list, signs) {
     let h = "";
@@ -1141,14 +1256,15 @@
       ${imgs.length ? `<div class="mr">${imgs.map(u => `<span><img src="${esc(u)}" alt="" style="max-height:${Math.max(18, ih)}mm"></span>`).join("")}</div>` : ""}
       ${vids.map(v => `<div class="mr vd">${v.slice(0, 4).map(u => `<span><img src="${esc(u)}" alt=""></span>`).join("")}</div>`).join("")}</div>`;
   }
-  function recordHTML(c, signs, media) {
+  function recordHTML(c, signs, media, appr) {
     const sh = sheetData(c);
+    const box = c.apprOff ? "" : apprBox(c, appr);
     const cols = `<colgroup><col style="width:13%"><col style="width:17%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:12%"><col style="width:10%"><col style="width:15%"></colgroup>`;
     const body = contentHTML(c, media);
     const pages = sh.map(s => chunks(s.mem).map((part, pi, all) => {
       if (pi > 0) return `<section class="pg"><p class="cont">교육 실시 결과 기록부 — ${esc(s.part !== "-" ? s.part : s.team)} · ${esc(c.title)} (${pi + 1}/${all.length})</p><table>${cols}
         ${memTable(part, signs)}</table></section>`;
-      return `<section class="pg"><h1>교육 실시 결과 기록부</h1><table>${cols}
+      return `<section class="pg${box ? " apx" : ""}"><h1>교육 실시 결과 기록부</h1><table>${cols}
         <tr><th>팀명</th><td colspan="2">${esc(s.team)}</td><td colspan="5" style="border:0"></td></tr>
         <tr><th>파트명·소속</th><td colspan="2">${esc(s.part)}</td><td colspan="5" style="border:0"></td></tr>
         <tr class="gap"><td colspan="8"></td></tr>
@@ -1161,7 +1277,7 @@
         <tr><td>${esc(c.host || "")}</td><td colspan="3">${esc(c.place || "")}</td><td colspan="3">${esc(period(c))}</td></tr>
         <tr><th>교육 내용</th><td colspan="7" class="bd">${body}</td></tr>
         ${memTable(part, signs)}
-      </table></section>`;
+      </table>${box}</section>`;
     }).join("")).join("");
     return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>교육 실시 결과 기록부 — ${esc(c.title)}</title><style>${PRINT_CSS}</style></head><body><div class="lgf">${LOGO_SVG}</div>${pages || "<p>대상이 없습니다.</p>"}</body></html>`;
   }
@@ -1224,23 +1340,52 @@
         groups: g.groups.filter(x => x.mem.some(m => m.tgt) || x.ok).map(x => ({ g: x.g, self: !!x.self, n: x.n, ok: x.ok, last: last(x) })) };
     });
   }
-  async function printRecord(c) {
+  let REC_WAIT = 8000;   // 그림을 기다리는 최대 시간(시험은 짧게)
+  /* 기록부를 보이지 않는 틀에 그리고 글 맞춤까지 — 인쇄와 결재 요청(그대로 넣기)이 함께 쓴다 */
+  async function recordFrame(c, quiet) {
     const signs = await getSigns(c);
+    let appr = [];
+    if (!c.apprOff && c.state !== "draft") { try { appr = await loadAppr(c.id, true); } catch (e) { appr = []; } }
     let media = null;
-    if (arrOf(c.photos).length || arrOf(RC(c).items).some(i => i.type === "image" || i.type === "video")) { toast("기록부를 만드는 중…"); try { media = await recordMedia(c); } catch (e) { media = null; } }
+    if (arrOf(c.photos).length || arrOf(RC(c).items).some(i => i.type === "image" || i.type === "video")) { if (!quiet) toast("기록부를 만드는 중…"); try { media = await recordMedia(c); } catch (e) { media = null; } }
+    const html = recordHTML(c, signs, media, appr);
+    const fr = document.createElement("iframe");
+    fr.style.cssText = "position:fixed;left:-10000px;top:0;width:186mm;height:200px;border:0;visibility:hidden";   // 인쇄 폭(A4 − 여백)으로 놓아야 글 맞춤을 잴 수 있다
+    document.body.appendChild(fr);
+    const doc = fr.contentWindow.document;
+    doc.open(); doc.write(html); doc.close();
+    const imgs = Array.from(doc.images || []).filter(i => !i.complete);
+    const ready = Promise.all(imgs.map(i => new Promise(r => { i.onload = i.onerror = r; })));
+    await Promise.race([ready, new Promise(r => setTimeout(r, REC_WAIT))]);
+    return { fr, doc, fit: fitRecord(doc) };
+  }
+  async function printRecord(c) {
+    let f;
+    try { f = await recordFrame(c); } catch (e) { toast("인쇄 대화상자를 열 수 없습니다.", true); return; }
+    if (!f.fit) toast("교육 내용이 길어 기록부 칸에 다 들어가지 않습니다. 내용을 줄여 주세요.", true);
+    setTimeout(() => { try { f.fr.contentWindow.focus(); f.fr.contentWindow.print(); } catch (e) { /* 무시 */ } }, 300);
+    setTimeout(() => { try { f.fr.remove(); } catch (e) { /* 무시 */ } }, 60000);
+  }
+  /* 결재 요청에 넣을 기록부 — 그림 주소(서명 주소는 시간이 지나면 막힘)를 그림 자체(JPEG, 긴 변 1400px)로 바꿔 한 장으로 */
+  async function imgData(u) {
+    const b = await (await fetch(u)).blob();
+    const bm = await createImageBitmap(b);
+    const k = Math.min(1, 1400 / Math.max(bm.width, bm.height));
+    const cv = document.createElement("canvas");
+    cv.width = Math.max(1, Math.round(bm.width * k)); cv.height = Math.max(1, Math.round(bm.height * k));
+    cv.getContext("2d").drawImage(bm, 0, 0, cv.width, cv.height);
+    return cv.toDataURL("image/jpeg", 0.82);
+  }
+  async function recordSnapshot(c) {
+    const f = await recordFrame(c, true);
     try {
-      const html = recordHTML(c, signs, media);
-      const fr = document.createElement("iframe");
-      fr.style.cssText = "position:fixed;left:-10000px;top:0;width:186mm;height:200px;border:0;visibility:hidden";   // 인쇄 폭(A4 − 여백)으로 놓아야 글 맞춤을 잴 수 있다
-      document.body.appendChild(fr);
-      const doc = fr.contentWindow.document;
-      doc.open(); doc.write(html); doc.close();
-      const fire = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { /* 무시 */ } };
-      const imgs = Array.from(doc.images || []).filter(i => !i.complete);
-      const ready = Promise.all(imgs.map(i => new Promise(r => { i.onload = i.onerror = r; })));
-      Promise.race([ready, new Promise(r => setTimeout(r, 8000))]).then(() => { if (!fitRecord(doc)) toast("교육 내용이 길어 기록부 칸에 다 들어가지 않습니다. 내용을 줄여 주세요.", true); setTimeout(fire, 300); });
-      setTimeout(() => { try { fr.remove(); } catch (e) { /* 무시 */ } }, 60000);
-    } catch (e) { toast("인쇄 대화상자를 열 수 없습니다.", true); }
+      for (const im of Array.from(f.doc.images || [])) {
+        const src = im.getAttribute("src") || "";
+        if (!/^https?:/i.test(src)) continue;
+        try { im.setAttribute("src", await imgData(src)); } catch (e) { /* 그 그림은 주소 그대로 */ }
+      }
+      return "<!doctype html>" + f.doc.documentElement.outerHTML;
+    } finally { try { f.fr.remove(); } catch (e) { /* 무시 */ } }
   }
   function printQR(c, url, o) {
     const Q = window.SemisQR;
@@ -1430,6 +1575,7 @@
   function remote() {
     S.at = 0;
     delete S.signs[sel];
+    if (sel && S.appr[sel] && view === "detail") loadAppr(sel, true).then(() => { if (view === "detail" && routeIs()) SeMIS.renderView(); }, () => { /* 다음에 */ });
     loadStats(true).then(ch => {
       const r = location.hash.replace(/^#\//, "") || "dashboard";
       if (!ch) return;
@@ -1458,10 +1604,10 @@
 
   window.SemisLearn = {
     TITLE, SELF, KINDS, groupOf, groups, isTarget, isOwner, prog, statusOf, loadStats, loadSigns, calItems, todayData, todaySub, mountToday, dashPane, wireDash, remote,
-    RC, dissemRows, fitRecord, recordHTML, contentHTML, recordMedia, frames, LOGO_SVG, recordBook, bookParts, xlsxBytes, sheetData, learnUrl, newCode, autoMin, period,
+    RC, dissemRows, fitRecord, recordHTML, contentHTML, apprBox, apprUrl, recordSnapshot, loadAppr, recordMedia, frames, LOGO_SVG, recordBook, bookParts, xlsxBytes, sheetData, learnUrl, newCode, autoMin, period,
     open(id) { go("detail", id); }, openEdit, go,
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
     setState(o) { o = o || {}; if (o.view) view = o.view; if (o.sel !== undefined) sel = o.sel; if (o.filt) filt = o.filt; if (o.q !== undefined) q = o.q; if (o.dfilt) dfilt = o.dfilt; if (o.dtab) dtab = o.dtab; if (o.dgrp !== undefined) dgrp = o.dgrp; if (o.reset) { view = "list"; sel = ""; filt = "all"; q = ""; dq = ""; dfilt = "all"; dgrp = ""; dtab = "mem"; edit = null; } },
-    _S: S, _setRows(rows) { S.rows = rows; S.at = rows ? Date.now() : 0; }, _setSigns(cid, m) { S.signs[cid] = m; }, _edit: () => edit, _vmemo: vmemo
+    _recWait(ms) { REC_WAIT = ms; }, _S: S, _setRows(rows) { S.rows = rows; S.at = rows ? Date.now() : 0; }, _setSigns(cid, m) { S.signs[cid] = m; }, _edit: () => edit, _vmemo: vmemo
   };
 })();
