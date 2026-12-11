@@ -34,6 +34,9 @@
     person: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20c.9-3.6 3.7-5.6 7.2-5.6s6.3 2 7.2 5.6"/></svg>',
     next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>',
     done: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg>',
+    star: '<svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.9l2.7 5.6 6.1.8-4.5 4.2 1.2 6.1L12 16.6l-5.5 3 1.2-6.1-4.5-4.2 6.1-.8z"/></svg>',
+    share: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v11M8 7.5l4-4 4 4"/><path d="M7.5 10.5H6.5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1"/></svg>',
+    dots: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/></svg>',
     book: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5C6.5 4.4 9.3 4.4 12 6c2.7-1.6 5.5-1.6 8-.5v13c-2.5-1.1-5.3-1.1-8 .5-2.7-1.6-5.5-1.6-8-.5z"/><path d="M12 6v13.5"/></svg>'
   };
 
@@ -839,6 +842,8 @@
   function mFindHTML() {
     const L = my.people;
     return `<section class="ln-card ln-myf">
+      <button type="button" class="ln-bm" id="ln-bm" aria-expanded="false" aria-controls="ln-bm-pop">${ICO.star}<span>즐겨찾기</span></button>
+      <div class="ln-bm-pop" id="ln-bm-pop" role="dialog" aria-labelledby="ln-bm-h" hidden>${bmHTML()}</div>
       <span class="ln-myf-ico" aria-hidden="true">${ICO.book}</span>
       <h1>내 교육 확인</h1>
       <p class="ln-myf-sub">이름이나 사번을 넣으면 아직 마치지 않은 교육을 보여 드립니다.</p>
@@ -857,7 +862,55 @@
       inp.addEventListener("focus", () => { if (!my.ticket && !my.busy) ensureMine().catch(() => { /* 확인 때 다시 */ }); }, { once: true });
     }
     $("#ln-my-go").onclick = myFind;
+    wireBm();
     $$(".ln-pick[data-pid]").forEach(b => { b.onclick = () => { const p = (my.people || []).find(x => x.pid === b.dataset.pid); if (p) myChoose(p); }; });
+  }
+  /* 즐겨찾기(v1.117) — 웹 페이지가 브라우저 즐겨찾기를 직접 만들 수는 없어(옛 IE 의 AddFavorite 뿐) 이 기기에서 하는 방법만 한 줄로 보여 준다 */
+  function bmEnv() {
+    const ua = navigator.userAgent || "";
+    if (isKakao()) return "kakao";
+    if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1)) return "ios";
+    if (/Android/i.test(ua)) return "android";
+    return /Mac/i.test(navigator.platform || ua) ? "mac" : "pc";
+  }
+  const myUrl = () => location.origin + location.pathname;
+  function bmHTML() {
+    const e = bmEnv(), home = e === "ios" || e === "android";
+    const how = {
+      kakao: "카카오톡 안에서는 저장할 수 없습니다. 인터넷 브라우저로 연 뒤 저장해 주세요.",
+      ios: `공유 단추<span class="ln-bm-i">${ICO.share}</span>› <b>홈 화면에 추가</b>`,
+      android: `브라우저 메뉴<span class="ln-bm-i">${ICO.dots}</span>› <b>홈 화면에 추가</b>`,
+      mac: "<kbd>⌘</kbd> + <kbd>D</kbd> 를 누르세요.",
+      pc: "<kbd>Ctrl</kbd> + <kbd>D</kbd> 를 누르세요."
+    }[e];
+    return `<p class="ln-bm-h" id="ln-bm-h">${home ? "홈 화면에 넣어 두기" : "즐겨찾기에 넣어 두기"}</p>
+      <p class="ln-bm-how" data-env="${e}">${how}</p>
+      <div class="ln-bm-acts">${e === "kakao" ? `<button type="button" class="ln-btn pri" id="ln-bm-ext">브라우저로 열기</button>` : ""}<button type="button" class="ln-btn" id="ln-bm-copy">주소 복사</button></div>
+      <p class="ln-bm-msg" id="ln-bm-msg" hidden></p>`;
+  }
+  function bmSet(on, focus) {
+    const b = $("#ln-bm"), p = $("#ln-bm-pop");
+    if (!b || !p) return;
+    p.hidden = !on; b.setAttribute("aria-expanded", on ? "true" : "false");
+    if (!on && focus) b.focus();
+  }
+  let bmDoc = false;
+  function wireBm() {
+    const b = $("#ln-bm"), p = $("#ln-bm-pop");
+    if (!b || !p) return;
+    b.onclick = (ev) => { ev.stopPropagation(); bmSet(p.hidden); };
+    p.addEventListener("click", (ev) => ev.stopPropagation());
+    $("#ln-bm-copy").onclick = async () => {
+      const u = myUrl(), m = $("#ln-bm-msg");
+      let ok = false;
+      try { await navigator.clipboard.writeText(u); ok = true; } catch (e) { /* 아래 주소를 보여 줌 */ }
+      m.hidden = false; m.classList.toggle("url", !ok); m.textContent = ok ? "주소를 복사했습니다." : u;
+    };
+    const ex = $("#ln-bm-ext"); if (ex) ex.onclick = () => { try { api._open(extUrl()); } catch (e) { /* 안내 그대로 */ } };
+    if (bmDoc) return;
+    bmDoc = true;
+    document.addEventListener("click", () => bmSet(false));
+    document.addEventListener("keydown", (ev) => { const pp = $("#ln-bm-pop"); if (ev.key === "Escape" && pp && !pp.hidden) bmSet(false, true); });
   }
   const isISO = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
   const todayKST = () => new Date(now() + 9 * 3600000).toISOString().slice(0, 10);

@@ -18034,6 +18034,61 @@ function makeServer(opts = {}) {
       eq(y.errors.length, 0, y.errors.join("|")); y.w.close();
     });
 
+    await ta("LN42 내 교육 즐겨찾기(v1.117.0): 첫 화면 오른쪽 위 작은 단추 → 이 기기에서 넣는 방법 한 줄(PC Ctrl+D · 맥 ⌘+D · 아이폰 공유 › 홈 화면에 추가 · 안드로이드 메뉴 › 홈 화면에 추가 · 카카오톡 = 브라우저로 열기) · 주소 복사(안 되면 주소를 보여 줌) · 바깥 누름 · Esc 로 닫힘 · 교육 화면에는 없음", async () => {
+      const x = makeLearn({ hash: "" });
+      await tick(40);
+      eq(x.A.st.view, "mfind");
+      const b = $l(x, "#ln-bm"), p = $l(x, "#ln-bm-pop");
+      ok(b && /즐겨찾기/.test(b.textContent) && b.getAttribute("aria-expanded") === "false" && p.hidden, "작은 단추 · 처음엔 닫힘");
+      ok($l(x, ".ln-myf").firstElementChild === b, "카드 맨 앞(오른쪽 위 자리)");
+      b.click();
+      ok(!p.hidden && b.getAttribute("aria-expanded") === "true", "누르면 열림");
+      eq($l(x, "#ln-bm-h").textContent, "즐겨찾기에 넣어 두기");
+      ok($l(x, ".ln-bm-how").dataset.env === "pc" && /Ctrl.*D/.test($l(x, ".ln-bm-how").textContent), "PC = Ctrl + D");
+      ok(!$l(x, "#ln-bm-ext"), "카카오톡이 아니면 브라우저 열기 없음");
+      const copied = [];
+      Object.defineProperty(x.w.navigator, "clipboard", { value: { writeText: async (t) => { copied.push(t); } }, configurable: true });
+      $l(x, "#ln-bm-copy").click(); await tick(10);
+      eq(copied[0], "https://logi.test/learn.html", "주소(# 없이)");
+      ok(!$l(x, "#ln-bm-msg").hidden && $l(x, "#ln-bm-msg").textContent === "주소를 복사했습니다." && !p.hidden, "복사 알림 · 창은 그대로");
+      Object.defineProperty(x.w.navigator, "clipboard", { value: { writeText: async () => { throw new Error("no"); } }, configurable: true });
+      $l(x, "#ln-bm-copy").click(); await tick(10);
+      ok($l(x, "#ln-bm-msg").textContent === "https://logi.test/learn.html" && $l(x, "#ln-bm-msg").classList.contains("url"), "복사가 안 되면 주소를 보여 줌");
+      x.w.document.body.click();
+      ok(p.hidden && b.getAttribute("aria-expanded") === "false", "바깥 누르면 닫힘");
+      b.click(); ok(!p.hidden);
+      x.w.document.dispatchEvent(new x.w.KeyboardEvent("keydown", { key: "Escape" }));
+      ok(p.hidden && x.w.document.activeElement === b, "Esc 로 닫히고 단추로 돌아감");
+      b.click(); b.click(); ok(p.hidden, "다시 누르면 닫힘");
+      eq(x.errors.length, 0, x.errors.join("|")); x.w.close();
+
+      const ENV = [
+        ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", "mac", "즐겨찾기에 넣어 두기", /⌘.*D/],
+        ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", "ios", "홈 화면에 넣어 두기", /공유 단추.*홈 화면에 추가/],
+        ["Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36", "android", "홈 화면에 넣어 두기", /브라우저 메뉴.*홈 화면에 추가/]];
+      for (const [ua, env, h, re] of ENV) {
+        const y = makeLearn({ hash: "", ua }); await tick(40);
+        $l(y, "#ln-bm").click();
+        ok($l(y, ".ln-bm-how").dataset.env === env && $l(y, "#ln-bm-h").textContent === h && re.test($l(y, ".ln-bm-how").textContent), env + " 안내 " + $l(y, ".ln-bm-how").textContent);
+        eq(y.errors.length, 0, y.errors.join("|")); y.w.close();
+      }
+
+      const KUA = "Mozilla/5.0 (Linux; Android 14; SM-S911N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36 KAKAOTALK/10.8.0";
+      const k = makeLearn({ hash: "", ua: KUA }); const opened = []; k.A._open = (u) => opened.push(u);
+      await tick(40);
+      $l(k, "#ln-kstay").click(); await tick(60);
+      eq(k.A.st.view, "mfind");
+      $l(k, "#ln-bm").click();
+      ok($l(k, ".ln-bm-how").dataset.env === "kakao" && /카카오톡 안에서는 저장할 수 없습니다/.test($l(k, ".ln-bm-how").textContent), "카카오톡 안내");
+      const n0 = opened.length; $l(k, "#ln-bm-ext").click();
+      eq(opened.length, n0 + 1); ok(/^kakaotalk:\/\/web\/openExternal\?url=/.test(opened[opened.length - 1]), "브라우저로 열기");
+      eq(k.errors.length, 0, k.errors.join("|")); k.w.close();
+
+      const c = makeLearn(); await tick(80);
+      ok(c.A.st.view === "p1" && !$l(c, "#ln-bm"), "교육 화면에는 없음"); c.w.close();
+      ok(/@media print \{[^}]*\.ln-bm, \.ln-bm-pop/.test(read("css/learn.css")), "인쇄에서 숨김");
+    });
+
     await ta("LN32 학습 화면(v1.93): 문서 자료 — PDF 는 열어 보기 · 내려받기(download= 원래 이름) · 그 밖 형식은 내려받기만 · 주소 받기 전에는 막힘 · 3시간 지나 누르면 새 주소로 · 보던 동영상 주소는 그대로", async () => {
       const ITEMS = [{ i: 0, type: "doc", name: "11월 보안교육 자료.pdf" }, { i: 1, type: "doc", name: "점검표 양식(2026).hwpx" }, { i: 2, type: "video", name: "v.mp4", dur: 40 }];
       const PDFN = "11월 보안교육 자료.pdf", HWPN = "점검표 양식(2026).hwpx";
