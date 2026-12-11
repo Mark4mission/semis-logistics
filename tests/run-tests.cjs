@@ -12273,6 +12273,29 @@ function makeServer(opts = {}) {
       eq(e.errors.length + t0.errors.length, 0, e.errors.concat(t0.errors).join("|")); e.w.close(); t0.w.close();
     });
 
+    t("WK12 꼭 넣기는 칸마다 5개 제한 없음 — 6개 넘게 꼭 넣으면 모두 넣고(근태 포함) 자동 선별은 더 넣지 않음 · 한 장을 넘어도 꼭 넣기는 빼지 않고 경고만 · 화면 · 엑셀 행에도 모두", () => {
+      const e = wkEnv("hq", { fx: true, sl: true, ln: true, today: "2026-12-07" }); const W = e.w.SemisWeekly;
+      const all = W.report(WK).cur.items.slice().sort((a, b) => b.score - a.score);
+      const pins = all.slice(0, 7);
+      ok(all.length > 7, "후보 " + all.length);
+      pins.forEach(x => W.setItem(WK, "cur", x.key, { sel: 1 }));
+      let rep = W.report(WK);
+      const inc = rep.cur.items.filter(x => x.inc);
+      eq(inc.length + "|" + pins.every(p => inc.some(x => x.key === p.key)), "7|true", "꼭 넣기 7개 모두");
+      ok(rep.cur.out.length && rep.cur.out.every(x => x.out !== "칸마다 5개까지" || !pins.some(p => p.key === x.key)), "꼭 넣기는 밀리지 않음");
+      ok(rep.cur.out.filter(x => x.out === "칸마다 5개까지").length >= 1, "자동 항목은 그대로 밀림");
+      eq(rep.cur.secs.reduce((n, s) => n + s.items.length, 0), 7, "분류 줄에 7개");
+      eq(W.sheetRows(rep).filter(r => r.k === "body" && r.r.k === "title").length, 7, "엑셀 행에 7개");
+      const long = "□ (내용): " + "긴 설명 ".repeat(30);
+      pins.forEach(x => W.setItem(WK, "cur", x.key, { d: Array(12).fill(long).join("\n") }));
+      rep = W.report(WK);
+      ok(rep.over && rep.cur.items.filter(x => x.inc && x.forced).length === 7 && !rep.cur.items.some(x => x.forced && x.out === "1장 분량"), "한 장을 넘어도 꼭 넣기는 그대로 — 경고만");
+      go(e, "weekly");
+      ok(!!q(e, ".wk-over"), "한 장 넘음 경고");
+      eq(qa(e, "#wk-sheet [data-wki^='cur|'] .wk-pin").length, 7, "화면 금주 칸에 꼭 넣은 7개");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
     t("WK11 표 · 그래프: 자료 성격별 모양(순위 = 가로 막대 · 구성 = 나눈 막대 · 비율 = 큰 숫자 + 막대 · 요일 칸) · 높이는 내용만큼(낮게) · 글자는 본문보다 작게 · 좁은 칸 건수는 범례로 · 넷 넘으면 '기타' · 표만 있으면 띠 행도 낮게(사진 있으면 6행) · 안전 → 보안 → 기타", () => {
       const e = wkEnv("hq", { fx: true, sl: true, ln: true, today: "2026-12-07" }); const W = e.w.SemisWeekly;
       const ap = W.autoItems("2026-11-29", "2026-12-05", "prev"), ac = W.autoItems(WK, "2026-12-12", "cur");
