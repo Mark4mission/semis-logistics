@@ -3,7 +3,8 @@
    SeMIS.data.weeklyReports = { "YYYY-MM-DD"(금주 일요일): { prev, cur, at, by } }
      칸(prev = 전주 실시 · cur = 금주 계획) = { own: true, ov{ 자동 항목 키: 고친 칸 }, add[{ id, …고친 칸 }] }
      고친 칸: c = sec | saf | etc · t = 제목 · d = 세부 줄(줄바꿈) · o = 순서 · s = 상태(done prog plan res late hold none — 없으면 자동)
-             sel = 1 꼭 넣기 | -1 뺌(없으면 중요도로 고름) · img = [{ url, name }] 그림(없으면 자동, [] = 그림 없음) · viz = false 표 · 그래프 뺌
+             sel = 1 꼭 넣기 | -1 뺌(없으면 중요도로 고름) · img = [{ url, name }] 그림(없으면 자동, [] = 그림 없음)
+             viz(표 · 그래프) = 없으면 자동 | false 넣지 않음 | { k } 자동 자료를 그 모양(rank 가로 막대 · split 나눈 막대 · meter 비율)으로 | { k, title, sub, rows[{label,v}] | ok, n } 직접 넣은 값
      옛 자료의 c = "off" 는 sel = -1 로 읽는다.
    자동 항목 키: a:<제목> 일정(같은 제목 회차 묶음) · g:spb 특별보안검색 묶음 · t:<id> 할 일 · sl:<양식> 점검 기한 · sld 일일 점검 · ln:<id> 교육 전파 · x:safety 안전점검
    전주 칸은 고치기 전까지 지난주 보고의 금주 칸(같은 날짜 범위)을 이어받는다(상태는 다시 계산). */
@@ -580,11 +581,13 @@
     const [from, to] = rangeOf(wk, c);
     const src = colSrc(wk, c);
     /* 이어지는 일은 지난주 '금주 계획'에서 고친 제목 · 내용 · 꼭 넣기를 이어받는다(이 칸에서 고치기 전까지, 상태는 새로 계산) */
-    const last = c === "cur" ? colOwn(recOf(addDays(wk, -7)), "cur") : null;
+    /* 이번 주 전주 칸(왼쪽)에서 고친 값이 먼저 — 없으면 지난주 금주 계획(전주 칸이 이어받기 전 그대로) */
+    const last = c === "cur" ? colOwn(recOf(addDays(wk, -7)), "cur") : null, left = c === "cur" ? colSrc(wk, "prev").ov : null;
     const items = [];
     autoItems(from, to, c).forEach((a, i) => {
       let o = isObj(src.ov[a.key]) ? src.ov[a.key] : null, inhOv = null;
-      if (!o && a.cont && last && isObj(last.ov) && isObj(last.ov[a.key])) { inhOv = clone(last.ov[a.key]); delete inhOv.s; delete inhOv.o; o = inhOv; }
+      const from0 = a.cont && !o ? (left && isObj(left[a.key]) ? left[a.key] : last && isObj(last.ov) && isObj(last.ov[a.key]) ? last.ov[a.key] : null) : null;
+      if (from0) { inhOv = clone(from0); delete inhOv.s; delete inhOv.o; o = inhOv; }
       o = o || {};
       let sel = o.sel === 1 || o.sel === -1 ? o.sel : 0;
       if (o.c === "off" && !sel) sel = -1;
@@ -592,13 +595,13 @@
       const s = okSt(o.s) ? o.s : "";
       items.push({ key: a.key, auto: true, base: a, c: cat, t: typeof o.t === "string" ? o.t : a.t0, d: typeof o.d === "string" ? o.d : a.d0,
         o: num(o.o), seq: i, ed: typeof o.t === "string" || typeof o.d === "string", s, st: s === "none" ? "" : s || a.st0, sel,
-        img: picList(o.img), viz: o.viz !== false, score: a.score, inhOv });
+        img: picList(o.img), viz: vizOf(o.viz, a.viz), vzRaw: o.viz, score: a.score, inhOv });
     });
     src.add.forEach((m, i) => {
       if (!isObj(m) || !m.id || !okSec(m.c)) return;
       const s = okSt(m.s) ? m.s : "";
       items.push({ key: "m:" + m.id, id: m.id, auto: false, base: null, c: m.c, t: String(m.t || ""), d: String(m.d || ""), o: num(m.o), seq: 1e4 + i, ed: false,
-        s, st: s === "none" ? "" : s || (c === "prev" ? "done" : "plan"), sel: m.sel === -1 ? -1 : 0, img: picList(m.img), viz: false, score: 1000 });
+        s, st: s === "none" ? "" : s || (c === "prev" ? "done" : "plan"), sel: m.sel === -1 ? -1 : 0, img: picList(m.img), viz: vizOf(m.viz, null), vzRaw: m.viz, score: 1000 });
     });
     return { wk, c, from, to, inh: src.inh, items };
   }
@@ -606,11 +609,11 @@
 
   /* ── 선별 · 한 장 맞춤 ── */
   /* 그림 띠 = 사진(자동은 2장 — 표가 있으면 1장, 개선 전후 한 쌍은 그대로 · 직접 고르면 2장까지) + 표 · 그래프 1개 */
-  const autoPics = (b) => b.pics.slice(0, b.viz && !(b.pics[0] && b.pics[0].cap) ? 1 : 2);
+  const autoPics = (b, hasViz) => b.pics.slice(0, (hasViz === undefined ? b.viz : hasViz) && !(b.pics[0] && b.pics[0].cap) ? 1 : 2);
   function figsOf(it) {
     const out = [];
-    const viz = it.viz && it.base && it.base.viz ? it.base.viz : null;
-    const pics = it.img != null ? it.img : it.base ? autoPics(it.base) : [];
+    const viz = isObj(it.viz) ? it.viz : null;
+    const pics = it.img != null ? it.img : it.base ? autoPics(it.base, !!viz) : [];
     pics.forEach(p => out.push(Object.assign({ k: "pic" }, p)));
     if (viz) out.push({ k: "viz", viz });
     return out;
@@ -705,7 +708,7 @@
     SeMIS.save();
   }
   /* 항목 고치기 — 자동 항목은 일정에서 만든 값과 다를 때만 저장(같으면 원본이 바뀔 때 따라감)
-     p: c · t · d · s("" = 자동) · sel(0 · 1 · -1) · img(null = 자동 · [] · [{url,name}]) · viz(bool) · pos · restore */
+     p: c · t · d · s("" = 자동) · sel(0 · 1 · -1) · img(null = 자동 · [] · [{url,name}]) · viz(null = 자동 · false · { k … }) · pos · restore */
   function setItem(wk, c, key, p) {
     const v0 = colView(wk, c), it = findItem(v0, key);
     if (!it) return false;
@@ -721,7 +724,7 @@
         if (p.s !== undefined) { if (okSt(p.s)) o.s = p.s; else delete o.s; }
         if (p.sel !== undefined) { if (p.sel === 1 || p.sel === -1) o.sel = p.sel; else delete o.sel; }
         if (p.img !== undefined) { if (p.img === null) delete o.img; else o.img = picList(p.img) || []; }
-        if (p.viz !== undefined) { if (p.viz === false) o.viz = false; else delete o.viz; }
+        if (p.viz !== undefined) { const z = p.viz === false ? null : cleanViz(p.viz); if (p.viz === false) o.viz = false; else if (z) o.viz = z; else delete o.viz; }
         col.ov[key] = o;
       } else {
         const m = col.add.find(x => x && x.id === it.id);
@@ -732,6 +735,7 @@
         if (p.s !== undefined) { if (okSt(p.s)) m.s = p.s; else delete m.s; }
         if (p.sel !== undefined) { if (p.sel === -1) m.sel = -1; else delete m.sel; }
         if (p.img !== undefined) { if (p.img === null || !p.img.length) delete m.img; else m.img = picList(p.img); }
+        if (p.viz !== undefined) { const z = p.viz === false ? null : cleanViz(p.viz); if (z && vzHasVals(z)) m.viz = z; else delete m.viz; }
       }
     });
     if (p.pos != null) placeAt(wk, c, key, p.pos);
@@ -757,6 +761,8 @@
     const rec = { id, c: p.c, t: p.t, d: p.d || "", o: sec.items.reduce((mx, x) => Math.max(mx, x.o != null ? x.o : (sec.items.indexOf(x) + 1) * 10), 0) + 10 };
     if (okSt(p.s)) rec.s = p.s;
     if (p.img && p.img.length) rec.img = picList(p.img);
+    const z = cleanViz(p.viz);
+    if (z && vzHasVals(z)) rec.viz = z;
     mutate(wk, c, col => { col.add.push(rec); });
     return id;
   }
@@ -767,8 +773,11 @@
   function stdLine(raw) {
     const s = String(raw == null ? "" : raw).replace(/\t/g, "    ").replace(/\s+$/, "");
     if (!s.trim()) return "";
+    /* □ · ○ 줄은 띄어 쓴 칸 수와 상관없이 양식 자리로(붙여 넣거나 손으로 띄운 줄도 칸마다 같게) — 기호 없는 줄 · - 줄만 띄운 그대로 */
+    const t = s.replace(/^\s+/, "");
+    if (/^[□■]/.test(t)) return "     " + t;
+    if (/^[○●◦]/.test(t)) return "          " + t;
     if (/^\s/.test(s)) return s;
-    if (/^[○●◦]/.test(s)) return "          " + s;
     if (/^[-–·•]/.test(s)) return "    " + s;
     return "     " + s;
   }
@@ -866,6 +875,61 @@
     if (xs.length <= k) return xs;
     xs.sort((a, b) => b.v - a.v);
     return xs.slice(0, k - 1).concat([{ label: "기타", v: xs.slice(k - 1).reduce((s, r) => s + r.v, 0) }]);
+  }
+  /* 고치기 창에서 고르는 모양 — 자동(자료 성격대로) · 넣지 않음 · 가로 막대 · 나눈 막대 · 비율, 값은 자동 자료에서 옮기거나 직접 넣는다(자료가 없는 금주 계획 · 직접 넣은 항목도) */
+  const VZ_KINDS = ["rank", "split", "meter"];
+  const VZ_LB = { rank: "가로 막대", split: "나눈 막대", meter: "비율", days: "요일 칸" };
+  const vzHasVals = (z) => (z.k === "meter" ? z.n != null : !!z.rows);
+  function cleanViz(z) {
+    if (!isObj(z) || VZ_KINDS.indexOf(z.k) < 0) return null;
+    const s = (v, n) => clean(v).slice(0, n);
+    const out = { k: z.k };
+    if (z.title != null) out.title = s(z.title, 16);
+    if (z.sub != null) out.sub = s(z.sub, 16);
+    if (z.k === "meter") {
+      if (z.n != null || z.ok != null) {
+        const n = Number(z.n), ok = Number(z.ok);
+        if (!(isFinite(n) && isFinite(ok) && n > 0 && ok >= 0 && ok <= n && n <= 1e7)) return null;
+        out.ok = ok; out.n = n;
+      }
+    } else if (z.rows != null) {
+      const rows = arrOf(z.rows).map(r => (isObj(r) ? { label: s(r.label, 12), v: Number(r.v) } : null)).filter(r => r && r.label && isFinite(r.v) && r.v > 0 && r.v <= 1e7).slice(0, 4);
+      if (!rows.length) return null;
+      out.rows = rows;
+    }
+    return out;
+  }
+  function vizRowsOf(z) {
+    if (!z) return [];
+    if (z.k === "meter") return [{ label: "완료", v: z.ok }, { label: "남음", v: Math.max(0, z.n - z.ok) }].filter(r => r.v > 0);
+    if (z.k === "days") { const c = arrOf(z.days), m = (st) => c.filter(x => x && x.st === st).length; return [{ label: "기록", v: m("ok") }, { label: "누락", v: m("miss") }, { label: "예정", v: m("wait") }].filter(r => r.v > 0); }
+    return vzRows(z).map(r => ({ label: r.label, v: r.v }));
+  }
+  function vizAs(z, k) {
+    if (!z) return null;
+    if (z.k === k) return clone(z);
+    if (k === "meter") {
+      let ok, n;
+      if (z.k === "days") { const c = arrOf(z.days); ok = c.filter(x => x && x.st === "ok").length; n = ok + c.filter(x => x && x.st === "miss").length; }
+      else { const rows = vizRowsOf(z); ok = rows.length ? rows[0].v : 0; n = rows.reduce((t, r) => t + r.v, 0); }
+      return n > 0 ? { k, title: z.title || "", sub: ok + "/" + n, ok, n } : null;
+    }
+    const rows = vizRowsOf(z);
+    return rows.length ? { k, title: z.title || "", sub: z.sub || "", rows: k === "split" ? vzFold(rows, 4) : rows.slice(0, 4) } : null;
+  }
+  /* 저장 값 → 그릴 표 · 그래프(없으면 null) */
+  function vizOf(raw, auto) {
+    if (raw === false) return null;
+    const z = cleanViz(raw);
+    if (!z) return auto || null;
+    if (!vzHasVals(z)) {
+      const cv = auto ? vizAs(auto, z.k) : null;
+      if (!cv) return null;
+      if (z.title) cv.title = z.title;
+      if (z.sub != null) cv.sub = z.sub;
+      return cv;
+    }
+    return Object.assign({ title: "", sub: "" }, z);
   }
   function vizSVG(z) {
     const { W } = VZ, H = vizDims(z).h;
@@ -1397,8 +1461,9 @@
   }
   function itemHTML(it, i, c, canW) {
     const attrs = canW ? ` role="button" tabindex="0" data-wki="${esc(c + "|" + it.key)}"` : ` data-wki="${esc(c + "|" + it.key)}"`;
+    /* 고칠 수 있으면 모든 항목(왼쪽 · 오른쪽 칸 같게), 길거나 AI 만 읽을 첨부가 있으면 강조 */
     const need = canW ? aiNeed(it) : "";
-    const ai = need ? `<button type="button" class="wk-aiq${need === "long" ? " wk-aiq-l" : ""}" data-wkai="${esc(c + "|" + it.key)}" data-hint="${need === "long" ? "내용이 깁니다 — 이 항목만 AI로 핵심만 줄이기" : "첨부 공문 · 그림을 AI가 읽고 요약하기"}" aria-label="이 항목만 AI로 다듬기">AI</button>` : "";
+    const ai = canW ? `<button type="button" class="wk-aiq${need ? " wk-aiq-l" : ""}" data-wkai="${esc(c + "|" + it.key)}" data-hint="${need === "long" ? "내용이 깁니다 — 이 항목만 AI로 핵심만 줄이기" : need === "att" ? "첨부 공문 · 그림을 AI가 읽고 요약하기" : "이 항목만 AI로 다듬기"}" aria-label="이 항목만 AI로 다듬기">AI</button>` : "";
     const pin = it.sel === 1 ? `<span class="wk-pin" data-hint="꼭 넣은 항목">${icon("pin", 13)}<span class="sr-only">꼭 넣음</span></span>` : "";
     const src = it.auto ? `<span class="wk-src" data-hint="${esc((it.ed ? "가져와 고친 항목 · " : "가져온 항목 · ") + (it.base.when || ""))}">${icon(it.base.src === "task" ? "check" : "calendar", 14)}</span>` : "";
     return `<div class="wk-it${canW ? " can" : ""}"${attrs}><div class="wk-t"><span class="wk-n">${i + 1}.</span><span class="wk-tt">${esc(clean(it.t))}${stSpan(it, "wk-")}</span>${ai}${pin}${src}</div>`
@@ -1552,7 +1617,13 @@
     const col = COLS.find(x => x.id === c), b = it.base;
     const autoSt = b ? b.st0 : c === "prev" ? "done" : "plan";
     const incTxt = it.inc ? "보고서에 넣음" : "넣지 않음 — " + (it.out || "");
-    let pics = (it.img != null ? it.img : b ? autoPics(b) : []).slice(), picTouched = false, upBusy = false;
+    let pics = (it.img != null ? it.img : b ? autoPics(b, !!it.viz) : []).slice(), picTouched = false, upBusy = false;
+    /* 표 · 그래프 — 고른 모양(vk)과 고치는 값(vs). 값은 지금 그림(없으면 자동 자료)에서 시작 */
+    const autoZ = b && b.viz ? b.viz : null, z0 = cleanViz(it.vzRaw);
+    let vk = it.vzRaw === false ? "none" : z0 ? z0.k : autoZ ? "auto" : "none";
+    const src0 = it.viz || autoZ || null, m0 = src0 ? vizAs(src0, "meter") : null;
+    const vs = { title: src0 ? src0.title || "" : "", sub: src0 ? src0.sub || "" : "", rows: vizRowsOf(src0).slice(0, 4), ok: m0 ? m0.ok : null, n: m0 ? m0.n : null };
+    const vzKinds = (autoZ ? [["auto", "자동(" + (VZ_LB[autoZ.k] || "") + ")"]] : []).concat([["none", "넣지 않음"]], VZ_KINDS.map(k => [k, VZ_LB[k]]));
     const cands = () => (b ? b.pics : []).filter(p => !pics.some(x => x.url === p.url));
     openModal(`<h3>${esc(col.short)} · 항목 고치기</h3>
       <div class="wk-form">
@@ -1567,8 +1638,8 @@
       </div>
       <div class="form-row"><label for="wk-fd">세부 내용</label>${insHTML(true)}<textarea id="wk-fd" rows="6" maxlength="3000" placeholder="□ (일시): 12월 7일(월) 10:00&#10;□ (내용): …">${esc(it.d)}</textarea></div>
       ${b && b.facts.length ? `<div class="wk-facts"><span class="wk-fl">더 넣을 수 있는 내용</span>${b.facts.map((f, i) => `<button type="button" class="wk-fact" data-wkfact="${i}">${icon("plus", 12)}<span>${esc(f.replace(/^□ /, ""))}</span></button>`).join("")}</div>` : ""}
-      <div class="form-row"><label>그림</label><div id="wk-fpics">${picsHTML(pics, cands(), false)}</div><input type="file" id="wk-ffile" accept="image/*" hidden>
-        ${b && b.viz ? `<label class="wk-vz"><input type="checkbox" id="wk-fviz"${it.viz ? " checked" : ""}> 표 · 그래프 넣기 — ${esc(b.viz.title)}${b.viz.sub ? " · " + esc(b.viz.sub) : ""}</label>` : ""}</div>
+      <div class="form-row"><label>그림</label><div id="wk-fpics">${picsHTML(pics, cands(), false)}</div><input type="file" id="wk-ffile" accept="image/*" hidden></div>
+      <div class="form-row"><label>표 · 그래프</label>${segHTML("vz", vzKinds, vk)}<div id="wk-fvz" class="wk-vzed"></div></div>
       ${b ? `<p class="wk-from">${icon(b.src === "task" ? "check" : "calendar", 14)}<span>${esc({ sched: "일정", task: "할 일", seclog: "점검 기한", learn: "교육 전파", safety: "안전점검" }[b.src] || "일정")} · ${esc(b.when)}${b.who.length ? " · " + esc(b.who.join(", ")) : ""}</span></p>` : ""}
       ${b && b.memo ? `<details class="wk-memo"><summary>${b.src === "task" ? "할 일 메모" : "일정 메모"}</summary><div class="wk-memo-x">${esc(b.memo)}</div><button type="button" class="link-btn" id="wk-fmemo">세부 내용에 넣기</button></details>` : ""}
       </div>
@@ -1602,6 +1673,36 @@
       const up = $("#wk-fup", host); if (up) up.onclick = () => fin.click();
     }
     paintPics();
+    const vzCur = (k) => cleanViz(k === "meter" ? { k, title: vs.title, sub: vs.sub, ok: vs.ok, n: vs.n } : { k, title: vs.title, sub: vs.sub, rows: vs.rows });
+    function readVz() {
+      const host = $("#wk-fvz"), g = (id) => { const x = $("#" + id, host); return x ? x.value : null; }, num0 = (x) => (x === "" || x == null ? null : Number(x));
+      if (!host) return;
+      if (g("wk-vzt") != null) { vs.title = g("wk-vzt"); vs.sub = g("wk-vzs"); }
+      if ($("#wk-vzl0", host)) vs.rows = [0, 1, 2, 3].map(i => ({ label: g("wk-vzl" + i), v: num0(g("wk-vzv" + i)) }));
+      if ($("#wk-vzok", host)) { vs.ok = num0(g("wk-vzok")); vs.n = num0(g("wk-vzn")); }
+    }
+    function paintVz() {
+      const host = $("#wk-fvz"), k = vk;
+      if (k === "none") { host.innerHTML = ""; return; }
+      if (k === "auto") { host.innerHTML = `<div class="wk-vzpv">${vizSVG(autoZ)}</div><p class="wk-vzn">일정 · 기록 자료로 자동 — 자료가 바뀌면 따라 바뀝니다.</p>`; return; }
+      /* 막대 ↔ 비율로 바꿀 때 아직 안 넣은 값은 있는 값에서 옮긴다 */
+      const rz = cleanViz({ k: "rank", rows: vs.rows });
+      if (k === "meter" && vs.n == null && rz) { vs.ok = rz.rows[0].v; vs.n = rz.rows.reduce((t, x) => t + x.v, 0); }
+      if (k !== "meter" && !rz && vs.n) vs.rows = [{ label: "완료", v: vs.ok }, { label: "남음", v: Math.max(0, vs.n - vs.ok) }].filter(r => r.v > 0);
+      const rows = [0, 1, 2, 3].map(i => vs.rows[i] || { label: "", v: null });
+      const nv = (v) => (v == null || !isFinite(v) ? "" : String(v));
+      const numIn = (id, v, lb, ph) => `<input id="${id}" type="number" min="0" step="any" inputmode="decimal" value="${esc(nv(v))}" aria-label="${esc(lb)}"${ph ? ` placeholder="${esc(ph)}"` : ""}>`;
+      host.innerHTML = `<div class="wk-vzg">
+          <div class="wk-vzf"><input id="wk-vzt" maxlength="16" autocomplete="off" placeholder="그림 제목 (예: 지적 유형)" value="${esc(vs.title)}" aria-label="그림 제목"><input id="wk-vzs" maxlength="16" autocomplete="off" placeholder="오른쪽 작은 글 (예: 3건)" value="${esc(vs.sub)}" aria-label="오른쪽 작은 글"></div>
+          ${k === "meter" ? `<div class="wk-vzm"><span>완료</span>${numIn("wk-vzok", vs.ok, "완료 값")}<span>/ 전체</span>${numIn("wk-vzn", vs.n, "전체 값")}</div>`
+            : `<div class="wk-vzr">${rows.map((r, i) => `<input id="wk-vzl${i}" maxlength="12" autocomplete="off" placeholder="이름 ${i + 1}" value="${esc(r.label || "")}" aria-label="이름 ${i + 1}">${numIn("wk-vzv" + i, r.v, "값 " + (i + 1), "값")}`).join("")}</div>`}
+        </div><div class="wk-vzpv" id="wk-vzpv"></div>`;
+      const pv = () => { readVz(); const z = vzCur(k); $("#wk-vzpv", host).innerHTML = z && vzHasVals(z) ? vizSVG(vizOf(z, null)) : '<p class="wk-vzn">이름 · 값을 넣으면 미리 보입니다.</p>'; };
+      $$("input", host).forEach(x => { x.oninput = pv; });
+      pv();
+    }
+    wireSeg(box, "vz", (k) => { readVz(); vk = k; paintVz(); });
+    paintVz();
     fin.onchange = () => { const f = fin.files && fin.files[0]; fin.value = ""; addFile(f); };
     box.addEventListener("paste", (e) => {
       const f = Array.from((e.clipboardData && e.clipboardData.files) || []).find(x => /^image\//.test(x.type || ""));
@@ -1641,7 +1742,16 @@
       const sel = Number(segVal(box, "inc") || 0);
       const p = { c: segVal(box, "cls") || it.c, t, d: ta.value.replace(/\s+$/, ""), s: segVal(box, "st"), sel };
       if (picTouched) p.img = pics;
-      const vz = $("#wk-fviz"); if (vz) p.viz = vz.checked;
+      readVz();
+      if (vk === "auto") p.viz = null;
+      else if (vk === "none") p.viz = autoZ ? false : null;   // 자동 자료가 없으면 '없음'이 곧 기본값 — 따로 적지 않음
+      else {
+        const z = vzCur(vk);
+        if (!z || !vzHasVals(z)) { toast("표 · 그래프의 이름과 값을 하나 이상 넣어 주세요.", true); return; }
+        /* 자동 자료를 모양만 바꾼 것이면 모양만 저장(자료가 바뀌면 따라감) */
+        const az = autoZ ? cleanViz(vizAs(autoZ, vk)) : null;
+        p.viz = az && JSON.stringify(az) === JSON.stringify(z) ? { k: vk } : z;
+      }
       if (sel !== -1) p.pos = Number($("#wk-fp").value);
       setItem(wk, c, key, p);
       closeModal();
@@ -1772,7 +1882,7 @@
     SECS, COLS, ST, KF_COLS, WRAP, MAX_ITEMS, PAGE_ROWS, FIG_ROWS,
     weekOf, rangeOf, occs, autoItems, classify, memoOf, whenText, splitPlace, tidyTitle, tkey, htmlBits, sentence, scrub,
     colView, colSrc, report, figsOf, setItem, addItem, delItem, placeAt, mutate,
-    stdLine, detailLines, textW, wrap, colLines, sheetRows, bookParts, xlsxBytes, fileName, reportHTML, hdrText, vizSVG, vizDims, vzFold, figRows, cellText, fitDoc, gaejo, memoPts, sumBlock, aiNeed, polishOne,
+    stdLine, detailLines, textW, wrap, colLines, sheetRows, bookParts, xlsxBytes, fileName, reportHTML, hdrText, vizSVG, vizDims, vzFold, figRows, cellText, fitDoc, gaejo, memoPts, sumBlock, aiNeed, polishOne, cleanViz, vizOf, vizAs,
     editForm, addForm, exportXlsx, polishAll, polishItems, aiPayload, aiClean, aiCall,
     argoRows, argoPrep, argoRun,
     setToday(t) { fixedToday = isISO(t) ? t : ""; },

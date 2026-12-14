@@ -7727,8 +7727,16 @@ html.skc-cmp-open { overflow: hidden; }
 .wk-pic img { display: block; height: 64px; width: auto; max-width: 110px; object-fit: cover; border: 1px solid var(--line); border-radius: 3px; }
 .wk-pic.is-cand img { opacity: .55; border-style: dashed; }
 .wk-pic-b { position: absolute; top: -6px; right: -6px; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--text-2); cursor: pointer; }
-.form-row .wk-vz { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--text-2); font-weight: 400; font-size: max(var(--fs-min), .86rem); }
-.form-row .wk-vz input { flex: none; width: auto; min-height: 0; margin: 0; }
+.wk-vzed { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; margin-top: 8px; }
+.wk-vzed:empty { display: none; }
+.wk-vzg { flex: 1 1 260px; display: grid; gap: 6px; min-width: 0; }
+.wk-vzf { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.wk-vzr { display: grid; grid-template-columns: minmax(0, 1fr) 88px; gap: 6px; }
+.wk-vzm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text-2); }
+.form-row .wk-vzm input { width: 96px; }
+.wk-vzpv { flex: none; width: 200px; }
+.wk-vzpv svg { display: block; width: 200px; height: auto; }
+.wk-vzn { margin: 0; color: var(--text-2); font-size: max(var(--fs-min), .86rem); }
 .wk-ai { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow: auto; }
 .wk-ai-it { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
 .wk-ai-c { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
@@ -7747,6 +7755,8 @@ html.skc-cmp-open { overflow: hidden; }
   .wk-ai-b { grid-template-columns: minmax(0, 1fr); }
   .wk-fg img { height: 96px; max-width: 140px; }
   .wk-aiq { height: 28px; min-width: 36px; }
+  .wk-vzf { grid-template-columns: 1fr; }
+  .wk-vzpv { width: 100%; }
 }
 @media print {
   .wk-bar, .wk-mseg, .wk-src { display: none !important; }

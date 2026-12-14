@@ -12341,7 +12341,7 @@ function makeServer(opts = {}) {
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
-    await ta("WK15 항목별 AI 단추: 내용이 길거나(9줄 · 300자) AI 만 읽을 첨부가 있을 때만 · 제목 줄 꼭 넣기 표시 왼쪽 · 누르면 그 항목만 AI(미리 보기 · 반영 · 되돌리기) · 고치기 창은 열리지 않음 · 열람 권한만이면 없음", async () => {
+    await ta("WK15 항목별 AI 단추: 고칠 수 있는 모든 항목(왼쪽 · 오른쪽 칸) · 내용이 길거나(9줄 · 300자) AI 만 읽을 첨부가 있으면 강조 · 제목 줄 꼭 넣기 표시 왼쪽 · 누르면 그 항목만 AI(미리 보기 · 반영 · 되돌리기) · 고치기 창은 열리지 않음 · 열람 권한만이면 없음", async () => {
       const e = wkEnv("hq", { fx: true, today: "2026-12-07" }); const W = e.w.SemisWeekly;
       e.Sync.auth._set("a".repeat(64));
       e.w.SemisFileAuth.resolve = async (u) => u;
@@ -12357,7 +12357,9 @@ function makeServer(opts = {}) {
       go(e, "weekly");
       const btn = q(e, '[data-wkai="cur|' + key + '"]');
       ok(btn && btn.classList.contains("wk-aiq-l") && btn.nextElementSibling && btn.nextElementSibling.classList.contains("wk-pin"), "꼭 넣기 표시 왼쪽");
-      ok(!q(e, '[data-wkai="cur|t:t3"]'), "짧은 항목에는 없음");
+      const its = qa(e, "#wk-sheet .wk-it.can");
+      ok(its.length > 2 && its.every(x => x.querySelector("[data-wkai]")), "모든 항목에 단추(왼쪽 · 오른쪽 칸)");
+      ok(qa(e, '#wk-sheet [data-wkai^="cur|"]').some(x => !x.classList.contains("wk-aiq-l")) && qa(e, '#wk-sheet [data-wkai^="prev|"]').length > 0, "짧은 항목은 강조 없음 · 전주 칸도");
       btn.click();
       for (let i = 0; i < 40 && !q(e, "#modal-box .wk-ai"); i++) await tick(5);
       ok(!q(e, "#wk-ft"), "고치기 창은 열리지 않음");
@@ -12371,6 +12373,72 @@ function makeServer(opts = {}) {
       go(u, "weekly");
       ok(q(u, '[data-wki="cur|' + key + '"]') && !q(u, "[data-wkai]"), "열람만이면 없음");
       eq(e.errors.length + u.errors.length, 0, e.errors.concat(u.errors).join("|")); e.w.close(); u.w.close();
+    });
+
+    t("WK16 표 · 그래프 고르기(자동 · 넣지 않음 · 가로 막대 · 나눈 막대 · 비율) · 자료 없는 금주 계획 · 직접 넣은 항목도 값을 넣어 · 모양만 바꾸면 자동 자료를 따라감 · □ · ○ 줄은 칸마다 같은 들여쓰기 · 이어진 일은 왼쪽 칸에서 고친 값을 오른쪽 칸으로", () => {
+      const e = wkEnv("hq", { fx: true, today: "2026-12-07" }); const W = e.w.SemisWeekly;
+      eq(JSON.stringify(W.vizAs({ k: "split", title: "지적", sub: "3건", rows: [{ label: "A", v: 2 }, { label: "B", v: 1 }] }, "meter")), '{"k":"meter","title":"지적","sub":"2/3","ok":2,"n":3}', "나눈 막대 → 비율");
+      eq(JSON.stringify(W.vizAs({ k: "meter", title: "이수", sub: "3/4명", ok: 3, n: 4 }, "rank").rows), '[{"label":"완료","v":3},{"label":"남음","v":1}]', "비율 → 막대");
+      eq([W.cleanViz({ k: "pie", rows: [{ label: "a", v: 1 }] }), W.cleanViz({ k: "meter", ok: 5, n: 3 }), W.cleanViz({ k: "rank", rows: [{ label: "", v: 1 }, { label: "x", v: 0 }] })].join("|"), "||", "모르는 모양 · 완료 > 전체 · 빈 값 거절");
+      eq(W.stdLine("     ○ 세부") + "|" + W.stdLine("  □ (일시): 1") + "|" + W.stdLine("            ○ 깊게") + "|" + W.stdLine("   그대로"), "          ○ 세부|     □ (일시): 1|          ○ 깊게|   그대로", "□ · ○ 줄은 띄운 칸 수와 상관없이 양식 자리");
+      /* 자동 자료가 있는 항목 — 모양만 바꾸기 */
+      const sk = K(e, "현장 안전점검");
+      go(e, "weekly");
+      q(e, `.wk-it[data-wki="prev|${sk}"]`).click();
+      const ab = q(e, '#modal-box [data-wkf="vz"][data-v="auto"]');
+      ok(ab && ab.getAttribute("aria-pressed") === "true" && /자동\(나눈 막대\)/.test(ab.textContent) && q(e, "#wk-fvz svg"), "자동(나눈 막대) · 미리 보기");
+      q(e, '#modal-box [data-wkf="vz"][data-v="rank"]').click();
+      ok(q(e, "#wk-vzl0").value && q(e, "#wk-vzv0").value && q(e, "#wk-vzpv svg"), "자동 값으로 가로 막대 미리 보기");
+      clickOk(e);
+      eq(JSON.stringify(e.S.data.weeklyReports[WK].prev.ov[sk].viz), '{"k":"rank"}', "모양만 저장");
+      let rep = W.report(WK), it = rep.prev.items.find(x => x.key === sk);
+      eq(it.viz.k + "|" + it.figs.some(f => f.k === "viz" && f.viz.k === "rank"), "rank|true", "그 모양으로 그림");
+      /* 자료 없는 금주 계획 항목 — 값을 넣어 */
+      const ck = K(e, "리튬배터리 화재 대응 훈련");
+      W.setItem(WK, "cur", ck, { sel: 1 });
+      go(e, "weekly");
+      q(e, `.wk-it[data-wki="cur|${ck}"]`).click();
+      ok(!q(e, '#modal-box [data-wkf="vz"][data-v="auto"]') && q(e, '#modal-box [data-wkf="vz"][data-v="none"]').getAttribute("aria-pressed") === "true" && !q(e, "#wk-fvz").children.length, "자료가 없으면 '넣지 않음'부터");
+      q(e, '#modal-box [data-wkf="vz"][data-v="split"]').click();
+      clickOk(e);
+      ok(q(e, "#modal-box #wk-ft"), "값이 없으면 저장하지 않음");
+      q(e, "#wk-vzt").value = "참여 인원"; q(e, "#wk-vzl0").value = "당사"; q(e, "#wk-vzv0").value = "12"; q(e, "#wk-vzl1").value = "협력사"; q(e, "#wk-vzv1").value = "8";
+      q(e, "#wk-vzv1").dispatchEvent(new e.w.Event("input"));
+      ok(q(e, "#wk-vzpv svg"), "넣는 대로 미리 보기");
+      q(e, '#modal-box [data-wkf="vz"][data-v="meter"]').click();
+      eq(q(e, "#wk-vzok").value + "/" + q(e, "#wk-vzn").value, "12/20", "막대 값 → 비율로 옮김");
+      q(e, '#modal-box [data-wkf="vz"][data-v="split"]').click();
+      eq(q(e, "#wk-vzl1").value + q(e, "#wk-vzv1").value, "협력사8", "다시 막대 — 넣은 값 그대로");
+      clickOk(e);
+      eq(JSON.stringify(e.S.data.weeklyReports[WK].cur.ov[ck].viz), '{"k":"split","title":"참여 인원","sub":"","rows":[{"label":"당사","v":12},{"label":"협력사","v":8}]}', "직접 넣은 값 저장");
+      rep = W.report(WK); it = rep.cur.items.find(x => x.key === ck);
+      ok(it.figOn && W.figRows(it) > 0 && W.colLines(rep.cur, it.c).some(x => x.k === "fig" && x.it.key === ck), "엑셀 그림 띠 행");
+      eq(qa(e, `#wk-sheet [data-wki="cur|${ck}"] .wk-fv svg`).length, 1, "화면 오른쪽 칸에 그래프");
+      ok(/참여 인원/.test(W.reportHTML(WK)), "인쇄");
+      W.setItem(WK, "cur", ck, { viz: false });
+      ok(!W.report(WK).cur.items.find(x => x.key === ck).figOn, "넣지 않음");
+      /* 직접 넣은 항목 */
+      const id = W.addItem(WK, "cur", { c: "etc", t: "직접 항목", viz: { k: "rank", title: "건수", rows: [{ label: "가", v: 3 }] } });
+      let mi = W.report(WK).cur.items.find(x => x.key === "m:" + id);
+      eq(mi.viz.k + "|" + mi.figs.length, "rank|1", "직접 넣은 항목도");
+      W.setItem(WK, "cur", "m:" + id, { viz: false });
+      ok(!e.S.data.weeklyReports[WK].cur.add.find(x => x.id === id).viz && !W.report(WK).cur.items.find(x => x.key === "m:" + id).figs.length, "직접 항목 빼기");
+      /* 오른쪽 칸도 □ · ○ 줄 같은 들여쓰기 */
+      W.setItem(WK, "cur", ck, { d: "□ (주요 내용)\n     ○ 하나\n○ 둘" });
+      go(e, "weekly");
+      eq(qa(e, `#wk-sheet [data-wki="cur|${ck}"] .wk-ln.wk-i4`).length + "|" + qa(e, `#wk-sheet [data-wki="cur|${ck}"] .wk-ln.wk-i2`).length, "2|1", "○ 둘 다 ○ 자리 · □ 는 □ 자리");
+      /* 이어진 일 — 이번 주 왼쪽 칸에서 고친 제목 · 그래프를 오른쪽 칸이 이어받음 */
+      const e2 = wkEnv("hq", { today: "2026-12-07" }); const W2 = e2.w.SemisWeekly;
+      e2.S.data.schedules.push({ id: "s20", title: "보안 인식 캠페인", start: "2026-12-03", end: "2026-12-16", allDay: true, color: "red" });
+      const k2 = K(e2, "보안 인식 캠페인");
+      e2.S.data.weeklyReports["2026-11-29"] = { cur: { own: true, ov: { [k2]: { t: "지난주에 고친 제목" } }, add: [] } };
+      eq(W2.report(WK).cur.items.find(x => x.key === k2).t, "지난주에 고친 제목", "왼쪽에서 안 고쳤으면 지난주 금주 계획");
+      W2.setItem(WK, "prev", k2, { t: "왼쪽에서 고친 제목", viz: { k: "meter", title: "참여", ok: 3, n: 4 } });
+      const r2 = W2.report(WK), c2 = r2.cur.items.find(x => x.key === k2);
+      eq([r2.prev.items.find(x => x.key === k2).out, c2.t, c2.viz && c2.viz.k, c2.inc].join("|"), "금주로 이어짐|왼쪽에서 고친 제목|meter|true", "오른쪽 칸이 이어받음");
+      W2.setItem(WK, "cur", k2, { s: "hold" });
+      eq(e2.S.data.weeklyReports[WK].cur.ov[k2].t, "왼쪽에서 고친 제목", "오른쪽에서 고쳐도 유지");
+      eq(e.errors.length + e2.errors.length, 0, e.errors.concat(e2.errors).join("|")); e.w.close(); e2.w.close();
     });
 
     t("WK12 꼭 넣기는 칸마다 5개 제한 없음 — 6개 넘게 꼭 넣으면 모두 넣고(근태 포함) 자동 선별은 더 넣지 않음 · 한 장을 넘어도 꼭 넣기는 빼지 않고 경고만 · 화면 · 엑셀 행에도 모두", () => {
@@ -12496,7 +12564,7 @@ function makeServer(opts = {}) {
       eq(qa(e, ".wk-body").map(r => r.dataset.sec).join(","), "saf,sec", "분류 줄(안전 먼저)");
       eq(qa(e, '.wk-body[data-sec="sec"] [data-col="prev"] .wk-it').length, 4);
       const t1 = q(e, '.wk-body[data-sec="sec"] [data-col="prev"] .wk-t');
-      eq(t1.textContent.replace(/\s+/g, ""), "1.서울지방항공청정기점검수검(결과)"); ok(q(e, '.wk-body[data-sec="sec"] [data-col="prev"] .wk-st.wk-st-res'), "상태 색");
+      eq(t1.querySelector(".wk-n").textContent + t1.querySelector(".wk-tt").textContent.replace(/\s+/g, ""), "1.서울지방항공청정기점검수검(결과)"); ok(t1.querySelector("[data-wkai]"), "AI 단추"); ok(q(e, '.wk-body[data-sec="sec"] [data-col="prev"] .wk-st.wk-st-res'), "상태 색");
       const sfi = q(e, `.wk-it[data-wki="prev|${K(e, "현장 안전점검")}"]`);
       eq(qa(e, `.wk-it[data-wki="prev|${K(e, "현장 안전점검")}"] .wk-fg`).length, 3, "사진 2 + 표 1");
       ok(sfi.querySelector(".wk-fg img").getAttribute("src").endsWith("p1_s.jpg") && /지적/.test(sfi.querySelector("figcaption").textContent) && sfi.querySelector(".wk-fv svg[role=img]"), "작은 사진(th) · 설명 · 표");
@@ -12531,7 +12599,7 @@ function makeServer(opts = {}) {
       q(e, '#wk-fpics [data-wkpx="1"]').click();
       eq(qa(e, "#wk-fpics .wk-pic:not(.is-cand)").length + "|" + qa(e, "#wk-fpics .wk-pic.is-cand").length, "1|1", "빼면 후보로");
       q(e, '#modal-box [data-wkf="st"][data-v="late"]').click();
-      q(e, "#wk-fviz").checked = false;
+      q(e, '#modal-box [data-wkf="vz"][data-v="none"]').click();
       q(e, '#modal-box [data-wkf="inc"][data-v="1"]').click();
       clickOk(e);
       const ov = e.S.data.weeklyReports[WK].prev.ov[sk];
