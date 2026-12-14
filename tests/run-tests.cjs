@@ -12465,6 +12465,10 @@ function makeServer(opts = {}) {
       chips.find(x => /지적/.test(x.textContent)).click();
       ok(/□ \(지적\)/.test(q(e, "#wk-fd").value), "칩 → 세부 내용");
       ok(q(e, '#modal-box [data-wkf="vz"][data-v="auto"]').getAttribute("aria-pressed") === "true", "표 · 그래프 자동");
+      clickOk(e);
+      W.setItem(WK, "prev", it.key, { sel: -1 });
+      const r3 = W.report(WK), xs = r3.prev.items.find(x => x.key === "x:safety");
+      ok(xs && xs.inc && xs.figOn && !r3.prev.items.find(x => x.key === it.key).base.viz, "그 일정을 손으로 빼면 안전점검 결과는 따로 한 항목으로(칸이 비지 않음)");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 

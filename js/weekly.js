@@ -310,7 +310,7 @@
     if (b.lines.indexOf(line) >= 0 || b.facts.indexOf(line) >= 0) return;
     if (auto && b.lines.length < 4) b.lines.push(line); else b.facts.push(line);
   }
-  function schedItems(from, to, col, today, ix) {
+  function schedItems(from, to, col, today, ix, hide) {
     const g = new Map();
     occs(from, to).forEach(o => { const k = o.e.spb ? "g:spb" : "a:" + tkey(o.e.title); if (!g.has(k)) g.set(k, []); g.get(k).push(o); });
     const out = [];
@@ -394,7 +394,8 @@
       /* 안전점검 진행결과 — 전주 칸의 안전점검 일정에 붙인다(없으면 따로 한 항목) */
       /* 일정 이름이 점검이거나, 안전점검 결과 엑셀(안전점검 진행결과로 가져오는 그 파일 — 파일 이름에 순회 · 안전점검 등)을 붙인 일정이면 그 일정에 붙여 한 항목으로 */
       const safeDoc = b.docs.some(d => /\.xls[xm]?$/i.test(String(d.name || d.url)) && SAFE_CHK_RE.test(docName(d.name || d.url)));
-      if (safe && !safeUsed && (SAFE_CHK_RE.test(b.t0) || safeDoc)) { safeFacts(b, safe); safeUsed = true; }
+      /* 손으로 뺀 일정에는 붙이지 않는다 — 그때는 따로 한 항목(빼기로 겹친 것을 정리한 경우) */
+      if (safe && !safeUsed && (SAFE_CHK_RE.test(b.t0) || safeDoc) && !(hide && hide.has(key))) { safeFacts(b, safe); safeUsed = true; }
       if (b.who.length) put(b, "담당", b.who.join(", "), false);
       if (b.memo) b.memo.split("\n").filter(x => !/^장소\s*[:：]/.test(x)).slice(0, 3).forEach(x => put(b, "메모", x, false));
       if (b.memo) b.sum.push(...memoPts(b.memo, b, SUM_MAX - b.sum.length));
@@ -551,10 +552,10 @@
     s += Math.min(6, Math.max(0, b.lines.length + (b.sum.length ? 1 : 0) - 1) * 2);
     return s;
   }
-  function autoItems(from, to, col) {
+  function autoItems(from, to, col, hide) {
     col = col === "prev" ? "prev" : "cur";
     const today = todayISO(), ix = deskIdx();
-    const items = schedItems(from, to, col, today, ix).concat(taskItems(from, to, col, today), seclogItems(from, to, col, today), learnItems(from, to, col, today));
+    const items = schedItems(from, to, col, today, ix, hide).concat(taskItems(from, to, col, today), seclogItems(from, to, col, today), learnItems(from, to, col, today));
     items.forEach(b => { b.d0 = b.lines.concat(sumBlock(b.sum)).join("\n"); b.score = scoreOf(b, col); });
     return items.sort((a, b) => a.first.localeCompare(b.first) || a.t0.localeCompare(b.t0, "ko"));
   }
@@ -586,7 +587,8 @@
     /* 이번 주 전주 칸(왼쪽)에서 고친 값이 먼저 — 없으면 지난주 금주 계획(전주 칸이 이어받기 전 그대로) */
     const last = c === "cur" ? colOwn(recOf(addDays(wk, -7)), "cur") : null, left = c === "cur" ? colSrc(wk, "prev").ov : null;
     const items = [];
-    autoItems(from, to, c).forEach((a, i) => {
+    const hide = new Set(Object.keys(src.ov).filter(k => isObj(src.ov[k]) && (src.ov[k].sel === -1 || src.ov[k].c === "off")));
+    autoItems(from, to, c, hide).forEach((a, i) => {
       let o = isObj(src.ov[a.key]) ? src.ov[a.key] : null, inhOv = null;
       const from0 = a.cont && !o ? (left && isObj(left[a.key]) ? left[a.key] : last && isObj(last.ov) && isObj(last.ov[a.key]) ? last.ov[a.key] : null) : null;
       if (from0) { inhOv = clone(from0); delete inhOv.s; delete inhOv.o; o = inhOv; }
