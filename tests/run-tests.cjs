@@ -2445,15 +2445,15 @@ function makeServer(opts = {}) {
       const rows = (el) => { const m = /grid-column:\s*(\d+)\s*\/\s*(\d+);\s*grid-row:\s*(\d+)/.exec(el.getAttribute("style")); return { c1: +m[1], c2: +m[2], row: +m[3] }; };
       const orderOk = () => {
         const cols = {};
-        qa(e, "#view .cal-week-ev > [data-ev]").forEach(el => { const r = rows(el); for (let c = r.c1; c < r.c2; c++) (cols[c] = cols[c] || []).push({ row: r.row, done: el.classList.contains("done") }); });
+        qa(e, "#view .cal-week").forEach((wk, wi) => wk.querySelectorAll(".cal-week-ev > [data-ev]").forEach(el => { const r = rows(el); for (let c = r.c1; c < r.c2; c++) (cols[wi + ":" + c] = cols[wi + ":" + c] || []).push({ row: r.row, done: el.classList.contains("done") }); }));
         return Object.values(cols).every(l => { const o = l.filter(x => !x.done).map(x => x.row), d = l.filter(x => x.done).map(x => x.row); return !o.length || !d.length || Math.min(...d) > Math.max(...o); });
       };
       C.setView("week"); go(e, "schedule");
       eq(qa(e, '#view .cal-week-ev > [data-ev^="v"]').length, 17, "주 보기 = 모두 그림(줄 제한 없음)");
       ok(!q(e, "#view .cal-more"), "'+n개' 없음");
       ok(orderOk(), "주: 완료가 남은 일 아래");
-      const wk = q(e, "#view .cal-week"), need = Number(/--wkneed:\s*(\d+)px/.exec(wk.getAttribute("style"))[1]);
-      const lanes = Math.max(...qa(e, "#view .cal-week-ev > *").map(el => rows(el).row));
+      const wk = q(e, '#view [data-ev="v1"]').closest(".cal-week"), need = Number(/--wkneed:\s*(\d+)px/.exec(wk.getAttribute("style"))[1]);
+      const lanes = Math.max(...Array.from(wk.querySelectorAll(".cal-week-ev > *")).map(el => rows(el).row));
       eq(need, 24 + lanes * 22 - 2 + 22, "칸 높이 = 날짜 + 줄 " + lanes + " + 여백");
       const c1 = q(e, '#view [data-ev="v1"]');
       eq(c1.getAttribute("data-hint"), "금요일 일정 1 제목이 길어 칸에서 잘림\n02:30 · 가나다, 라마바", "풀이 = 제목 전체 + 시간 · 담당");
@@ -2478,6 +2478,58 @@ function makeServer(opts = {}) {
       ok(/\.cal-week-bg \.cal-cell \{\s*min-height: max\(var\(--wkmin, 120px\), var\(--wkneed, 0px\)\);/.test(css) && /\.cal-fullscreen \.cal-week \{ flex: 1 1 0; min-height: var\(--wkneed, 0px\); \}/.test(css), "칸 높이 CSS(전체화면 포함)");
       ok(/\.hover-tip \{[^}]*white-space: pre-line;/.test(css), "이름표 줄바꿈");
       e.S.data.schedules = JSON.parse(keep); C.setView("month"); C.setAnchor(e.w.SemisCalendar.getAnchor());
+      eq(e.errors.length, 0, e.errors.join("|"));
+    });
+    t("V19 주 보기 3+3+1(v1.123): 월요일 시작 · 월화수 / 목금토 / 일 세 줄 · 요일은 칸 머리 · 일요일 = 전체 폭 한 칸 · 일정 2줄(넘치면 '+n개') · 기간 일정은 줄마다 나눠 이어짐 · 2주 · 월 보기는 일요일 시작 7칸 그대로", () => {
+      const keep = JSON.stringify(e.S.data.schedules);
+      const rows = (el) => { const m = /grid-column:\s*(\d+)\s*\/\s*(\d+);\s*grid-row:\s*(\d+)/.exec(el.getAttribute("style")); return { c1: +m[1], c2: +m[2], row: +m[3] }; };
+      e.S.data.schedules = [
+        { id: "w3a", title: "화~금 교육", start: "2026-12-15", end: "2026-12-18", allDay: true, color: "green", done: false },
+        { id: "w3m", title: "토~일 지원", start: "2026-12-19", end: "2026-12-20", allDay: true, color: "red", done: false },
+        { id: "w3s1", title: "일요 1", start: "2026-12-20", end: "2026-12-20", allDay: false, time: "08:00", color: "blue", done: false },
+        { id: "w3s2", title: "일요 2", start: "2026-12-20", end: "2026-12-20", allDay: false, time: "09:00", color: "blue", done: false },
+        { id: "w3s3", title: "일요 3", start: "2026-12-20", end: "2026-12-20", allDay: false, time: "10:00", color: "blue", done: false }
+      ];
+      C.setFilter("", false); C.setAnchor("2026-12-20"); C.setView("week"); go(e, "schedule");
+      eq(C.startOfWeekMon("2026-12-20") + "|" + C.startOfWeekMon("2026-12-14") + "|" + C.startOfWeekMon("2026-12-16"), "2026-12-14|2026-12-14|2026-12-14", "일요일도 그 주 월요일부터");
+      eq(q(e, "#cal-title").textContent, "2026년 12월 14일 ~ 12월 20일", "제목 = 월 ~ 일");
+      const wks = qa(e, "#view .cal-gridwrap.view-week.w3 > .cal-week");
+      eq(wks.map(w => w.querySelectorAll(".cal-cell").length).join(","), "3,3,1", "세 줄 3 · 3 · 1칸");
+      eq(wks.map(w => Array.from(w.querySelectorAll(".cal-cell")).map(c => c.dataset.day.slice(8)).join("")).join("|"), "141516|171819|20", "월화수 / 목금토 / 일");
+      ok(wks[0].classList.contains("w3-r") && wks[1].classList.contains("w3-r") && wks[2].classList.contains("w3-sun"), "줄 구분");
+      ok(/--wkcols:3/.test(wks[0].getAttribute("style")) && /--wkcols:1/.test(wks[2].getAttribute("style")), "줄마다 칸 수");
+      ok(!q(e, "#view .cal-grid-head"), "위 요일 머리 없음");
+      eq(qa(e, "#view .cal-dow").map(x => x.textContent).join(""), "월화수목금토일", "요일은 칸 머리");
+      ok(wks[2].querySelector(".cal-daynum.sun") && wks[1].querySelectorAll(".cal-daynum.sat").length === 1, "일 · 토 색");
+      const segs = qa(e, '#view [data-ev="w3a"]');
+      eq(segs.length, 2, "화~금 = 두 줄에 나눠");
+      ok(segs[0].closest(".cal-week") === wks[0] && segs[1].closest(".cal-week") === wks[1], "1줄 · 2줄");
+      ok(segs[0].classList.contains("cont-r") && !segs[0].classList.contains("cont-l") && segs[1].classList.contains("cont-l") && !segs[1].classList.contains("cont-r"), "이어짐 표시");
+      eq(segs.map(x => x.dataset.from).join(",") + "|" + segs.map(x => { const r = rows(x); return r.c1 + "/" + r.c2; }).join(","), "2026-12-15,2026-12-17|2/4,1/3", "칸 위치 · 끌기 기준 날짜");
+      const tue = qa(e, '#view [data-ev="w3m"]');
+      ok(tue.length === 2 && tue[0].classList.contains("cont-r") && tue[1].closest(".cal-week") === wks[2] && tue[1].classList.contains("cont-l"), "토~일 = 토요일 칸 + 일요일 줄");
+      const sunEv = Array.from(wks[2].querySelectorAll(".cal-week-ev > *"));
+      ok(sunEv.length && sunEv.every(el => rows(el).row <= 2), "일요일 2줄까지");
+      const more = wks[2].querySelector(".cal-more"); ok(more && more.dataset.more === "2026-12-20" && /^\+\d+개$/.test(more.textContent), "넘치면 '+n개'");
+      eq(Number(/--wkneed:\s*(\d+)px/.exec(wks[2].getAttribute("style"))[1]), 88, "일요일 칸 높이 = 날짜 + 2줄 + '+n개'");
+      ok(!wks[0].querySelector(".cal-more") && !wks[1].querySelector(".cal-more"), "월~토 줄은 줄 제한 없음");
+      more.click();
+      eq(C.getView() + " " + C.getAnchor(), "day 2026-12-20", "'+n개' = 그날 일 보기");
+      C.setView("week"); go(e, "schedule");
+      q(e, "#cal-next").click();
+      eq(q(e, "#cal-title").textContent, "2026년 12월 21일 ~ 12월 27일", "다음 주");
+      q(e, "#cal-prev").click(); q(e, "#cal-prev").click();
+      eq(q(e, "#cal-title").textContent, "2026년 12월 7일 ~ 12월 13일", "지난주");
+      C.setAnchor("2026-12-20"); C.setView("2week"); go(e, "schedule");
+      eq(qa(e, "#view .cal-grid-head > div")[0].textContent + qa(e, "#view .cal-week .cal-cell").length + q(e, "#view .cal-week .cal-cell").dataset.day, "일142026-12-20", "2주 = 일요일 시작 7칸 두 줄");
+      ok(!q(e, "#view .w3") && !q(e, "#view .cal-dow"), "2주에는 3+3+1 없음");
+      C.setView("month"); go(e, "schedule");
+      eq(qa(e, "#view .cal-week").length + "|" + q(e, "#view .cal-week .cal-cell").dataset.day, "6|2026-11-29", "월 = 일요일 시작 6주");
+      const css = read("css/main.css");
+      ok(/\.cal-week-bg \{ display: grid; grid-template-columns: repeat\(var\(--wkcols, 7\), 1fr\); \}/.test(css) && /\.cal-week-ev \{[^}]*grid-template-columns: repeat\(var\(--wkcols, 7\), 1fr\);/.test(css), "칸 수 변수");
+      ok(/\.cal-gridwrap\.w3 \.w3-sun \{ --wkmin: 88px; \}/.test(css) && /\.cal-fullscreen \.cal-week\.w3-sun \{ flex: none; \}/.test(css), "일요일 줄 높이(전체화면 포함)");
+      ok(/@media print[\s\S]*\.cal-gridwrap\.w3 \.w3-r \{ --wkmin: \d+px; \}/.test(css), "인쇄 높이");
+      e.S.data.schedules = JSON.parse(keep); C.setView("month");
       eq(e.errors.length, 0, e.errors.join("|"));
     });
     t("V01 팔레트 12색 · id 중복 없음 · 구버전 id(lime·amber·indigo)는 선택지에서 빠지고 가까운 색으로", () => {

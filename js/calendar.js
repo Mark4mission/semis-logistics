@@ -19,6 +19,8 @@
   const addDays = (iso, n) => { const d = fromISO(iso); d.setDate(d.getDate() + n); return toISO(d); };
   const diffDays = (a, b) => Math.round((fromISO(b) - fromISO(a)) / 86400000);
   const startOfWeek = (iso) => addDays(iso, -fromISO(iso).getDay()); // 일요일 시작
+  /* 주 보기는 월화수 / 목금토 / 일 세 줄이라 월요일에 시작 — 월 · 2주 보기는 일요일 시작 그대로 */
+  const startOfWeekMon = (iso) => addDays(iso, -((fromISO(iso).getDay() + 6) % 7));
   const DOW = ["일", "월", "화", "수", "목", "금", "토"];
   const dowName = (iso) => DOW[fromISO(iso).getDay()];
 
@@ -1127,7 +1129,7 @@
     if (view === "day")   return a.getFullYear() + "년 " + (a.getMonth() + 1) + "월 " + a.getDate() + "일 (" + dowName(anchor) + ")";
     if (view === "month") return a.getFullYear() + "년 " + (a.getMonth() + 1) + "월";
     if (view === "year")  return a.getFullYear() + "년";
-    const s = startOfWeek(anchor);
+    const s = view === "week" ? startOfWeekMon(anchor) : startOfWeek(anchor);
     const e = addDays(s, view === "week" ? 6 : 13);
     const sd = fromISO(s), ed = fromISO(e);
     return sd.getFullYear() + "년 " + (sd.getMonth() + 1) + "월 " + sd.getDate() + "일 ~ " +
@@ -1218,9 +1220,11 @@
     </div>`;
   }
 
-  function weekHTML(days7, monthRef, canWrite, maxLanes) {
+  /* 한 줄(days = 7칸, 주 보기 3+3+1 배치에서는 3칸 · 1칸)의 칸 · 레인 그리기. dowIn = 요일을 칸 머리에 */
+  function weekHTML(days7, monthRef, canWrite, maxLanes, rowCls, dowIn) {
     const today = todayISO();
-    const w0 = days7[0], w6 = days7[6];
+    const n = days7.length;
+    const w0 = days7[0], w6 = days7[n - 1];
     // 주간에 걸치는 occurrence 수집 (일자별 조회 결과를 occurrence 단위로 dedupe)
     const seen = {};
     const items = [];
@@ -1248,7 +1252,7 @@
       return String(a.ev.time || "").localeCompare(String(b.ev.time || "")) || String(a.ev.title).localeCompare(String(b.ev.title));
     });
     // 레인(행) 배정 — 겹치지 않는 가장 낮은 행. 완료 일정은 그 날짜 칸의 남은 일보다 아래 줄에서만
-    const lanes = [], openTop = Array(7).fill(-1);
+    const lanes = [], openTop = Array(n).fill(-1);
     items.forEach(it => {
       let L0 = 0;
       if (it.ev.done) for (let c = it.c1; c <= it.c2; c++) L0 = Math.max(L0, openTop[c] + 1);
@@ -1258,7 +1262,7 @@
       }
       if (!it.ev.done) for (let c = it.c1; c <= it.c2; c++) openTop[c] = Math.max(openTop[c], it.lane);
     });
-    const hidden = Array(7).fill(0);
+    const hidden = Array(n).fill(0);
     items.forEach(it => { if (it.lane >= maxLanes) for (let c = it.c1; c <= it.c2; c++) hidden[c]++; });
     /* 칸 높이 = 날짜(24) + 보이는 줄(줄 20 + 간격 2) + '+n개'(22) — 줄이 칸 밖으로 잘려 안 보이는 일이 없게 */
     const shown = Math.min(maxLanes, items.reduce((n, it) => Math.max(n, it.lane + 1), 0));
@@ -1268,7 +1272,7 @@
       const d = fromISO(iso);
       const other = monthRef && iso.slice(0, 7) !== monthRef;
       return `<div class="cal-cell${other ? " other" : ""}${iso === today ? " today" : ""}" data-day="${iso}">
-        <div class="cal-daynum${d.getDay() === 0 ? " sun" : d.getDay() === 6 ? " sat" : ""}">${d.getDate() === 1 ? (d.getMonth() + 1) + "월 " : ""}${d.getDate()}</div>
+        <div class="cal-daynum${d.getDay() === 0 ? " sun" : d.getDay() === 6 ? " sat" : ""}">${d.getDate() === 1 ? (d.getMonth() + 1) + "월 " : ""}${d.getDate()}${dowIn ? `<span class="cal-dow">${DOW[d.getDay()]}</span>` : ""}</div>
         ${hidden[ci] > 0 ? `<button class="cal-more" data-more="${iso}">+${hidden[ci]}개</button>` : ""}
       </div>`;
     }).join("");
@@ -1278,7 +1282,15 @@
       return it.bar ? barHTML(it, canWrite, style) : tchipHTML(it, canWrite, style);
     }).join("");
 
-    return `<div class="cal-week" style="--wkneed:${need}px"><div class="cal-week-bg">${bg}</div><div class="cal-week-ev">${evHtml}</div></div>`;
+    return `<div class="cal-week${rowCls || ""}" style="--wkneed:${need}px${n !== 7 ? ";--wkcols:" + n : ""}"><div class="cal-week-bg">${bg}</div><div class="cal-week-ev">${evHtml}</div></div>`;
+  }
+
+  /* 주 보기 — 월화수 / 목금토 / 일. 일요일은 한 줄 전체 폭 · 일정 2줄(넘치면 '+n개') */
+  function week3HTML(days7, canWrite) {
+    return `<div class="cal-gridwrap view-week w3">` +
+      weekHTML(days7.slice(0, 3), null, canWrite, Infinity, " w3-r", true) +
+      weekHTML(days7.slice(3, 6), null, canWrite, Infinity, " w3-r", true) +
+      weekHTML(days7.slice(6), null, canWrite, 2, " w3-sun", true) + "</div>";
   }
 
   function gridHTML(days, monthRef, canWrite, maxLanes, viewCls) {
@@ -2091,7 +2103,7 @@ tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}
 
       const body = $("#cal-body");
       if (view === "day") body.innerHTML = dayHTML(canWrite);
-      else if (view === "week") body.innerHTML = gridHTML(daysRange(startOfWeek(anchor), 7), null, canWrite, Infinity, "view-week");
+      else if (view === "week") body.innerHTML = week3HTML(daysRange(startOfWeekMon(anchor), 7), canWrite);
       else if (view === "2week") body.innerHTML = gridHTML(daysRange(startOfWeek(anchor), 14), null, canWrite, 10, "view-2week");
       else if (view === "year") body.innerHTML = yearHTML();
       else {
@@ -2164,7 +2176,7 @@ tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}
     eventsOnDay, filteredEvents, assigneeList,
     splitNames, joinNames, namesOf, hasName, tagsOf, gcalForm,
     meKey, canSeePriv, isMinePriv, autoRollOne, runAutoRoll, autoRollIfAllowed,
-    addDays, diffDays, startOfWeek, rangeTitle,
+    addDays, diffDays, startOfWeek, startOfWeekMon, rangeTitle,
     COLORS, COLOR_ALIAS, pickColor, VIEWS, team, tagOf, eventForm,
     get TEAM() { return team(); },
     REMINDER_DEFS, eventStartMs, eventStartMsFor, dueReminders, checkReminders, startReminders, stopReminders,
