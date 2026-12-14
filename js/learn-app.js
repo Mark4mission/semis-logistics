@@ -499,12 +499,14 @@
       <div class="ln-pad-acts">${st.noBody ? "<span></span>" : '<button type="button" class="ln-link" id="ln-back">교육 내용 다시 보기</button>'}<button type="button" class="ln-link" id="ln-clear">지우기</button></div>
       <p class="ln-agree">교육 내용을 확인하였으며, 업무에서 지키겠습니다.</p>
       <p class="ln-msg" id="ln-msg"${st.msg ? "" : " hidden"}>${esc(st.msg)}</p>
-      <button type="button" class="ln-btn pri wide" id="ln-submit" ${st.ink >= 8 ? "" : "disabled"}>제출</button>
+      <button type="button" class="ln-btn pri wide" id="ln-submit" ${inkOk() ? "" : "disabled"}>제출</button>
     </section>`;
   }
+  /* 서명이 됐는지 — 점 몇 개(획 수)만 세면 짧고 빠른 서명(폰은 움직임을 묶어 보내 점이 적음)이 '제출'을 못 켰다(v1.119) → 그은 길이도 본다 */
+  const inkOk = () => st.ink >= 8 || (st.ink >= 3 && (st.inkLen || 0) >= 40);
   function wireP3() {
     const cv = $("#ln-canvas"), box = $("#ln-pad");
-    st.ink = 0;
+    st.ink = 0; st.inkLen = 0;
     const ctx = cv && cv.getContext ? cv.getContext("2d") : null;
     /* 다크 모드(v1.77.1) — 브라우저가 화면을 강제로 어둡게 하면 서명란 바탕(CSS)만 검게 바뀌어 검은 글씨가 안 보인다.
        보이는 서명란은 흰 바탕을 그림 안에 직접 칠하고(어둡게 뒤집혀도 바탕과 글씨가 함께 뒤집혀 늘 구분됨),
@@ -523,10 +525,10 @@
     fit();
     let down = false, last = null;
     const pt = (ev) => { const r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
-    const mark = () => {
-      st.ink++;
+    const mark = (d) => {
+      st.ink++; st.inkLen = (st.inkLen || 0) + (d || 0);
       if (box) box.classList.add("inked");
-      const sb = $("#ln-submit"); if (sb) sb.disabled = st.ink < 8;
+      const sb = $("#ln-submit"); if (sb) sb.disabled = !inkOk();
     };
     /* 화면 고정(v1.76.3) — 서명란 안 손가락 움직임이 화면을 끌어 올리거나(iOS · 카카오톡 등 앱 안 브라우저는 touch-action 을 무시하기도 함)
        당겨서 새로고침 · 두 손가락 확대 · 길게 눌러 돋보기로 새지 않게 터치 이벤트 자체를 막는다(포인터 이벤트는 그대로 온다) */
@@ -537,12 +539,13 @@
       if (!down || ev.isPrimary === false) return;
       const p = pt(ev);
       ctxs.forEach(x => { x.beginPath(); x.moveTo(last.x, last.y); x.lineTo(p.x, p.y); x.stroke(); });
-      last = p; mark(); ev.preventDefault();
+      const d = Math.hypot(p.x - last.x, p.y - last.y);
+      last = p; mark(d); ev.preventDefault();
     });
     const up = () => { down = false; };
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up); cv.addEventListener("pointerleave", up);
     pad = { cv, ctx, ink: ictx ? ink : null };
-    $("#ln-clear").onclick = () => { ctxs.forEach(x => { x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); x.restore(); }); paper(); st.ink = 0; if (box) box.classList.remove("inked"); $("#ln-submit").disabled = true; };
+    $("#ln-clear").onclick = () => { ctxs.forEach(x => { x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); x.restore(); }); paper(); st.ink = 0; st.inkLen = 0; if (box) box.classList.remove("inked"); $("#ln-submit").disabled = true; };
     const bk = $("#ln-back"); if (bk) bk.onclick = () => { st.view = "p2"; render(); };
     $("#ln-submit").onclick = submit;
   }
@@ -557,7 +560,7 @@
     return c.toDataURL("image/png");
   }
   async function submit() {
-    if (st.ink < 8) return;
+    if (!inkOk()) return;
     const sign = api.exportSign();
     if (!/^data:image\/png;base64,/.test(sign)) { st.msg = "서명을 저장하지 못했습니다. 다시 서명해 주세요."; showMsg(); return; }
     if (!st.sid) st.sid = uid();
@@ -577,16 +580,17 @@
         d = await rpc("semis_logi_learn_submit", { p_k: st.code, p_ticket: st.ticket, p: { rid: st.rid, sign, sid: st.sid, secs: Math.round(elapsed()) } });
       }
       busy(false);
-      if (d && d.ok) {
-        st.done = { at: d.at, name: d.name || (st.person && st.person.name) };
-        st.sign = sign; st.cert = "";
+      /* 'done' = 이 기록은 이미 이수 처리됨(다른 창 · 앞 제출의 응답을 못 받은 경우 등). 빨간 안내 대신 완료 화면으로(v1.119 — 12-10 같은 자리에서
+         서명을 세 번 다시 해도 '이미 이수했습니다' 글만 떠 완료가 안 되는 줄 안 일) */
+      if (d && (d.ok || d.error === "done")) {
+        st.done = { at: d.at || "", name: d.name || (st.person && st.person.name), again: !d.ok };
+        st.sign = d.ok ? sign : ""; st.cert = "";
         st.view = "done"; dropDraft(); render();
         try { window.scrollTo(0, 0); } catch (e) { /* 없음 */ }
         return;
       }
       if (d && ERR[d.error] && d.error !== "invalid") { fail(d.error, d); return; }
       st.msg = d && d.error === "too_fast" ? "교육 내용을 확인하는 시간이 부족합니다. " + (d.wait || 10) + "초 뒤에 다시 제출해 주세요."
-        : d && d.error === "done" ? "이미 이수했습니다(" + (d.at || "") + ")."
         : d && d.error === "sign" ? "서명을 다시 해 주세요."
         : "제출하지 못했습니다. 잠시 후 다시 눌러 주세요.";
     } catch (e) {

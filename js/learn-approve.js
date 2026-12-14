@@ -21,7 +21,8 @@
   };
   const THANKS = { w: "작성 결재를 마쳤습니다.", r: "검토해 주셔서 감사합니다.", a: "승인해 주셔서 감사합니다." };
 
-  const st = { t: "", view: "load", d: null, err: "", at: "", ink: 0, busy: false };
+  const st = { t: "", view: "load", d: null, err: "", at: "", ink: 0, inkLen: 0, busy: false };
+  const inkOk = () => st.ink >= 8 || (st.ink >= 3 && st.inkLen >= 40);   // 점 수 또는 그은 길이(짧고 빠른 서명도 — 교육 화면과 같은 기준)
   let pad = null;
 
   async function rpc(name, body) {
@@ -105,7 +106,7 @@
   }
   function wireSign() {
     const cv = $("#ln-canvas"), box = $("#ln-pad");
-    st.ink = 0;
+    st.ink = 0; st.inkLen = 0;
     const ctx = cv && cv.getContext ? cv.getContext("2d") : null;
     const ink = ctx ? document.createElement("canvas") : null, ictx = ink && ink.getContext ? ink.getContext("2d") : null;
     const ctxs = [ctx, ictx].filter(Boolean);
@@ -119,7 +120,7 @@
     }
     let down = false, last = null;
     const pt = (ev) => { const r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
-    const mark = () => { st.ink++; box.classList.add("inked"); $("#ap-done").disabled = st.ink < 8 || st.busy; };
+    const mark = (d) => { st.ink++; st.inkLen += d || 0; box.classList.add("inked"); $("#ap-done").disabled = !inkOk() || st.busy; };
     /* 서명란 안 손가락 움직임이 화면을 끌지 않게(앱 안 브라우저는 touch-action 을 무시하기도 함) */
     const hold = (ev) => { if (ev.cancelable) ev.preventDefault(); };
     ["touchstart", "touchmove", "touchend", "gesturestart", "gesturechange"].forEach(t => box.addEventListener(t, hold, { passive: false }));
@@ -128,12 +129,13 @@
       if (!down || ev.isPrimary === false) return;
       const p = pt(ev);
       ctxs.forEach(x => { x.beginPath(); x.moveTo(last.x, last.y); x.lineTo(p.x, p.y); x.stroke(); });
-      last = p; mark(); ev.preventDefault();
+      const d = Math.hypot(p.x - last.x, p.y - last.y);
+      last = p; mark(d); ev.preventDefault();
     });
     const up = () => { down = false; };
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up); cv.addEventListener("pointerleave", up);
     pad = { cv, ctx, ink: ictx ? ink : null };
-    $("#ln-clear").onclick = () => { ctxs.forEach(x => { x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); x.restore(); }); paper(); st.ink = 0; box.classList.remove("inked"); $("#ap-done").disabled = true; };
+    $("#ln-clear").onclick = () => { ctxs.forEach(x => { x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); x.restore(); }); paper(); st.ink = 0; st.inkLen = 0; box.classList.remove("inked"); $("#ap-done").disabled = true; };
     $("#ap-back").onclick = () => { st.view = "view"; render(); };
     $("#ap-done").onclick = submit;
   }
@@ -147,7 +149,7 @@
     return c.toDataURL("image/png");
   }
   async function submit() {
-    if (st.ink < 8 || st.busy) return;
+    if (!inkOk() || st.busy) return;
     const b = $("#ap-done"), m = $("#ap-msg");
     st.busy = true; b.disabled = true; b.textContent = "보내는 중…"; m.hidden = true;
     let d = null;

@@ -458,7 +458,7 @@
     $("#ln-qrp").onclick = () => printQR(null, url, { kicker: "교육 안내", title: "내 교육 확인", sub: "아직 마치지 않은 교육을 확인하고 바로 이수할 수 있습니다.", steps: MY_STEPS });
   }
 
-  /* ── 결재(v1.118) — 기록부 첫 장 오른쪽 위 결재란(작성 · 검토 · 승인). 기본 넣음, 교육마다 '결재란 없이' · '검토 생략'(c.apprOff · c.apprNoRev).
+  /* ── 결재(v1.118) — 기록부 첫 장 팀명 · 파트명 줄 오른쪽 결재란(작성 · 검토 · 승인 — v1.119 맨 위에서 내림: 위 여백은 펀치 구멍 자리). 기본 넣음, 교육마다 '결재란 없이' · '검토 생략'(c.apprOff · c.apprNoRev).
      칸마다 결재자 링크(approve.html#40자)를 만든다. 요청할 때 기록부를 지금 모양 그대로(그림을 넣은 HTML 한 장) 서버에 넣어 결재자가 본 것이 남는다.
      결재 순서(작성 → 검토 → 승인) 강제는 아직 없다 — 칸마다 따로 받는다 */
   const AP_SLOTS = [["w", "작성"], ["r", "검토"], ["a", "승인"]];
@@ -1175,11 +1175,12 @@
   }
 
   /* ═════════ 교육 실시 결과 기록부 — A4 · 엑셀(종이 양식과 같은 칸) ═════════ */
-  /* 회사 로고(순찰일지 인쇄와 같은 그림) — 인쇄물 아래쪽에 작게 */
+  /* 회사 로고(순찰일지 인쇄와 같은 그림, 색은 회사 CI — 관리대장 · 달력 인쇄와 같은 빨강 #df4552 · 남색 #1b3088) — 인쇄물 아래쪽에 작게 */
   const LG_A = [[0.846, 0.151], [0.613, 0.151], [0.109, 0.551], [0.372, 0.551], [0.372, 0.389], [0.65, 0.389]];
   const LG_B = [[0.861, 0.418], [0.673, 0.418], [0.673, 0.632], [0.395, 0.632], [0.126, 0.879], [0.524, 0.879]];
-  const lgPts = (a) => a.map(([x, y]) => (x * 30).toFixed(1) + "," + (y * 30).toFixed(1)).join(" ");
-  const LOGO_SVG = `<svg viewBox="0 0 156 30" aria-label="AIRZETA" role="img"><text x="1" y="24.5" textLength="118" lengthAdjust="spacingAndGlyphs" font-family="'Arial Black','Helvetica Neue',Arial,sans-serif" font-weight="900" font-style="italic" font-size="25" fill="#111">AIRZETA</text><g transform="translate(123 -1)"><polygon points="${lgPts(LG_A)}" fill="#5a5a5a"/><polygon points="${lgPts(LG_B)}" fill="#111"/></g></svg>`;
+  /* 심벌은 자리(123, -1)를 좌표에 미리 더한다 — <g transform> 을 쓰면 Chrome 인쇄가 모든 쪽에 되풀이하는(position: fixed) 로고의 2쪽부터 심벌을 빼고 글자만 찍음 */
+  const lgPts = (a) => a.map(([x, y]) => (x * 30 + 123).toFixed(1) + "," + (y * 30 - 1).toFixed(1)).join(" ");
+  const LOGO_SVG = `<svg viewBox="0 0 156 30" aria-label="AIRZETA" role="img"><text x="1" y="24.5" textLength="118" lengthAdjust="spacingAndGlyphs" font-family="'Arial Black','Helvetica Neue',Arial,sans-serif" font-weight="900" font-style="italic" font-size="25" fill="#1b3088">AIRZETA</text><polygon points="${lgPts(LG_A)}" fill="#df4552"/><polygon points="${lgPts(LG_B)}" fill="#1b3088"/></svg>`;
   const yy = (iso) => (isISO(iso) ? "'" + iso.slice(2, 4) + ". " + Number(iso.slice(5, 7)) + ". " + Number(iso.slice(8, 10)) : "");
   const md2 = (iso) => (isISO(iso) ? Number(iso.slice(5, 7)) + ". " + Number(iso.slice(8, 10)) : "");
   const period = (c) => (c.start && c.end && c.start !== c.end ? yy(c.start) + " ~ " + (c.start.slice(0, 4) === c.end.slice(0, 4) ? md2(c.end) : yy(c.end)) : yy(c.start || c.end));
@@ -1229,10 +1230,10 @@
   .nt { font-size: 9pt; color: #333; }
   td.mt { padding: 0; height: auto; } table.mem { border-style: hidden; } .mono { font-family: Consolas, "D2Coding", monospace; font-size: 9.5pt; }
   .cont { font-size: 9pt; color: #333; margin: 0 0 2mm; }
-  .pg { position: relative; } .apx h1 { padding-right: 70mm; }
-  table.ap { position: absolute; top: 0; right: 0; table-layout: fixed; } table.ap.n3 { width: 69.5mm; } table.ap.n2 { width: 48.5mm; }
-  .ap th, .ap td { height: auto; padding: .3mm .5mm; font-size: 9pt; } .ap th { height: 5.5mm; } .ap th.apk { width: 6.5mm; line-height: 1.5; }
-  .ap td.aps { height: 16mm; position: relative; } .ap td.aps img { display: block; max-width: 19mm; max-height: 11mm; margin: 0 auto; }
+  td.apw { border: 0; padding: 0 0 0 4mm; height: auto; vertical-align: middle; }
+  table.ap { margin-left: auto; table-layout: fixed; } table.ap.n3 { width: 69.5mm; } table.ap.n2 { width: 48.5mm; }
+  .ap th, .ap td { height: auto; padding: .3mm .5mm; font-size: 9pt; } .ap th { height: 5mm; } .ap th.apk { width: 6.5mm; line-height: 1.5; }
+  .ap td.aps { height: 14mm; position: relative; } .ap td.aps img { display: block; max-width: 19mm; max-height: 9.5mm; margin: 0 auto; }
   .ap .apd { position: absolute; left: 0; right: 0; bottom: .4mm; font-size: 6.5pt; color: #444; text-align: center; }`;
   /* 교육 대상자 칸(v1.78.1) — 대상자명 · 사번 · 서명 × 2, 여섯 칸 같은 너비. 위쪽 표와 칸 경계가 달라 한 칸(colspan 7) 안의 표로 그린다 */
   function memRowsHTML(list, signs) {
@@ -1264,9 +1265,9 @@
     const pages = sh.map(s => chunks(s.mem).map((part, pi, all) => {
       if (pi > 0) return `<section class="pg"><p class="cont">교육 실시 결과 기록부 — ${esc(s.part !== "-" ? s.part : s.team)} · ${esc(c.title)} (${pi + 1}/${all.length})</p><table>${cols}
         ${memTable(part, signs)}</table></section>`;
-      return `<section class="pg${box ? " apx" : ""}"><h1>교육 실시 결과 기록부</h1><table>${cols}
-        <tr><th>팀명</th><td colspan="2">${esc(s.team)}</td><td colspan="5" style="border:0"></td></tr>
-        <tr><th>파트명·소속</th><td colspan="2">${esc(s.part)}</td><td colspan="5" style="border:0"></td></tr>
+      return `<section class="pg"><h1>교육 실시 결과 기록부</h1><table>${cols}
+        <tr><th>팀명</th><td colspan="2">${esc(s.team)}</td>${box ? `<td colspan="5" rowspan="2" class="apw">${box}</td>` : `<td colspan="5" style="border:0"></td>`}</tr>
+        <tr><th>파트명·소속</th><td colspan="2">${esc(s.part)}</td>${box ? "" : `<td colspan="5" style="border:0"></td>`}</tr>
         <tr class="gap"><td colspan="8"></td></tr>
         <tr><th>교육명</th><td colspan="7" class="tl">${esc(c.title)}</td></tr>
         <tr><th rowspan="4">인원<br>(명)</th><th>구 분</th><th>계</th><th>남</th><th>여</th><th colspan="3">미실시 사유</th></tr>
@@ -1277,7 +1278,7 @@
         <tr><td>${esc(c.host || "")}</td><td colspan="3">${esc(c.place || "")}</td><td colspan="3">${esc(period(c))}</td></tr>
         <tr><th>교육 내용</th><td colspan="7" class="bd">${body}</td></tr>
         ${memTable(part, signs)}
-      </table>${box}</section>`;
+      </table></section>`;
     }).join("")).join("");
     return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>교육 실시 결과 기록부 — ${esc(c.title)}</title><style>${PRINT_CSS}</style></head><body><div class="lgf">${LOGO_SVG}</div>${pages || "<p>대상이 없습니다.</p>"}</body></html>`;
   }

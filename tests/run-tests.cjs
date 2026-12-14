@@ -16905,7 +16905,8 @@ function makeServer(opts = {}) {
       const html = L.recordHTML(c, { lr1: PNG, lr3: PNG, lr4: PNG });
       const doc = new JSDOM(html).window.document;
       eq(doc.querySelectorAll("section.pg").length, 4, "그룹 4장");
-      const pg = Array.from(doc.querySelectorAll("section.pg")).find(s => s.querySelectorAll("tr")[1].children[1].textContent === "안전보안파트");
+      const row2 = (s) => { const r = s.querySelectorAll(":scope > table > tbody > tr")[1]; return r && r.children[1] ? r.children[1].textContent : ""; };   // 본 표 둘째 줄(결재란 표 줄은 빼고 — v1.119)
+      const pg = Array.from(doc.querySelectorAll("section.pg")).find(s => row2(s) === "안전보안파트");
       ok(/교육 실시 결과 기록부/.test(pg.querySelector("h1").textContent));
       const tds = Array.from(pg.querySelectorAll("tr")).map(tr => Array.from(tr.children).map(x => x.textContent.trim()).join("|"));
       ok(tds.some(r => r === "교육대상|2|1|1|"), "대상 계 · 남 · 여 " + tds.join(" / "));
@@ -18112,7 +18113,7 @@ function makeServer(opts = {}) {
       ok(/@media print \{[^}]*\.ln-bm, \.ln-bm-pop/.test(read("css/learn.css")), "인쇄에서 숨김");
     });
 
-    t("LN43 기록부 결재란(v1.118.0): 첫 장 오른쪽 위 작성 · 검토 · 승인(기본) · 검토 생략 · 결재란 없이 · 서명한 칸 = 그림 + 날짜 · 다음 쪽에는 없음 · 본 표 줄 순서 그대로", () => {
+    t("LN43 기록부 결재란(v1.118.0 · v1.119.0 팀명 줄 높이로 내림 · 꼬리말 로고 색 · 2쪽 심벌): 첫 장 오른쪽 작성 · 검토 · 승인(기본) · 검토 생략 · 결재란 없이 · 서명한 칸 = 그림 + 날짜 · 다음 쪽에는 없음 · 본 표 줄 순서 그대로", () => {
       const { e, L } = lnEnv("hq");
       const c = e.S.data.learn.courses[0];
       const D = (h) => new JSDOM(h).window.document;
@@ -18120,11 +18121,15 @@ function makeServer(opts = {}) {
       const pgs = Array.from(doc.querySelectorAll("section.pg"));
       const first = pgs.find(s => s.querySelector("h1"));
       const ap = first.querySelector("table.ap");
-      ok(ap && first.classList.contains("apx"), "기본 = 결재란");
+      ok(ap, "기본 = 결재란");
+      const main = first.querySelector(":scope > table"), r0 = main.querySelector(":scope > tbody > tr, :scope > tr");
+      const box = ap.parentElement;
+      ok(box.tagName === "TD" && box.classList.contains("apw") && box.getAttribute("rowspan") === "2" && box.getAttribute("colspan") === "5" && box.parentElement === r0, "팀명 줄 오른쪽 칸(파트명 줄까지) — v1.119 맨 위에서 내림");
       eq(Array.from(ap.querySelectorAll("th")).map(x => x.textContent).join("|"), "결재|작성|검토|승인", "칸");
       ok(ap.classList.contains("n3") && ap.querySelectorAll("td.aps").length === 3 && !ap.querySelector("img"), "빈칸(손 서명 가능)");
-      ok(first.lastElementChild === ap && first.querySelectorAll("tr")[1].children[1].textContent === first.querySelectorAll("tr")[1].children[1].textContent, "본 표 뒤(줄 순서 그대로)");
-      eq(first.querySelectorAll(":scope > table")[0].querySelectorAll("tr")[1].children[0].textContent, "파트명·소속", "본 표 둘째 줄");
+      const rows = Array.from(main.querySelectorAll(":scope > tbody > tr"));
+      eq(rows[1].children[0].textContent, "파트명·소속", "본 표 둘째 줄");
+      eq(rows[1].children.length, 2, "파트명 줄 오른쪽은 결재란이 차지");
       eq(doc.querySelectorAll("table.ap").length, doc.querySelectorAll("section.pg h1").length, "장마다 첫 쪽에만");
       const SG = "data:image/png;base64,AAAA";
       doc = D(L.recordHTML(c, {}, null, [{ slot: "w", state: "done", sign: SG, signedAt: "2026-12-10 09:12" }, { slot: "a", state: "wait", sign: "" }]));
@@ -18137,8 +18142,11 @@ function makeServer(opts = {}) {
       ok(doc.querySelector("table.ap").classList.contains("n2"));
       c.apprOff = true;
       doc = D(L.recordHTML(c, {}, null));
-      ok(!doc.querySelector("table.ap") && !doc.querySelector(".apx"), "결재란 없이");
-      ok(/\.apx h1 \{ padding-right: 70mm; \}/.test(L.recordHTML(c, {}, null)) && /table\.ap \{ position: absolute; top: 0; right: 0;/.test(L.recordHTML(c, {}, null)), "제목은 왼쪽 칸 가운데 · 결재란은 첫 줄 오른쪽 빈자리");
+      ok(!doc.querySelector("table.ap") && doc.querySelectorAll('td[colspan="5"][style="border:0"]').length === 2 * doc.querySelectorAll("section.pg h1").length, "결재란 없이 = 예전 빈칸");
+      const H = L.recordHTML(c, {}, null);
+      ok(!/padding-right: 70mm/.test(H) && !/position: absolute; top: 0; right: 0/.test(H) && /h1 \{ text-align: center;/.test(H), "제목 가운데 · 결재란은 표 안(맨 위 펀치 자리 비움)");
+      ok(/fill="#1b3088">AIRZETA<\/text><polygon points="[^"]+" fill="#df4552"\/><polygon points="[^"]+" fill="#1b3088"\/><\/svg>/.test(L.LOGO_SVG) && !/<g transform/.test(L.LOGO_SVG), "꼬리말 로고 = 회사 CI 색 · 심벌 좌표에 자리 포함(transform 없이 — 2쪽부터 심벌 빠지던 문제)");
+      ok(/points="148\.4,3\.5 /.test(L.LOGO_SVG), "심벌 자리(123, -1) 미리 더함");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
@@ -18285,6 +18293,47 @@ function makeServer(opts = {}) {
       for (let i = 0; i < 10; i++) e2.w.document.querySelector("#ln-canvas").dispatchEvent(new e2.w.MouseEvent(i ? "pointermove" : "pointerdown", { bubbles: true, cancelable: true, clientX: 10 + i * 5, clientY: 20 }));
       e2.w.document.querySelector("#ap-done").click(); await tick(40);
       ok(!e2.w.document.querySelector("#ap-msg").hidden && /잠시 뒤/.test(e2.w.document.querySelector("#ap-msg").textContent) && !e2.w.document.querySelector("#ap-done").disabled, "실패하면 그 자리에서 다시"); e2.dom.window.close();
+    });
+
+    await ta("LN46 서명 · 제출 안정(v1.119.0): 제출 응답이 '이미 이수(done)'면 빨간 안내 대신 완료 화면(이미 이수하셨습니다 · 이수증 없음) · 짧고 빠른 서명(점 3개 + 40px)도 제출 켜짐 · 톡 찍기는 안 켜짐 · 결재 화면도 같은 기준", async () => {
+      const toP3 = async (x) => {
+        await tick(60);
+        $l(x, "#ln-name").value = "가나다"; $l(x, "#ln-find").click(); await tick(120);
+        $l(x, "#ln-next1").click(); await tick(120);
+        x.A._seen(); lfire(x, $l(x, "video[data-mi]"), "ended"); $l(x, "#ln-next2").click();
+        eq(x.A.st.view, "p3");
+      };
+      const x = makeLearn({ submit: () => ({ ok: false, error: "done", at: "2026-11-12 09:00" }) });
+      x.A._clock(KST_1112);
+      await toP3(x); signP3(x);
+      $l(x, "#ln-submit").click(); await tick(120);
+      eq(x.A.st.view, "done", "완료 화면으로");
+      ok(/이미 이수하셨습니다/.test($l(x, ".ln-done h1").textContent) && /2026-11-12 09:00/.test($l(x, ".ln-done").textContent), "이미 이수 · 그때 시각");
+      ok(!$l(x, "#ln-cert") && !$l(x, "#ln-msg"), "이수증 없음 · 빨간 안내 없음");
+      eq(x.errors.length, 0, x.errors.join("|")); x.w.close();
+
+      const y = makeLearn();
+      y.A._clock(KST_1112);
+      await toP3(y);
+      const cv = $l(y, "#ln-canvas");
+      ptr(y, cv, "pointerdown", 10, 10); ptr(y, cv, "pointermove", 11, 10); ptr(y, cv, "pointermove", 12, 11); ptr(y, cv, "pointerup", 12, 11);
+      ok($l(y, "#ln-submit").disabled, "톡 찍기(점 3개 · 2px)는 아직");
+      $l(y, "#ln-clear").click();
+      ptr(y, cv, "pointerdown", 10, 10); ptr(y, cv, "pointermove", 30, 14); ptr(y, cv, "pointermove", 52, 10); ptr(y, cv, "pointerup", 52, 10);
+      ok(!$l(y, "#ln-submit").disabled, "빠른 서명(점 3개 · 약 42px) = 제출 켜짐(예전엔 점 8개가 있어야 켜짐)");
+      $l(y, "#ln-clear").click();
+      ok($l(y, "#ln-submit").disabled && y.A.st.inkLen === 0, "지우면 처음부터");
+      eq(y.errors.length, 0, y.errors.join("|")); y.w.close();
+
+      const z = makeAppr(); await tick(60);
+      z.w.document.querySelector("#ap-go").click();
+      const zc = z.w.document.querySelector("#ln-canvas");
+      const zp = (t, cx, cy) => zc.dispatchEvent(new z.w.MouseEvent(t, { bubbles: true, cancelable: true, clientX: cx, clientY: cy }));
+      zp("pointerdown", 10, 10); zp("pointermove", 11, 10); zp("pointermove", 12, 11);
+      ok(z.w.document.querySelector("#ap-done").disabled, "결재 화면 — 톡 찍기는 아직");
+      zp("pointermove", 40, 12); zp("pointermove", 60, 10);
+      ok(!z.w.document.querySelector("#ap-done").disabled, "결재 화면 — 짧은 서명도 완료 켜짐");
+      z.dom.window.close();
     });
 
     await ta("LN32 학습 화면(v1.93): 문서 자료 — PDF 는 열어 보기 · 내려받기(download= 원래 이름) · 그 밖 형식은 내려받기만 · 주소 받기 전에는 막힘 · 3시간 지나 누르면 새 주소로 · 보던 동영상 주소는 그대로", async () => {
