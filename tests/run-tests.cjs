@@ -12196,7 +12196,7 @@ function makeServer(opts = {}) {
       const ap = W.autoItems("2026-11-29", "2026-12-05", "prev"), ac = W.autoItems(WK, "2026-12-12", "cur");
       const by = (l, k) => l.find(x => x.key === k);
       eq(by(ap, K(e, "인천공항경찰대 K-9 합동 순찰")).d0, "□ (일시): 12월 2일(수), 12월 4일(금) / 각 15:00", "회차 묶음 · 각 시각");
-      eq(by(ap, K(e, "위험성 평가")).d0, "□ (일시): 11월 16일(월) ~ 12월 8일(화)", "기간 일정");
+      eq(by(ap, K(e, "위험성 평가")).d0, "□ (일시): 11월 16일(월) ~ 12월 8일(화)\n□ (주요 내용)\n○ 교육+결과보고 포함\n○ MAWB 994-36269973 확인", "기간 일정 · 메모 요지는 맨 아래(연락처 줄 빠짐)");
       eq(by(ap, K(e, "Upstream 회의@마곡")).t0 + "|" + by(ap, K(e, "Upstream 회의@마곡")).d0, "Upstream 회의|□ (일시): 12월 3일(목)\n□ (장소): 마곡", "@장소");
       eq(by(ac, K(e, "파트장 연차")).c0 + "|" + by(ac, K(e, "안전보안파트 회식")).c0, "off|off", "근태 · 노랑");
       ok(!ac.some(x => x.t0 === "개인 일정"), "나에게만 보이기 제외");
@@ -12239,7 +12239,7 @@ function makeServer(opts = {}) {
       eq(mn.d0, "□ (일시): 12월 3일(목) 14:00\n□ (결정): 실화물 부하 전력 테스트를 인씨스와 협의해 진행 외 1건");
       ok(mn.facts.indexOf("□ (참석): 4명 — 에어제타 · 프로에스콤 · 항공안전기술원") >= 0 && mn.facts.indexOf("□ (결정): 클린부스 1대 시범 개조") >= 0 && mn.st0 === "res", JSON.stringify(mn.facts));
       const dk = by(ac, "a:" + W.tkey("항공보안 감독 대비 회의"));
-      eq(dk.d0, "□ (일시): 12월 9일(수) 10:00\n□ (장소): 2층 대회의실\n□ (내용): 서울지방항공청이 12월 항공보안 감독 계획을 통보함.", "공문 요약 첫 문장");
+      eq(dk.d0, "□ (일시): 12월 9일(수) 10:00\n□ (장소): 2층 대회의실\n□ (주요 내용): 공문: 서울지방항공청이 12월 항공보안 감독 계획을 통보함", "공문 요지 → 맨 아래 주요 내용(장소 메모는 되풀이 안 함)");
       ok(dk.facts.indexOf("□ (근거): 감독계획 통보") >= 0 && dk.docs.length === 1 && dk.pics.length === 1 && /img1\.jpg$/.test(dk.pics[0].url), "근거 · 첨부 · 저장소 그림만");
       const sf = by(ap, "a:" + W.tkey("현장 안전점검"));
       eq(sf.d0, "□ (일시): 12월 1일(화)\n□ (지적): 3건 — 감전 · 전기 1, 화재 · 소방 1, 지게차 · 차량 1\n□ (조치): 완료 1건 · 진행 2건", "안전점검 일정에 붙음");
@@ -12255,7 +12255,9 @@ function makeServer(opts = {}) {
       eq(t2.st0 + "|" + t2.facts.join("/"), "late|□ (메모): 업체 견적 요청/□ (메모): 연락/□ (담당): 나", "기한 지남 = 지연 · 연락처 지움");
       eq(t3.d0 + "|" + t3.st0 + "|" + t3.c0, "□ (기한): 12월 11일(금)\n□ (관련): 운송팀|plan|sec");
       const sp = by(ac, "g:spb");
-      eq(sp.t0 + "|" + sp.d0, "특별보안검색|□ (일시): 12월 8일(화) 09:00, 12월 10일(목) 09:00, 12월 11일(금) 13:00\n□ (예정): 3건 — EIK 2 · KNK 1", "예약 일정 묶음");
+      eq(sp.t0 + "|" + sp.d0, "특별보안검색|□ (일시): 12월 8일(화) 09:00, 12월 10일(목) 09:00, 12월 11일(금) 13:00\n□ (예정): 3건 — EIK(익스피다이터스) 2 · KNK(퀴네앤드나겔) 1", "예약 일정 묶음 · 대리점 이름 풀어 씀");
+      eq(sp.viz.rows.map(r => r.label).join(), "EIK,KNK", "그래프는 부호");
+      eq([e.w.SemisSpBook.agentName("eik"), e.w.SemisSpBook.agentName("KNK"), e.w.SemisSpBook.agentName("XYZ")].join("|"), "익스피다이터스|퀴네앤드나겔|", "이름 표");
       eq(sp.viz.rows.map(r => r.label + r.v).join(), "EIK2,KNK1");
       const sl = by(ap, "sl:tp1"), sld = by(ap, "sld");
       eq(sl.t0 + "|" + sl.d0 + "|" + sl.st0 + "|" + sl.c0, "보안장비 성능점검|□ (기한): 12월 4일(금)\n□ (대상): 12월 1주 · 담당 가|late|sec", "점검 기한");
@@ -12271,6 +12273,104 @@ function makeServer(opts = {}) {
       const t0 = makeEnv(); loginAs(t0, "manager"); t0.w.SemisWeekly.setToday("2026-12-07"); WK_FX(t0);
       ok(!t0.w.SemisWeekly.autoItems("2026-11-29", "2026-12-05", "prev").some(x => /^t:/.test(x.key)), "할 일을 못 쓰는 계정은 할 일 원천 없음");
       eq(e.errors.length + t0.errors.length, 0, e.errors.concat(t0.errors).join("|")); e.w.close(); t0.w.close();
+    });
+
+    t("WK13 이어짐: 전주에 시작해 금주까지 이어지고 안 끝난 일 → 전주 칸에서 빼고(사유 '금주로 이어짐') 금주 칸에 (진행) · 5개 제한 없이 · 지난주 금주 계획에서 고친 제목 이어받기(이 칸에서 고쳐도 유지) · 다음 주에도 이어지면 다음 주 금주 칸 · 마친 일 · 전주 칸에서 상태를 손으로 정한 일은 전주 칸 · 교육 전파 기간도", () => {
+      const e = wkEnv("hq", { today: "2026-12-07" }); const W = e.w.SemisWeekly;
+      e.S.data.schedules.push({ id: "s20", title: "보안 인식 캠페인", start: "2026-12-03", end: "2026-12-16", allDay: true, color: "red" });
+      const k = K(e, "위험성 평가"), k2 = K(e, "보안 인식 캠페인");
+      const P = (r, key) => r.prev.items.find(x => x.key === key), C = (r, key) => r.cur.items.find(x => x.key === key);
+      let rep = W.report(WK);
+      eq([P(rep, k).inc, P(rep, k).out, C(rep, k).inc, C(rep, k).st, C(rep, k).forced].join("|"), "false|금주로 이어짐|true|prog|true", "전주 → 금주(진행)");
+      eq([P(rep, k2).out, C(rep, k2).inc, C(rep, k2).st].join("|"), "금주로 이어짐|true|prog");
+      ok(W.colLines(rep.cur, C(rep, k).c).some(x => x.k === "title" && /위험성 평가 \(진행\)/.test(x.x)), "금주 칸 제목 (진행)");
+      go(e, "weekly");
+      ok(/금주로 이어짐/.test(q(e, "#wk-off").textContent) && qa(e, '#wk-sheet [data-wki="cur|' + k + '"]').length === 1 && !qa(e, '#wk-sheet [data-wki="prev|' + k + '"]').length, "화면 — 전주 칸 빠짐 · 금주 칸 · 사유 표");
+      const others = rep.cur.items.filter(x => !x.carry && !x.out);
+      others.forEach(x => W.setItem(WK, "cur", x.key, { sel: 1 }));
+      rep = W.report(WK);
+      eq(rep.cur.items.filter(x => x.inc).length, others.length + 2, "꼭 넣기 + 이어진 일 모두");
+      e.S.data.weeklyReports["2026-11-29"] = { cur: { own: true, ov: { [k2]: { t: "보안 인식 캠페인(전 직원)", s: "plan" } }, add: [] } };
+      rep = W.report(WK);
+      eq(C(rep, k2).t + "|" + C(rep, k2).st, "보안 인식 캠페인(전 직원)|prog", "지난주 금주 계획 제목 이어받음 · 상태는 새로");
+      W.setItem(WK, "cur", k2, { s: "hold" });
+      eq(e.S.data.weeklyReports[WK].cur.ov[k2].t + "|" + e.S.data.weeklyReports[WK].cur.ov[k2].s, "보안 인식 캠페인(전 직원)|hold", "이 칸에서 고쳐도 이어받은 제목 유지");
+      W.setToday("2026-12-14");
+      const r2 = W.report("2026-12-13");
+      eq([P(r2, k2).out, C(r2, k2).inc, C(r2, k2).st].join("|"), "금주로 이어짐|true|prog", "다음 주 보고에서도 금주 칸 (진행)");
+      ok(!C(r2, k) && P(r2, k).st === "done", "12월 8일에 끝난 일은 그 주 전주 칸(완료)");
+      W.setToday("2026-12-07");
+      e.S.data.schedules.find(x => x.id === "s6").done = true;
+      rep = W.report(WK);
+      eq([P(rep, k).out === "금주로 이어짐", P(rep, k).st, C(rep, k).carry].join("|"), "false|done|false", "마친 일은 전주 칸");
+      W.setItem(WK, "prev", k2, { s: "res" });
+      rep = W.report(WK);
+      eq([P(rep, k2).out === "금주로 이어짐", P(rep, k2).st, C(rep, k2).carry].join("|"), "false|res|false", "전주 칸에서 상태를 정하면 전주에 남음");
+      const e2 = wkEnv("hq", { ln: true, today: "2026-12-14" }); const W2 = e2.w.SemisWeekly;
+      const r3 = W2.report("2026-12-13");
+      eq([P(r3, "ln:c1").out, C(r3, "ln:c1").inc, C(r3, "ln:c1").st].join("|"), "금주로 이어짐|true|prog", "교육 전파 기간도");
+      eq(e.errors.length + e2.errors.length, 0, e.errors.concat(e2.errors).join("|")); e.w.close(); e2.w.close();
+    });
+
+    t("WK14 주요 내용(메모 · 공문 요지): 항목 맨 아래 · 하나면 한 줄 · 둘 이상이면 ○ 줄 · 3개까지 · 한 줄 36자 안팎 · 인사말 · 연락처 · 일시/장소 · 제목과 같은 말 빼기 · 끝말 명사형 · 할 일 메모도 · 엑셀 · 화면 · 인쇄 들여쓰기 정렬", () => {
+      const e = wkEnv("hq", { today: "2026-12-07" }); const W = e.w.SemisWeekly;
+      eq(["협조를 요청드립니다.", "점검을 실시했습니다.", "회의 예정입니다", "1) 서류가 누락되었습니다.", "- 재발 방지 대책 수립 필요함."].map(W.gaejo).join("|"),
+        "협조를 요청|점검을 실시함|회의 예정|서류가 누락됨|재발 방지 대책 수립 필요함", "개조식 끝말");
+      e.S.data.schedules.push({ id: "s30", title: "BUP 재발방지 대응 회신", start: "2026-12-08", end: "2026-12-08", allDay: true, color: "red",
+        memo: "안녕하세요.\n일시: 12월 8일\n장소: 3층 회의실\n1. BUP 화물 보안검색 누락 원인은 인수인계 절차 미흡입니다.\n2. 재발 방지를 위해 인수인계 점검표를 도입합니다. 담당 지정은 이번 주 완료됩니다.\n3. 협력사 교육을 12월 중 실시할 예정입니다.\n문의: 010-2222-3333\n감사합니다." });
+      e.S.data.tasks = [{ id: "t9", t: "CCTV 개선 견적", due: "2026-12-09", who: [], teams: [], memo: "업체 3곳 견적 요청함\n연락 010-1111-2222" }];
+      const ac = W.autoItems(WK, "2026-12-12", "cur"), it = ac.find(x => x.key === K(e, "BUP 재발방지 대응 회신"));
+      eq(it.sum.join("|"), "BUP 화물 보안검색 누락 원인은 인수인계 절차 미흡|재발 방지를 위해 인수인계 점검표를 도입함|담당 지정은 이번 주 완료됨", "앞에서부터 3개 · 인사말 · 일시 · 장소 · 연락처 뺌");
+      eq(it.d0, "□ (일시): 12월 8일(화)\n□ (장소): 3층 회의실\n□ (주요 내용)\n○ BUP 화물 보안검색 누락 원인은 인수인계 절차 미흡\n○ 재발 방지를 위해 인수인계 점검표를 도입함\n○ 담당 지정은 이번 주 완료됨", "맨 아래 · ○ 줄");
+      eq(ac.find(x => x.key === "t:t9").d0.split("\n").pop(), "□ (주요 내용): 업체 3곳 견적 요청함", "하나면 한 줄 · 할 일 메모");
+      ok(W.aiNeed(W.report(WK).cur.items.find(x => x.key === it.key) || { d: it.d0, base: it }) === "", "자동 요지만 있는 항목은 AI 단추 없음(9줄 미만)");
+      const lp = W.memoPts("가".repeat(30) + " " + "나".repeat(20), { t0: "", lines: [] }, 3)[0];
+      ok(lp.length <= 37 && /…$/.test(lp), "36자 안팎에서 자름 " + lp);
+      eq(W.memoPts("BUP 재발방지 대응 회신\n세부 사항 공유", { t0: "BUP 재발방지 대응 회신", lines: [] }, 3).join("|"), "세부 사항 공유", "제목과 같은 말 뺌");
+      eq(W.sumBlock([]).length + "|" + W.sumBlock(["가"]).join("/") + "|" + W.sumBlock(["가", "나"]).join("/"), "0|□ (주요 내용): 가|□ (주요 내용)/○ 가/○ 나");
+      e.S.data.schedules.push({ id: "x1", title: "[특별보안검색] Kuehne + Nagel", start: "2026-12-08", end: "2026-12-08", allDay: false, time: "09:00", color: "gray", spb: "x1" },
+        { id: "x2", title: "[특별보안검색] KNK", start: "2026-12-09", end: "2026-12-09", allDay: false, time: "09:00", color: "gray", spb: "x2" });
+      ok(/□ \(예정\): 2건 — KNK\(퀴네앤드나겔\) 2$/.test(W.autoItems(WK, "2026-12-12", "cur").find(x => x.key === "g:spb").d0), "이름으로 적은 일정도 같은 대리점(부호)으로 묶음");
+      W.setItem(WK, "cur", it.key, { sel: 1 });
+      const rep = W.report(WK), cur = rep.cur.items.find(x => x.key === it.key);
+      const ls = W.colLines(rep.cur, cur.c).filter(x => x.k === "line").map(x => x.x);
+      ok(ls.includes("     □ (주요 내용)") && ls.filter(x => x.startsWith("          ○ ")).length === 3, "엑셀 — □ 5칸 · ○ 10칸 " + JSON.stringify(ls));
+      go(e, "weekly");
+      eq(qa(e, '#wk-sheet [data-wki="cur|' + it.key + '"] .wk-ln.wk-i4').length, 3, "화면 ○ 줄 들여쓰기");
+      ok((W.reportHTML(WK).match(/class="ln i4"/g) || []).length >= 3, "인쇄 ○ 줄 들여쓰기");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    await ta("WK15 항목별 AI 단추: 내용이 길거나(9줄 · 300자) AI 만 읽을 첨부가 있을 때만 · 제목 줄 꼭 넣기 표시 왼쪽 · 누르면 그 항목만 AI(미리 보기 · 반영 · 되돌리기) · 고치기 창은 열리지 않음 · 열람 권한만이면 없음", async () => {
+      const e = wkEnv("hq", { fx: true, today: "2026-12-07" }); const W = e.w.SemisWeekly;
+      e.Sync.auth._set("a".repeat(64));
+      e.w.SemisFileAuth.resolve = async (u) => u;
+      const reqs = [];
+      e.w.fetch = async (url, init) => {
+        if (String(url).indexOf("/functions/v1/semis-logi-argo") >= 0) { const b = JSON.parse(init.body); reqs.push(b); return { ok: true, status: 200, json: async () => ({ ok: true, items: b.items.map(x => ({ key: x.key, title: x.title, lines: ["□ (일시): 12월 12일(토) 10:00", "□ (주요 내용)", "○ 대응 절차 숙달", "○ 소화 장비 점검"] })) }) }; }
+        throw new Error("offline");
+      };
+      const key = K(e, "리튬배터리 화재 대응 훈련");
+      W.setItem(WK, "cur", key, { sel: 1, d: "□ (일시): 12월 12일(토) 10:00\n" + "□ (내용): " + "리튬배터리 열폭주 대응 절차와 소화 장비 사용법을 현장에서 확인하고 ".repeat(10) });
+      ok(W.aiNeed(W.report(WK).cur.items.find(x => x.key === key)) === "long", "긴 항목");
+      eq(W.aiNeed({ d: "□ (일시): 1", base: { docs: [{ url: "u", name: "공문.pdf" }], pics: [], sum: [] } }) + "|" + W.aiNeed({ d: "□ (일시): 1", base: { docs: [], pics: [{ url: "u", cap: "지적" }], sum: [] } }), "att|", "첨부 공문 · 현장 사진은 아님");
+      go(e, "weekly");
+      const btn = q(e, '[data-wkai="cur|' + key + '"]');
+      ok(btn && btn.classList.contains("wk-aiq-l") && btn.nextElementSibling && btn.nextElementSibling.classList.contains("wk-pin"), "꼭 넣기 표시 왼쪽");
+      ok(!q(e, '[data-wkai="cur|t:t3"]'), "짧은 항목에는 없음");
+      btn.click();
+      for (let i = 0; i < 40 && !q(e, "#modal-box .wk-ai"); i++) await tick(5);
+      ok(!q(e, "#wk-ft"), "고치기 창은 열리지 않음");
+      eq(reqs.length + "|" + reqs[0].items.length + "|" + reqs[0].items[0].key, "1|1|" + key, "그 항목만");
+      clickOk(e);
+      eq(e.S.data.weeklyReports[WK].cur.ov[key].d, "□ (일시): 12월 12일(토) 10:00\n□ (주요 내용)\n○ 대응 절차 숙달\n○ 소화 장비 점검", "반영");
+      qa(e, "#toast-wrap .toast-act").pop().click();
+      ok(/열폭주/.test(e.S.data.weeklyReports[WK].cur.ov[key].d), "되돌리기");
+      const u = wkEnv("hq", { fx: true, today: "2026-12-07" }); u.S.canEdit = () => false;
+      u.w.SemisWeekly.setItem(WK, "cur", key, { sel: 1, d: "가 ".repeat(200) });
+      go(u, "weekly");
+      ok(q(u, '[data-wki="cur|' + key + '"]') && !q(u, "[data-wkai]"), "열람만이면 없음");
+      eq(e.errors.length + u.errors.length, 0, e.errors.concat(u.errors).join("|")); e.w.close(); u.w.close();
     });
 
     t("WK12 꼭 넣기는 칸마다 5개 제한 없음 — 6개 넘게 꼭 넣으면 모두 넣고(근태 포함) 자동 선별은 더 넣지 않음 · 한 장을 넘어도 꼭 넣기는 빼지 않고 경고만 · 화면 · 엑셀 행에도 모두", () => {

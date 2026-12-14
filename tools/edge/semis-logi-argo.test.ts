@@ -26,7 +26,7 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
   return new Response("{}", { status: 404 });
 }) as typeof fetch;
 
-await import("./semis-logi-argo.ts");
+const M = await import("./semis-logi-argo.ts");
 const TOK = "a".repeat(64);
 const post = (body: unknown, tok = TOK, origin = "https://mark4mission.github.io") =>
   realFetch("http://localhost:8000/", { method: "POST", headers: { "content-type": "application/json", "x-semis-token": tok, origin }, body: JSON.stringify(body) });
@@ -191,4 +191,23 @@ Deno.test("주간업무보고 AI 다듬기(mode weekly): 안전보안파트 이�
   assertEquals((await r.json()).detail, "items", "12개까지");
   r = await post({ mode: "weekly", items: Array.from({ length: 12 }, (_, i) => ({ key: "k" + i, docs: [{ name: "a", text: "가".repeat(3000) }, { name: "b", text: "나".repeat(3000) }] })) });
   assertEquals([r.status, (await r.json()).error], [413, "too_large"]);
+  /* 메모 그림 — 항목마다 2장 · 전체 6장 · 형식 검사, 글 JSON 뒤에 "[그림] key=…" 와 함께 그림 블록으로 */
+  ai = () => new Response(JSON.stringify({ content: [{ type: "text", text: '{"items":[{"key":"a:점검","title":"정기 보안점검","lines":["□ (주요 내용): 공문: 12월 합동 점검 통보"]}]}' }], usage: { input_tokens: 10, output_tokens: 5 } }), { status: 200 });
+  calls.length = 0;
+  const img = { media_type: "image/jpeg", data: "/9j/" + "A".repeat(400) };
+  r = await post({ mode: "weekly", items: [Object.assign({}, W.items[0], { imgs: [img, img] })] });
+  assertEquals((await r.json()).items[0].lines[0], "□ (주요 내용): 공문: 12월 합동 점검 통보");
+  const msg = (aiCalls()[0].body as { messages: { content: { type: string; text?: string }[] }[] }).messages[0].content;
+  assertEquals(msg.map((x) => x.type).join(), "text,text,image,text,image", "글 → [그림] 표시 → 그림");
+  assert(String(msg[0].text).includes('"imgs":2') && !String(msg[0].text).includes("/9j/"), "글 JSON 에는 그림 수만");
+  assertEquals(msg[1].text, "[그림] key=a:점검");
+  r = await post({ mode: "weekly", items: [Object.assign({}, W.items[0], { imgs: [img, img, img] })] });
+  assertEquals([r.status, (await r.json()).detail], [400, "imgs"], "항목마다 2장");
+  r = await post({ mode: "weekly", items: [Object.assign({}, W.items[0], { imgs: [{ media_type: "image/svg+xml", data: "PHN2Zz4=" }] })] });
+  assertEquals((await r.json()).detail, "imgs", "형식 검사");
+  r = await post({ mode: "weekly", items: Array.from({ length: 4 }, (_, i) => ({ key: "k" + i, imgs: [img, img] })) });
+  assertEquals([r.status, (await r.json()).error], [413, "too_large"], "전체 6장까지");
+  const c = M.cleanWeekly([{ key: "a", imgs: [img] }]);
+  assert(typeof c !== "string" && c.imgs.length === 1 && c.items[0].imgs === 1 && !("data" in (c.items[0] as Record<string, unknown>)));
+  assert(String(((aiCalls()[0].body as Record<string, unknown>).system as Record<string, unknown>[])[0].text).includes("주요 내용"), "맨 아래 요지 지침");
 });

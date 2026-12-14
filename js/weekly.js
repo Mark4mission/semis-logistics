@@ -170,6 +170,44 @@
     if (i2 >= 0) return { c: "saf", why: "" };
     return { c: "etc", why: "" };
   }
+  /* 메모 · 공문 요지 — 경영진이 읽을 핵심만. 인사말 · 연락처 · 링크 · 이미 줄에 있는 일시 · 장소 · 담당은 빼고, 끝말은 개조식(명사형)으로, 한 줄(약 36자)에 맞춘다 */
+  const SUM_MAX = 3, SUM_LEN = 36;
+  const SUM_SKIP = /^(안녕하|수고|감사|고맙|이상입니다|참고\s*(바랍|부탁|하시)|확인\s*부탁|잘\s*부탁|첨부\s*(파일)?\s*(참조|참고)|아래와\s*같이|다음과\s*같이|별첨\s*참조)/;
+  const SUM_LABEL = /^(일시|일자|날짜|시간|시각|장소|담당|담당자|참석|참석자|연락처|전화|문의|첨부|비고|기간|기한)\s*[:：]/;
+  function gaejo(s) {
+    let t = clean(s).replace(/^([-–·•*▶▷►◆◇■□○●◦※✔✓>]+|\(?\d{1,2}[.)]|[①-⑳]|[가-하][.)])\s*/, "").replace(/[.。…!]+$/, "");
+    t = t.replace(/(요청|부탁|안내|공유|보고|말씀)\s*드립니다$/, "$1").replace(/드립니다$/, "드림")
+      .replace(/(이었|였)습니다$/, "").replace(/입니다$/, "")
+      .replace(/(하였|했)습니다$/, "함").replace(/합니다$/, "함")
+      .replace(/(되었|됐)습니다$/, "됨").replace(/됩니다$/, "됨")
+      .replace(/있습니다$/, "있음").replace(/없습니다$/, "없음").replace(/바랍니다$/, "바람").replace(/겠습니다$/, "할 예정");
+    return clean(t);
+  }
+  function shortPt(s, max) {
+    max = max || SUM_LEN;
+    let t = gaejo(s);
+    if (t.length > max) { const cut = t.slice(0, max); const sp = cut.lastIndexOf(" "); t = (sp > max * 0.6 ? cut.slice(0, sp) : cut) + "…"; }
+    return t;
+  }
+  const squash = (s) => String(s || "").replace(/[\s·,.()\[\]「」'"-]/g, "").toLowerCase();
+  /* 메모 글 → 요점(앞에서부터, 이미 보고서 줄 · 제목에 있는 말은 건너뜀) */
+  function memoPts(raw, b, n) {
+    const have = [b.t0].concat(b.lines).map(squash).join("|");
+    const out = [];
+    String(scrub(raw || "")).split(/\n+/).forEach(line => {
+      clean(line).split(/(?<=[다음함됨임요]\.)\s+/).forEach(x0 => {
+        if (out.length >= n) return;
+        const x = clean(x0);
+        if (!x || x.length < 4 || SUM_SKIP.test(x) || SUM_LABEL.test(x) || !/[가-힣A-Za-z]{2}/.test(x)) return;
+        const t = shortPt(x), q = squash(t.replace(/…$/, ""));
+        if (q.length < 3 || have.indexOf(q) >= 0 || out.some(y => squash(y) === squash(t))) return;
+        out.push(t);
+      });
+    });
+    return out;
+  }
+  /* 맨 아래 줄 묶음 — 하나면 한 줄, 둘 이상이면 머리 줄 + ○ */
+  const sumBlock = (pts) => (!pts || !pts.length ? [] : pts.length === 1 ? ["□ (주요 내용): " + pts[0]] : ["□ (주요 내용)"].concat(pts.map(p => "○ " + p)));
   /* 일정 메모 — 연락처 · 주소 · 근태 문서번호는 빼고 참고로만(보고서에 자동으로 넣지 않음) */
   function memoOf(evs) {
     const e = evs.find(x => clean(x.memo));
@@ -261,7 +299,7 @@
   /* ── 자동 항목 ── */
   function newBase(key, src) {
     return { key, src, c0: "etc", why: "", t0: "", when: "", first: "", who: [], place: "", memo: "", lines: [], facts: [], pics: [], viz: null, docs: [],
-      st0: "plan", bonus: 0, res: false, rep: false };
+      st0: "plan", bonus: 0, res: false, rep: false, sum: [], cont: false };
   }
   /* 6하 줄 — 자동으로 넣는 줄(lines)은 일시 · 장소 포함 4줄까지, 나머지는 고치기 창 '더 넣을 수 있는 내용' */
   function put(b, k, x, auto) {
@@ -302,10 +340,13 @@
       bits.imgs.forEach(p => { if (!b.pics.some(x => x.url === p.url)) b.pics.push(p); });
       /* 특별보안검색 — 예약별 일정을 한 항목으로(대리점별 건수) */
       if (key === "g:spb") {
+        /* 대리점은 부호로 묶고(이름으로 적은 일정도 같은 곳으로), 보고 줄에는 경영진이 알아보게 이름을 붙인다 — EIK(익스피다이터스) */
+        const SB = window.SemisSpBook;
+        const akey = (x) => (SB && SB.agentKey ? SB.agentKey(x) || x : x), aname = (k) => (SB && SB.agentName ? SB.agentName(k) : "");
         const by = new Map();
-        evs.forEach(e => { const a = clean(String(e.title || "").replace(/^\[특별보안검색\]\s*/, "")) || "기타"; by.set(a, (by.get(a) || 0) + uniq.filter(o => o.e === e).length); });
+        evs.forEach(e => { const raw = clean(String(e.title || "").replace(/^\[특별보안검색\]\s*/, "")); const a = raw ? akey(raw) : "기타"; by.set(a, (by.get(a) || 0) + uniq.filter(o => o.e === e).length); });
         const rows = Array.from(by.entries()).sort((x, y) => y[1] - x[1]).map(([label, v]) => ({ label, v }));
-        put(b, col === "prev" ? "실적" : "예정", uniq.length + "건 — " + rows.map(r => r.label + " " + r.v).join(" · "), true);
+        put(b, col === "prev" ? "실적" : "예정", uniq.length + "건 — " + rows.map(r => r.label + (aname(r.label) ? "(" + aname(r.label) + ")" : "") + " " + r.v).join(" · "), true);
         if (rows.length >= 2) b.viz = { k: "rank", title: "대리점별", sub: uniq.length + "건", rows: rows.slice(0, 4) };
         b.bonus += 6 + Math.min(6, uniq.length * 2);
       }
@@ -347,12 +388,13 @@
       }
       /* 접수 카운터로 올린 공문 — AI 요약 첫 문장 */
       const dk = deskOf(ix, uniq[0].e, bits.links);
-      if (dk) { put(b, "내용", sentence(dk.summary, 70), true); b.bonus += 8; }
+      if (dk) { b.sum.push("공문: " + shortPt(sentence(dk.summary, 200), SUM_LEN)); b.bonus += 8; }
       if (b.docs.length) { put(b, "근거", docName(b.docs[0].name), !dk && !au && !mn); b.bonus += 4; }
       /* 안전점검 진행결과 — 전주 칸의 안전점검 일정에 붙인다(없으면 따로 한 항목) */
       if (safe && !safeUsed && SAFE_CHK_RE.test(b.t0)) { safeFacts(b, safe); safeUsed = true; }
       if (b.who.length) put(b, "담당", b.who.join(", "), false);
       if (b.memo) b.memo.split("\n").filter(x => !/^장소\s*[:：]/.test(x)).slice(0, 3).forEach(x => put(b, "메모", x, false));
+      if (b.memo) b.sum.push(...memoPts(b.memo, b, SUM_MAX - b.sum.length));
       /* 상태 */
       const allDone = uniq.every(o => o.dn);
       if (au && au.f) b.st0 = au.f.status === "done" ? "done" : (au.f.due && au.f.due < today) || col === "prev" ? "late" : "plan";
@@ -361,6 +403,8 @@
       else if (uniq.some(o => o.s < from) || (uniq.some(o => o.s <= today) && uniq.some(o => o.en >= today))) b.st0 = "prog";
       else b.st0 = uniq.every(o => o.en < today) ? "done" : "plan";
       if (b.st0 === "done" && b.res) b.st0 = "res";
+      /* 전주에 시작해 금주까지 이어지고 아직 안 끝난 일 — 금주 칸에 싣는다(report 의 이어짐 규칙) */
+      b.cont = col === "cur" && b.st0 === "prog" && !allDone && uniq.some(o => o.s < from);
       /* 일정 색 · 반복 — 회색 = 중요도 낮음, 보라 = 앱 개발 */
       const cs = evs.map(e => e.color);
       if (cs.indexOf("red") >= 0) b.bonus += 4;
@@ -411,6 +455,7 @@
       if (t.memo) scrub(t.memo).split(/\n+/).map(clean).filter(Boolean).slice(0, 3).forEach(x => put(b, "메모", x, false));
       if (b.who.length) put(b, "담당", b.who.join(", "), false);
       b.memo = t.memo ? clean(scrub(t.memo)).slice(0, 300) : "";
+      if (t.memo) b.sum = memoPts(t.memo, b, SUM_MAX);
       if (t.file && t.file.url && FILE_RE.test(t.file.url)) b.docs.push({ url: t.file.url, name: t.file.name || "" });
       const late = !t.done && t.due < today;
       b.st0 = t.done ? "done" : late || col === "prev" ? "late" : ns.length ? "prog" : "plan";
@@ -486,7 +531,8 @@
         put(b, "이수", okN + "/" + n + "명 (" + Math.round(okN / n * 100) + "%)", true);
         b.viz = { k: "meter", title: "교육 이수", sub: okN + "/" + n + "명", ok: okN, n };
       }
-      b.st0 = x.done ? "done" : x.start <= today && today <= x.end ? "prog" : col === "prev" ? (x.end > to ? "prog" : "done") : "plan";
+      b.st0 = x.done ? "done" : x.start <= today && today <= x.end ? "prog" : col === "prev" ? (x.end > to ? "prog" : "done") : x.start < from ? "prog" : "plan";
+      b.cont = col === "cur" && !x.done && x.start < from;
       b.bonus += 4;
       return b;
     });
@@ -499,14 +545,14 @@
     if (b.pics.length) s += 4;
     if (b.viz) s += 6;
     if (b.docs.length) s += 2;
-    s += Math.min(6, Math.max(0, b.lines.length - 1) * 2);
+    s += Math.min(6, Math.max(0, b.lines.length + (b.sum.length ? 1 : 0) - 1) * 2);
     return s;
   }
   function autoItems(from, to, col) {
     col = col === "prev" ? "prev" : "cur";
     const today = todayISO(), ix = deskIdx();
     const items = schedItems(from, to, col, today, ix).concat(taskItems(from, to, col, today), seclogItems(from, to, col, today), learnItems(from, to, col, today));
-    items.forEach(b => { b.d0 = b.lines.join("\n"); b.score = scoreOf(b, col); });
+    items.forEach(b => { b.d0 = b.lines.concat(sumBlock(b.sum)).join("\n"); b.score = scoreOf(b, col); });
     return items.sort((a, b) => a.first.localeCompare(b.first) || a.t0.localeCompare(b.t0, "ko"));
   }
 
@@ -533,16 +579,20 @@
   function colView(wk, c) {
     const [from, to] = rangeOf(wk, c);
     const src = colSrc(wk, c);
+    /* 이어지는 일은 지난주 '금주 계획'에서 고친 제목 · 내용 · 꼭 넣기를 이어받는다(이 칸에서 고치기 전까지, 상태는 새로 계산) */
+    const last = c === "cur" ? colOwn(recOf(addDays(wk, -7)), "cur") : null;
     const items = [];
     autoItems(from, to, c).forEach((a, i) => {
-      const o = isObj(src.ov[a.key]) ? src.ov[a.key] : {};
+      let o = isObj(src.ov[a.key]) ? src.ov[a.key] : null, inhOv = null;
+      if (!o && a.cont && last && isObj(last.ov) && isObj(last.ov[a.key])) { inhOv = clone(last.ov[a.key]); delete inhOv.s; delete inhOv.o; o = inhOv; }
+      o = o || {};
       let sel = o.sel === 1 || o.sel === -1 ? o.sel : 0;
       if (o.c === "off" && !sel) sel = -1;
       const cat = okSec(o.c) ? o.c : a.c0 === "off" ? "etc" : a.c0;
       const s = okSt(o.s) ? o.s : "";
       items.push({ key: a.key, auto: true, base: a, c: cat, t: typeof o.t === "string" ? o.t : a.t0, d: typeof o.d === "string" ? o.d : a.d0,
         o: num(o.o), seq: i, ed: typeof o.t === "string" || typeof o.d === "string", s, st: s === "none" ? "" : s || a.st0, sel,
-        img: picList(o.img), viz: o.viz !== false, score: a.score });
+        img: picList(o.img), viz: o.viz !== false, score: a.score, inhOv });
     });
     src.add.forEach((m, i) => {
       if (!isObj(m) || !m.id || !okSec(m.c)) return;
@@ -572,6 +622,9 @@
       it.figs = figsOf(it); it.figOn = it.figs.length > 0;
       if (it.sel === -1) it.out = it.auto && it.base.c0 === "off" ? it.base.why : "직접 뺌";
       else if (it.auto && it.base.c0 === "off" && it.sel !== 1) it.out = it.base.why;
+      /* 이어짐 — 전주 칸에서는 빼고(금주 칸에 실림), 금주 칸에서는 꼭 넣기처럼(중요도 낮음 · 근태는 제외) */
+      if (it.carry && v.c === "prev") { it.out = "금주로 이어짐"; it.forced = false; }
+      else if (it.carry && v.c === "cur" && !it.out && it.score >= MIN_SCORE) it.forced = true;
     });
     const forced = v.items.filter(it => it.forced);
     const pool = v.items.filter(it => !it.forced && !it.out).sort(rankSort);
@@ -622,6 +675,11 @@
   }
   function report(wk) {
     const rep = { wk, prev: colView(wk, "prev"), cur: colView(wk, "cur") };
+    /* 이어짐: 전주에 시작해 금주까지 이어지고 안 끝난 자동 항목(전주 칸 상태가 '진행'이고 손으로 다른 상태를 정하지 않은 것) */
+    const cont = new Set(rep.cur.items.filter(x => x.auto && x.base.cont).map(x => x.key));
+    rep.prev.items.forEach(x => { x.carry = !!(x.auto && x.base.st0 === "prog" && (!x.s || x.s === "prog") && cont.has(x.key)); });
+    const pv = new Map(rep.prev.items.filter(x => x.auto).map(x => [x.key, x]));
+    rep.cur.items.forEach(x => { const p = pv.get(x.key); x.carry = !!(x.auto && x.base.cont && !(p && p.s && p.s !== "prog")); });
     COLS.forEach(cc => pickCol(rep[cc.id]));
     fitPage(rep);
     COLS.forEach(cc => arrange(rep[cc.id]));
@@ -653,7 +711,7 @@
     if (!it) return false;
     mutate(wk, c, col => {
       if (it.auto) {
-        const o = Object.assign({}, isObj(col.ov[key]) ? col.ov[key] : {});
+        const o = Object.assign({}, isObj(col.ov[key]) ? col.ov[key] : it.inhOv || {});
         const b = it.base;
         if (o.c === "off") { delete o.c; if (o.sel == null) o.sel = -1; }
         if (p.c !== undefined && okSec(p.c)) { if (p.c === b.c0 || (b.c0 === "off" && p.c === "etc")) delete o.c; else o.c = p.c; }
@@ -1217,14 +1275,45 @@
     else { const x = await R.extract(file); t = x && x.text ? x.text : ""; }
     return clean(scrub(t)).slice(0, 3000);
   }
-  async function aiPayload(it, c) {
+  /* 메모에 붙인 그림(공문 사진 · 화면 캡처 등) — 긴 변 1280px JPEG 로 줄여 AI 가 글을 읽게 한다. 못 만들면 뺀다 */
+  async function aiImg(p) {
+    if (typeof document === "undefined") return null;
+    const cv = document.createElement("canvas");
+    const g = cv.getContext && cv.getContext("2d");
+    if (!g || !cv.toDataURL) return null;
+    const FA = window.SemisFileAuth;
+    const src = FA && FA.resolve ? (await FA.resolve(p.url)) || p.url : p.url;
+    const r = await fetch(src);
+    if (!r || !r.ok) return null;
+    const u = URL.createObjectURL(await r.blob());
+    let img;
+    try { img = await loadImg(u); } finally { URL.revokeObjectURL(u); }
+    const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+    if (!w0 || !h0) return null;
+    const k = Math.min(1, 1280 / Math.max(w0, h0));
+    cv.width = Math.max(1, Math.round(w0 * k)); cv.height = Math.max(1, Math.round(h0 * k));
+    g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
+    g.drawImage(img, 0, 0, cv.width, cv.height);
+    const d = String(cv.toDataURL("image/jpeg", 0.8)).split(",")[1] || "";
+    return d.length > 100 && d.length <= AI_IMG_MAX ? { media_type: "image/jpeg", data: d } : null;
+  }
+  const AI_IMG_MAX = 1400000, AI_IMG_N = 6;
+  async function aiPayload(it, c, budget) {
     const b = it.base;
     const facts = [];
     if (b) { facts.push(...b.facts); if (b.memo) facts.push(...b.memo.split("\n").map(x => "메모: " + x)); }
     const docs = [];
     for (const f of (b ? b.docs : []).slice(0, 2)) { try { const t = await docText(f); if (t) docs.push({ name: docName(f.name), text: t }); } catch (e) { /* 못 읽은 첨부는 뺀다 */ } }
-    return { key: it.key, col: c === "prev" ? "전주 실시" : "금주 계획", sec: SECS.find(s => s.id === it.c).label, status: stLabel(it.st), title: clean(it.t),
+    /* 메모 그림만(안전점검 지적 · 개선 사진처럼 이름표가 붙은 현장 사진은 빼고) */
+    const imgs = [];
+    for (const p of (b ? b.pics : []).filter(x => x && !x.cap).slice(0, 2)) {
+      if (budget && budget.n <= 0) break;
+      try { const m = await aiImg(p); if (m) { imgs.push(m); if (budget) budget.n--; } } catch (e) { /* 못 읽은 그림은 뺀다 */ }
+    }
+    const out = { key: it.key, col: c === "prev" ? "전주 실시" : "금주 계획", sec: SECS.find(s => s.id === it.c).label, status: stLabel(it.st), title: clean(it.t),
       lines: detailLines(it.d).map(x => x.trim()).filter(Boolean).slice(0, 12), facts: facts.map(x => clean(scrub(x)).slice(0, 300)).filter(Boolean).slice(0, 12), docs };
+    if (imgs.length) out.imgs = imgs;
+    return out;
   }
   /* 답 정리 — 연락처는 지우고, 원래 (일시)·(기한)·(기간) 줄을 AI 가 뺐으면 맨 앞에 되살린다 */
   function aiClean(orig, ans) {
@@ -1238,7 +1327,8 @@
   }
   async function polishItems(list) {
     const payload = [];
-    for (const x of list) payload.push(await aiPayload(x.it, x.c));
+    const budget = { n: AI_IMG_N };
+    for (const x of list) payload.push(await aiPayload(x.it, x.c, budget));
     const ans = await aiCall(payload);
     return list.map((x, i) => {
       const a = ans.find(y => y && y.key === x.it.key) || ans[i];
@@ -1252,14 +1342,24 @@
     const list = [];
     COLS.forEach(cc => rep[cc.id].secs.forEach(s => s.items.forEach(it => list.push({ c: cc.id, it }))));
     if (!list.length) { toast("보고서에 넣은 항목이 없습니다."); return; }
+    await polishRun(list.slice(0, 12));
+  }
+  /* 항목 하나만(제목 줄의 AI 단추) — 같은 미리 보기 · 되돌리기 */
+  async function polishOne(c, key) {
+    if (!SeMIS.canEdit() || aiBusy) return;
+    const rep = report(wk), it = findItem(rep[c], key);
+    if (!it) return;
+    await polishRun([{ c, it }]);
+  }
+  async function polishRun(list) {
     aiBusy = true;
-    toast("AI가 " + list.length + "개 항목을 다듬는 중입니다…");
+    toast(list.length > 1 ? "AI가 " + list.length + "개 항목을 다듬는 중입니다…" : "AI가 '" + clean(list[0].it.t).slice(0, 20) + "' 항목을 다듬는 중입니다…");
     let out;
-    try { out = await polishItems(list.slice(0, 12)); } catch (e) { aiBusy = false; toast(aiErrText(e), true); return; }
+    try { out = await polishItems(list); } catch (e) { aiBusy = false; toast(aiErrText(e), true); return; }
     aiBusy = false;
     if (!out.length) { toast("바꿀 문장이 없습니다."); return; }
     const w = wk;
-    openModal(`<h3>AI 다듬기 — ${out.length}개 항목</h3>
+    openModal(`<h3>AI 다듬기 — ${out.length > 1 ? out.length + "개 항목" : esc(clean(out[0].it.t).slice(0, 30))}</h3>
       <div class="wk-ai">${out.map((x, i) => `<label class="wk-ai-it"><input type="checkbox" data-wai="${i}" checked>
         <span class="wk-ai-c"><span class="wk-ai-h">${esc(COLS.find(c => c.id === x.c).short)} · ${esc(SECS.find(s => s.id === x.it.c).label)}</span>
         <span class="wk-ai-b"><span class="wk-ai-o"><b>${esc(clean(x.it.t))}</b>${detailLines(x.it.d).map(l => `<span>${esc(l.trim())}</span>`).join("")}</span>
@@ -1286,11 +1386,22 @@
   let wk = "";          // 보고 주(금주 일요일)
   let mcol = "cur";     // 좁은 화면에서 보는 칸
   const ensureWk = () => { if (!isISO(wk) || dowOf(wk) !== 0) wk = weekOf(todayISO()); return wk; };
+  /* 줄 수 · 글자 수가 많거나, AI 만 읽을 수 있는 첨부(공문 · 메모 그림)가 있는 항목 */
+  const LONG_ROWS = 9, LONG_CHARS = 300;
+  function aiNeed(it) {
+    const rows = detailLines(it.d).reduce((n, l) => n + (l ? wrap(l).length : 0), 0);
+    if (rows >= LONG_ROWS || String(it.d || "").length >= LONG_CHARS) return "long";
+    const b = it.base;
+    if (b && (b.docs.length || b.pics.some(p => p && !p.cap)) && !b.sum.some(x => /^공문:/.test(x))) return "att";
+    return "";
+  }
   function itemHTML(it, i, c, canW) {
     const attrs = canW ? ` role="button" tabindex="0" data-wki="${esc(c + "|" + it.key)}"` : ` data-wki="${esc(c + "|" + it.key)}"`;
+    const need = canW ? aiNeed(it) : "";
+    const ai = need ? `<button type="button" class="wk-aiq${need === "long" ? " wk-aiq-l" : ""}" data-wkai="${esc(c + "|" + it.key)}" data-hint="${need === "long" ? "내용이 깁니다 — 이 항목만 AI로 핵심만 줄이기" : "첨부 공문 · 그림을 AI가 읽고 요약하기"}" aria-label="이 항목만 AI로 다듬기">AI</button>` : "";
     const pin = it.sel === 1 ? `<span class="wk-pin" data-hint="꼭 넣은 항목">${icon("pin", 13)}<span class="sr-only">꼭 넣음</span></span>` : "";
     const src = it.auto ? `<span class="wk-src" data-hint="${esc((it.ed ? "가져와 고친 항목 · " : "가져온 항목 · ") + (it.base.when || ""))}">${icon(it.base.src === "task" ? "check" : "calendar", 14)}</span>` : "";
-    return `<div class="wk-it${canW ? " can" : ""}"${attrs}><div class="wk-t"><span class="wk-n">${i + 1}.</span><span class="wk-tt">${esc(clean(it.t))}${stSpan(it, "wk-")}</span>${pin}${src}</div>`
+    return `<div class="wk-it${canW ? " can" : ""}"${attrs}><div class="wk-t"><span class="wk-n">${i + 1}.</span><span class="wk-tt">${esc(clean(it.t))}${stSpan(it, "wk-")}</span>${ai}${pin}${src}</div>`
       + detailLines(it.d).map(l => (l ? `<div class="wk-ln wk-${indCls(l)}">${esc(l.trim())}</div>` : '<div class="wk-ln wk-gap"></div>')).join("") + figsHTML(it, "wk-", false) + "</div>";
   }
   function secCellHTML(v, sid, canW) {
@@ -1359,8 +1470,12 @@
     });
     if (!canW) return;
     const open = (el) => { const i = el.dataset.wki.indexOf("|"); editForm(el.dataset.wki.slice(0, i), el.dataset.wki.slice(i + 1)); };
+    $$("[data-wkai]", root).forEach(b => {
+      b.onclick = (e) => { e.stopPropagation(); const i = b.dataset.wkai.indexOf("|"); polishOne(b.dataset.wkai.slice(0, i), b.dataset.wkai.slice(i + 1)); };
+      b.onkeydown = (e) => e.stopPropagation();
+    });
     $$(".wk-it[data-wki], .wk-orow[data-wki]", root).forEach(el => {
-      el.onclick = (e) => { if (e.target.closest("a")) return; open(el); };
+      el.onclick = (e) => { if (e.target.closest("a, [data-wkai]")) return; open(el); };
       if (el.classList.contains("wk-it")) el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(el); } };
     });
   }
@@ -1657,7 +1772,7 @@
     SECS, COLS, ST, KF_COLS, WRAP, MAX_ITEMS, PAGE_ROWS, FIG_ROWS,
     weekOf, rangeOf, occs, autoItems, classify, memoOf, whenText, splitPlace, tidyTitle, tkey, htmlBits, sentence, scrub,
     colView, colSrc, report, figsOf, setItem, addItem, delItem, placeAt, mutate,
-    stdLine, detailLines, textW, wrap, colLines, sheetRows, bookParts, xlsxBytes, fileName, reportHTML, hdrText, vizSVG, vizDims, vzFold, figRows, cellText, fitDoc,
+    stdLine, detailLines, textW, wrap, colLines, sheetRows, bookParts, xlsxBytes, fileName, reportHTML, hdrText, vizSVG, vizDims, vzFold, figRows, cellText, fitDoc, gaejo, memoPts, sumBlock, aiNeed, polishOne,
     editForm, addForm, exportXlsx, polishAll, polishItems, aiPayload, aiClean, aiCall,
     argoRows, argoPrep, argoRun,
     setToday(t) { fixedToday = isISO(t) ? t : ""; },

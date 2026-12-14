@@ -94,6 +94,9 @@
   /* 대리점 — 대장은 3글자 부호, 보고서 · 신고필증은 회사 이름으로 적히기도 한다 */
   const AGENT_AKA = [["EIK", /익스피다이터|엑스퍼다이터|익스페디터|expeditors/i], ["KNK", /퀴네|쿠네|쿠넨|kuehne|k\s?\+\s?n\b/i], ["DGF", /디에이치엘|\bdhl\b/i],
     ["KWE", /킨테츠|긴테츠|kintetsu/i], ["YKR", /유센|yusen/i], ["DSV", /디에스브이|\bdsv\b/i], ["UPS-SCS", /유피에스|\bups\b/i]];
+  /* 경영진 보고(주간업무보고)에서 부호 옆에 풀어 쓰는 이름 — EIK · KNK 는 Mark 확인(12-14), 나머지는 위 별칭 표의 회사 */
+  const AGENT_NAME = { EIK: "익스피다이터스", KNK: "퀴네앤드나겔", DGF: "DHL 글로벌 포워딩", KWE: "긴테츠 월드 익스프레스", YKR: "유센 로지스틱스" };
+  const agentName = (k) => AGENT_NAME[String(k == null ? "" : k).trim().toUpperCase()] || "";
   function agentKey(v) {
     const s = norm(v).toUpperCase();
     if (!s) return "";
@@ -948,7 +951,7 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
   window.SemisDeep[MOD] = () => { stF = ""; monF = ""; q = ""; yearF = null; };
   window.SemisSpBook = {
     STATUS, hm, mawb, flt, mins, dur, agg, qty, shipKey, sameCargo, dupIds, period: periodOf, rowsIn: inPeriod, monthsIn, sheets: bookSheets, xlsx: xlsxBytes, parts: bookParts, reportHTML, stats,
-    DOCS, awbOk, agentKey, uldOf, linkScore, est, fromCase, docsOf, missText, linkForm, view, schedOf, syncSchedule, schedSync, schedDrop, linkedSched,
+    DOCS, awbOk, agentKey, agentName, uldOf, linkScore, est, fromCase, docsOf, missText, linkForm, view, schedOf, syncSchedule, schedSync, schedDrop, linkedSched,
     docsByName, docsByText, classifyFile, docsFromFiles,
     /* 접수 카운터 · 보안 처리 대장이 쓰는 연결 도우미 — c 는 저장 전 보고서 값이어도 된다 */
     suggest(c) { return candidates(c, 1).slice(0, 8).map(x => ({ id: x.r.id, s: x.s, sure: x.s >= SURE, label: bookLabel(x.r) })); },
