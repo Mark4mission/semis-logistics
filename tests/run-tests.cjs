@@ -12441,6 +12441,33 @@ function makeServer(opts = {}) {
       eq(e.errors.length + e2.errors.length, 0, e.errors.concat(e2.errors).join("|")); e.w.close(); e2.w.close();
     });
 
+    t("WK17 안전점검 결과 엑셀(안전점검 진행결과로 가져오는 파일)을 붙인 일정 = 안전점검 결과와 한 항목(지적 · 조치 · 그래프 · 사진 후보) · 따로 '안전점검 지적 사항 조치' 항목 없음 · 다른 엑셀은 그대로 · 고친 항목은 빠진 자동 줄을 '더 넣을 수 있는 내용' 칩으로", () => {
+      const e = wkEnv("hq", { fx: true, today: "2026-12-07" }); const W = e.w.SemisWeekly;
+      e.S.data.schedules = e.S.data.schedules.filter(x => x.title !== "현장 안전점검");
+      const [f, t2] = W.rangeOf(WK, "prev");
+      ok(W.autoItems(f, t2, "prev").some(x => x.key === "x:safety"), "점검 일정이 없으면 따로 한 항목");
+      const link = (nm) => '<p><a href="' + PUB + "schedules/abcdefabcdef12_" + nm + '" target="_blank">' + nm + "</a></p>";
+      e.S.data.schedules.push({ id: "s41", title: "업무 현황 정리", start: f, end: f, allDay: true, color: "blue", memo: "", memoHtml: link("업무 현황.xlsx") });
+      let ap = W.autoItems(f, t2, "prev");
+      ok(ap.some(x => x.key === "x:safety") && !ap.find(x => x.key === K(e, "업무 현황 정리")).viz, "점검 결과가 아닌 엑셀은 그대로");
+      e.S.data.schedules.push({ id: "s40", title: "전기 비상스위치 방호관 설치 및 미사용 차단기 철거", start: f, end: f, allDay: true, color: "blue", memo: "담당 이춘영", memoHtml: "<p>담당 이춘영</p>" + link("'26.12.03 순회점검 결과표.xlsx") });
+      ap = W.autoItems(f, t2, "prev");
+      const it = ap.find(x => x.key === K(e, "전기 비상스위치 방호관 설치 및 미사용 차단기 철거"));
+      ok(!ap.some(x => x.key === "x:safety"), "따로 항목 없음(한 항목으로)");
+      ok(it.viz && it.viz.title === "지적 유형" && it.pics.some(p => p.cap) && it.res, "그래프 · 개선 전후 사진 후보 · 결과");
+      ok(it.lines.concat(it.facts).some(x => /^□ \(지적\)/.test(x)) && it.lines.concat(it.facts).some(x => /^□ \(조치\)/.test(x)), "지적 · 조치 줄");
+      W.setItem(WK, "prev", it.key, { d: "□ (조치): 방호관 설치 완료", sel: 1 });
+      go(e, "weekly");
+      ok(qa(e, `#wk-sheet [data-wki="prev|${it.key}"] .wk-fg`).length >= 1, "고친 항목도 그림 띠");
+      q(e, `.wk-it[data-wki="prev|${it.key}"]`).click();
+      const chips = qa(e, "#modal-box .wk-fact");
+      ok(chips.some(x => /지적/.test(x.textContent)) && !chips.some(x => /방호관 설치 완료/.test(x.textContent)), "빠진 자동 줄을 칩으로(이미 있는 줄은 빼고)");
+      chips.find(x => /지적/.test(x.textContent)).click();
+      ok(/□ \(지적\)/.test(q(e, "#wk-fd").value), "칩 → 세부 내용");
+      ok(q(e, '#modal-box [data-wkf="vz"][data-v="auto"]').getAttribute("aria-pressed") === "true", "표 · 그래프 자동");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
     t("WK12 꼭 넣기는 칸마다 5개 제한 없음 — 6개 넘게 꼭 넣으면 모두 넣고(근태 포함) 자동 선별은 더 넣지 않음 · 한 장을 넘어도 꼭 넣기는 빼지 않고 경고만 · 화면 · 엑셀 행에도 모두", () => {
       const e = wkEnv("hq", { fx: true, sl: true, ln: true, today: "2026-12-07" }); const W = e.w.SemisWeekly;
       const all = W.report(WK).cur.items.slice().sort((a, b) => b.score - a.score);

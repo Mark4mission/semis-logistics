@@ -392,7 +392,9 @@
       if (dk) { b.sum.push("공문: " + shortPt(sentence(dk.summary, 200), SUM_LEN)); b.bonus += 8; }
       if (b.docs.length) { put(b, "근거", docName(b.docs[0].name), !dk && !au && !mn); b.bonus += 4; }
       /* 안전점검 진행결과 — 전주 칸의 안전점검 일정에 붙인다(없으면 따로 한 항목) */
-      if (safe && !safeUsed && SAFE_CHK_RE.test(b.t0)) { safeFacts(b, safe); safeUsed = true; }
+      /* 일정 이름이 점검이거나, 안전점검 결과 엑셀(안전점검 진행결과로 가져오는 그 파일 — 파일 이름에 순회 · 안전점검 등)을 붙인 일정이면 그 일정에 붙여 한 항목으로 */
+      const safeDoc = b.docs.some(d => /\.xls[xm]?$/i.test(String(d.name || d.url)) && SAFE_CHK_RE.test(docName(d.name || d.url)));
+      if (safe && !safeUsed && (SAFE_CHK_RE.test(b.t0) || safeDoc)) { safeFacts(b, safe); safeUsed = true; }
       if (b.who.length) put(b, "담당", b.who.join(", "), false);
       if (b.memo) b.memo.split("\n").filter(x => !/^장소\s*[:：]/.test(x)).slice(0, 3).forEach(x => put(b, "메모", x, false));
       if (b.memo) b.sum.push(...memoPts(b.memo, b, SUM_MAX - b.sum.length));
@@ -1623,6 +1625,9 @@
     let vk = it.vzRaw === false ? "none" : z0 ? z0.k : autoZ ? "auto" : "none";
     const src0 = it.viz || autoZ || null, m0 = src0 ? vizAs(src0, "meter") : null;
     const vs = { title: src0 ? src0.title || "" : "", sub: src0 ? src0.sub || "" : "", rows: vizRowsOf(src0).slice(0, 4), ok: m0 ? m0.ok : null, n: m0 ? m0.n : null };
+    /* 더 넣을 수 있는 내용 — 나머지 사실 + 세부 내용을 고쳐 빠진 자동 줄(안전점검 결과 등) */
+    const have = new Set(detailLines(it.d).map(x => x.trim()));
+    const xfacts = b ? b.lines.concat(b.facts).filter((f, i, a) => !have.has(f) && a.indexOf(f) === i) : [];
     const vzKinds = (autoZ ? [["auto", "자동(" + (VZ_LB[autoZ.k] || "") + ")"]] : []).concat([["none", "넣지 않음"]], VZ_KINDS.map(k => [k, VZ_LB[k]]));
     const cands = () => (b ? b.pics : []).filter(p => !pics.some(x => x.url === p.url));
     openModal(`<h3>${esc(col.short)} · 항목 고치기</h3>
@@ -1637,7 +1642,7 @@
         <div class="form-row" id="wk-fpr"${it.sel === -1 ? " hidden" : ""}><label for="wk-fp">순서</label><select id="wk-fp">${posOptions(v, it, it.c)}</select></div>
       </div>
       <div class="form-row"><label for="wk-fd">세부 내용</label>${insHTML(true)}<textarea id="wk-fd" rows="6" maxlength="3000" placeholder="□ (일시): 12월 7일(월) 10:00&#10;□ (내용): …">${esc(it.d)}</textarea></div>
-      ${b && b.facts.length ? `<div class="wk-facts"><span class="wk-fl">더 넣을 수 있는 내용</span>${b.facts.map((f, i) => `<button type="button" class="wk-fact" data-wkfact="${i}">${icon("plus", 12)}<span>${esc(f.replace(/^□ /, ""))}</span></button>`).join("")}</div>` : ""}
+      ${xfacts.length ? `<div class="wk-facts"><span class="wk-fl">더 넣을 수 있는 내용</span>${xfacts.map((f, i) => `<button type="button" class="wk-fact" data-wkfact="${i}">${icon("plus", 12)}<span>${esc(f.replace(/^□ /, ""))}</span></button>`).join("")}</div>` : ""}
       <div class="form-row"><label>그림</label><div id="wk-fpics">${picsHTML(pics, cands(), false)}</div><input type="file" id="wk-ffile" accept="image/*" hidden></div>
       <div class="form-row"><label>표 · 그래프</label>${segHTML("vz", vzKinds, vk)}<div id="wk-fvz" class="wk-vzed"></div></div>
       ${b ? `<p class="wk-from">${icon(b.src === "task" ? "check" : "calendar", 14)}<span>${esc({ sched: "일정", task: "할 일", seclog: "점검 기한", learn: "교육 전파", safety: "안전점검" }[b.src] || "일정")} · ${esc(b.when)}${b.who.length ? " · " + esc(b.who.join(", ")) : ""}</span></p>` : ""}
@@ -1650,7 +1655,7 @@
     wireSeg(box, "cls", (k) => { $("#wk-fp").innerHTML = posOptions(v, it, k); });
     wireSeg(box, "inc", (k) => { $("#wk-fpr").hidden = k === "-1"; });
     wireSeg(box, "st", () => {});
-    $$("[data-wkfact]", box).forEach(x => x.onclick = () => { appendLine(ta, b.facts[Number(x.dataset.wkfact)]); x.disabled = true; ta.focus(); });
+    $$("[data-wkfact]", box).forEach(x => x.onclick = () => { appendLine(ta, xfacts[Number(x.dataset.wkfact)]); x.disabled = true; ta.focus(); });
     const mb = $("#wk-fmemo");
     if (mb) mb.onclick = () => {
       const ls = b.memo.split("\n");
