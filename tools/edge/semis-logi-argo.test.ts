@@ -98,7 +98,7 @@ Deno.test("hq: 쓰기 도구 · 계약 목록 · 왕복 5회째는 도구 없이
   assert(b.tools.some((t: any) => t.name === "task_add") && b.tools.some((t: any) => t.name === "task_delete"), "할 일 도구");
   assert(b.tools.find((t: any) => t.name === "argos_records").input_schema.properties.collection.enum.includes("tasks"), "할 일 자료");
   const fi = b.tools.find((t: any) => t.name === "file_import");
-  assertEquals(fi.input_schema.properties.target.enum, ["contacts", "crisis", "us-rescreen", "flow-pdf", "flow-src"], "hq 대상 — 미주행 재보안검색 엑셀 · 보고 체계도 반영은 안전보안파트 이상");
+  assertEquals(fi.input_schema.properties.target.enum, ["contacts", "crisis", "us-rescreen", "flow-pdf", "flow-src", "safe-check"], "hq 대상 — 미주행 재보안검색 엑셀 · 보고 체계도 반영은 안전보안파트 이상");
   assert(fi.input_schema.properties.months.items.type === "string" && b.system[0].text.includes("미주행 재보안검색 실적 · 연락처"), "hq 도 달 고르기 · 지침");
   assert(b.tools.some((t: any) => t.name === "file_check") && b.system[0].text.includes("file_check") && b.system[0].text.includes("file_import"), "표 파일 반영 지침");
   assert(b.tools.some((t: any) => t.name === "attachment_read") && b.system[0].text.includes("attachment_read"), "앞 질문 첨부 다시 읽기");
@@ -121,7 +121,7 @@ Deno.test("admin: 표 파일 반영(file_import — 미주행 재보안검색 �
   const b = aiCalls()[0].body as Record<string, any>;
   const t = b.tools.find((x: any) => x.name === "file_import");
   assert(t && t.input_schema.required.join() === "file" && t.input_schema.properties.months.items.type === "string", "도구 정의");
-  assertEquals(t.input_schema.properties.target.enum, ["contacts", "crisis", "us-rescreen", "flow-pdf", "flow-src"]);
+  assertEquals(t.input_schema.properties.target.enum, ["contacts", "crisis", "us-rescreen", "flow-pdf", "flow-src", "safe-check"]);
   assert(b.system[0].text.includes("미주행 재보안검색 실적 · 연락처") && b.system[0].text.includes("옮겨 적지 말고 file_import"), "시스템관리자 지침");
 });
 

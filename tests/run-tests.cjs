@@ -11770,19 +11770,19 @@ function makeServer(opts = {}) {
       ok(!q(e, "#skc-dash .skc-yoy"), "지난해 자료 없으면 대비 막대 없음");
       eq(qa(e, "#skc-dash [data-skckind]").length >= 4, true, "위험 유형 막대");
       eq(qa(e, ".skc-m").length, 13, "전체 + 12달"); eq(q(e, ".skc-m.on").dataset.skcm, "12", "기본 = 이번 달(자료 있음)");
-      eq(qa(e, ".skc-tbl tbody tr").map(tr => tr.dataset.skr).join(","), "k4");
+      eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(","), "k4");
       ok(/확인 필요/.test(q(e, '.skc-tbl tr[data-skr="k4"]').textContent), "확인 필요 표시");
       q(e, '.skc-m[data-skcm="11"]').click();
-      eq(qa(e, ".skc-tbl tbody tr").map(tr => tr.dataset.skr).join(","), "k1,k2,k3", "11월 = 날짜순");
+      eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(","), "k1,k2,k3", "11월 = 날짜순");
       ok(/조치 완료 2건/.test(q(e, ".skc-sum").textContent.replace(/\s+/g, " ")), q(e, ".skc-sum").textContent);
-      q(e, '[data-skcs="prog"]').click(); eq(qa(e, ".skc-tbl tbody tr").map(tr => tr.dataset.skr).join(","), "k3", "진행중");
+      q(e, '[data-skcs="prog"]').click(); eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(","), "k3", "진행중");
       q(e, '[data-skcs=""]').click();
       q(e, '#skc-dash [data-skckind="elec"]').click();
-      eq(q(e, ".skc-m.on").dataset.skcm, "", "유형을 누르면 그 해 전체"); eq(qa(e, ".skc-tbl tbody tr").map(tr => tr.dataset.skr).join(","), "k2");
-      ok(q(e, ".skc-kf"), "유형 거르기 칩"); q(e, ".skc-kf").click(); eq(qa(e, ".skc-tbl tbody tr").length, 5, "전체(최근 먼저)");
-      eq(qa(e, ".skc-tbl tbody tr")[0].dataset.skr, "k4");
+      eq(q(e, ".skc-m.on").dataset.skcm, "", "유형을 누르면 그 해 전체"); eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(","), "k2");
+      ok(q(e, ".skc-kf"), "유형 거르기 칩"); q(e, ".skc-kf").click(); eq(qa(e, ".skc-tbl tbody tr[data-skr]").length, 5, "전체(최근 먼저)");
+      eq(qa(e, ".skc-tbl tbody tr[data-skr]")[0].dataset.skr, "k4");
       const qi = q(e, "#skc-q"); qi.value = "유도자"; fire(e, qi, "input");
-      ok(q(e, "#skc-q") === qi, "검색칸 그대로"); eq(qa(e, ".skc-tbl tbody tr").map(tr => tr.dataset.skr).join(","), "k3", "조치 설명까지 검색");
+      ok(q(e, "#skc-q") === qi, "검색칸 그대로"); eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(","), "k3", "조치 설명까지 검색");
       qi.value = ""; fire(e, qi, "input");
       q(e, '.skc-tbl tr[data-skr="k2"] [data-skcimg="k2|p0|1"]').click();
       ok(q(e, "#skc-cmp[open]") && /p4\.jpg$/.test(q(e, '#skc-cmp [data-col="p0"] .skc-cmp-img img').getAttribute("src")), "작은 사진 → 나란히 보기(누른 사진 · 원본 주소)");
@@ -12015,11 +12015,11 @@ function makeServer(opts = {}) {
       const dash0 = q(e, "#skc-dash"), stat0 = q(e, ".stat-row");
       q(e, '.skc-m[data-skcm="11"]').click(); q(e, '[data-skcs="prog"]').click();
       eq(full, 0, "다시 그리지 않음"); ok(q(e, "#skc-dash") === dash0 && q(e, ".stat-row") === stat0, "현황 · 지표 그대로");
-      eq(qa(e, ".skc-tbl tbody tr").map(tr => tr.dataset.skr).join(","), "k3", "11월 · 진행중");
+      eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(","), "k3", "11월 · 진행중");
       q(e, '[data-skcs=""]').click();
       q(e, '#skc-dash [data-skckind="fire"]').click();
       eq(full, 0); ok(q(e, "#skc-dash") !== dash0 && q(e, '#skc-dash [data-skckind="fire"]').classList.contains("on") && q(e, ".stat-row") === stat0, "유형 = 현황 다시 · 지표 그대로");
-      eq(qa(e, ".skc-tbl tbody tr").map(tr => tr.dataset.skr).join(","), "k1");
+      eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(","), "k1");
       q(e, ".skc-kf").click(); q(e, '[data-skcm="11"]').click(); q(e, '.skc-tbl tr[data-skr="k3"]').click(); q(e, '#modal-box [data-act="act"]').click();
       q(e, '#modal-box [data-skcst="r1|done"]').click(); clickOk(e);
       eq(full, 0, "저장도 바뀐 부분만"); ok(q(e, ".stat-row") !== stat0 && /1건/.test(qa(e, ".stat-row .stat-value")[2].textContent), "진행 중 2 → 1");
@@ -12160,6 +12160,110 @@ function makeServer(opts = {}) {
       ev("drop", "dataTransfer", { types: ["Files"], files: [mk(8)] });
       await tick(20); eq(ups.length, n0, "올리지 않음");
       await tick(60);
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    /* 합성 순회점검 결과표 — 두 줄 머리 · 칸 안 그림(개선 전 J · 현재 조치 K(버림) · 개선 후 P) · 위험성 · 담당자 칸(읽지 않음). improved = 개선 결과 판 */
+    async function skPatrol(e, improved) {
+      const te = new e.w.TextEncoder();
+      const NSM = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+      const PR = 'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"';
+      const IMG = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+      const c = (ref, v) => (typeof v === "number" ? `<c r="${ref}"><v>${v}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t>${v}</t></is></c>`);
+      const pic = (ref, vm) => `<c r="${ref}" t="e" vm="${vm}"><v>#VALUE!</v></c>`;
+      const h5 = [["A", "No."], ["B", "구분"], ["D", "점검일자"], ["E", "비고"], ["G", "유해·위험요인 파악"], ["K", "현재의 안전보건조치"], ["L", "개선 전 위험성"], ["O", "위험성 감소대책 수립 및 실행"], ["Q", "개선 후 위험성"], ["T", "개선 여부\n(Yes/No)"], ["U", "개선 완료일\n(개선 예정일)"], ["V", "담당자"]];
+      const h6 = [["B", "본부"], ["C", "담당 부서\n(협력업체)"], ["E", "유해·위험요인 \n분류"], ["F", "원인"], ["G", "위치"], ["H", "세부 장소"], ["I", "유해·위험요인"], ["J", "개선 전 사진"], ["L", "가능성\n(빈도)"], ["M", "중대성\n(강도)"], ["N", "위험성"], ["O", "위험성 감소대책"], ["P", "개선 후 사진"], ["Q", "가능성\n(빈도)"], ["R", "중대성\n(강도)"], ["S", "위험성"]];
+      const hrow = (r, l) => `<row r="${r}">${l.map(([k, v]) => c(k + r, v)).join("")}</row>`;
+      let vm = 0; const vms = [];
+      const P = (ref, img) => { vms.push(img); return pic(ref, ++vm); };
+      const row = (r, text, extra) => `<row r="${r}" ht="120" customHeight="1">${c("B" + r, "본부")}${c("C" + r, "팀")}${c("D" + r, 46366)}${c("E" + r, "기계·설비적_요인")}${c("G" + r, "터미널")}${c("H" + r, "작업장")}${c("I" + r, text)}${P("J" + r, "b" + r)}${c("L" + r, 3)}${c("M" + r, 3)}${extra || ""}</row>`;
+      const imp = (r, act, yn, d, who) => (improved && act ? c("O" + r, act) + P("P" + r, "a" + r) + c("Q" + r, 1) + c("R" + r, 3) + c("T" + r, yn) + c("U" + r, d) + c("V" + r, who) : "");
+      const rows = hrow(1, [["H", "사업장 순회점검 결과표"]]) + hrow(5, h5) + hrow(6, h6)
+        + row(7, "팔레트 불안정 적재로 낙하 위험\n☞ 강조교육 필요")
+        + row(8, "소화전 앞 주차 및 고임목 미설치", imp(8, "소화전 앞 주차금지 운전자 안전교육 실시", "Yes", 46371, "담당자갑"))
+        + row(9, "워크스테이션 끼임주의 표지 미부착", P("K9", "k9") + imp(9, "끼임주의 안전표지판 설치", "No", 46380, "담당자을"));
+      const sheet = `<?xml version="1.0" encoding="UTF-8"?><worksheet ${NSM}><sheetData>${rows}</sheetData></worksheet>`;
+      const imgs = Array.from(new Set(vms));
+      const parts = [
+        ["[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'],
+        ["xl/workbook.xml", `<?xml version="1.0"?><workbook ${NSM}><sheets><sheet name="화물청사" sheetId="1" r:id="rId1"/><sheet name="(참고) 분류표" sheetId="2" r:id="rId2"/></sheets></workbook>`],
+        ["xl/_rels/workbook.xml.rels", `<?xml version="1.0"?><Relationships ${PR}><Relationship Id="rId1" Type="ws" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="ws" Target="worksheets/sheet2.xml"/></Relationships>`],
+        ["xl/worksheets/sheet1.xml", sheet],
+        ["xl/worksheets/sheet2.xml", `<?xml version="1.0"?><worksheet ${NSM}><sheetData>${hrow(6, [["A", "No."], ["B", "기계·설비적_요인"]])}</sheetData></worksheet>`],
+        ["xl/metadata.xml", `<?xml version="1.0"?><metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xlrd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"><futureMetadata name="XLRICHVALUE" count="${vms.length}">${vms.map((_, i) => `<bk><extLst><ext uri="{x}"><xlrd:rvb i="${i}"/></ext></extLst></bk>`).join("")}</futureMetadata><valueMetadata count="${vms.length}">${vms.map((_, i) => `<bk><rc t="1" v="${i}"/></bk>`).join("")}</valueMetadata></metadata>`],
+        ["xl/richData/rdrichvalue.xml", `<?xml version="1.0"?><rvData xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata" count="${vms.length}">${vms.map(v => `<rv s="0"><v>${imgs.indexOf(v)}</v><v>5</v></rv>`).join("")}</rvData>`],
+        ["xl/richData/richValueRel.xml", `<?xml version="1.0"?><richValueRels xmlns="http://schemas.microsoft.com/office/spreadsheetml/2022/richvaluerel" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${imgs.map((_, i) => `<rel r:id="rId${i + 1}"/>`).join("")}</richValueRels>`],
+        ["xl/richData/_rels/richValueRel.xml.rels", `<?xml version="1.0"?><Relationships ${PR}>${imgs.map((v, i) => `<Relationship Id="rId${i + 1}" Type="${IMG}" Target="../media/${v}.png"/>`).join("")}</Relationships>`]
+      ].map(([name, text]) => ({ name, data: te.encode(text) }));
+      imgs.forEach((v, i) => parts.push({ name: "xl/media/" + v + ".png", data: new Uint8Array([137, 80, 78, 71, 40 + i, i, 7]) }));
+      const u8 = await e.w.SemisHwpx.zip(parts);
+      return new e.w.File([u8], "26.12.10 순회점검 결과표.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    }
+
+    await ta("SKC14 순회점검 결과표: 두 줄 머리 · 개선 전 사진 = 지적 사진 · 개선 후 사진 · 감소대책 · 개선 여부 · 완료일 = 1차 조치 · 위험성 · 담당자 · 현재 조치 그림은 안 넣음 · 접수 카운터 · 아르고 판독기 · 개선 결과 파일 = 개선조치만 갱신 · 원본 엑셀 순서대로 보관 · 점검일 줄에서 열기", async () => {
+      const e = skZipEnv(); const K = e.w.SemisSafeCheck;
+      e.S.data.safetyChecks = [];
+      const ups = []; e.w.SemisSync.uploadFile = async (file, prefix) => { ups.push(prefix + "/" + file.name); return { name: file.name, size: file.size, url: PUBX + "x" + ups.length + ".png" }; };
+      const f1 = await skPatrol(e, false), f2 = await skPatrol(e, true);
+      const book = await K.readBook(await e.w.SemisHwpx.unzip(await f2.arrayBuffer()));
+      ok(book.patrol, "순회점검 양식");
+      eq(book.recs.map(r => r.row).join(","), "7,8,9", "자료 줄 = 머리 두 줄 다음");
+      const [a, b, c2] = book.recs;
+      eq(a.date + "|" + a.who + "|" + a.text, "2026-12-10||팔레트 불안정 적재로 낙하 위험 ☞ 강조교육 필요", "점검일자 · 점검자 없음 · 유해·위험요인");
+      eq(a.r1, null, "개선 칸이 비면 조치 전");
+      eq(JSON.stringify(b.r1), '{"st":"done","date":"2026-12-15","note":"소화전 앞 주차금지 운전자 안전교육 실시"}');
+      eq(JSON.stringify(c2.r1), '{"st":"prog","date":"2026-12-24","note":"끼임주의 안전표지판 설치"}', "No = 진행중 · 예정일");
+      eq(c2.pic.p0.join(",") + "|" + c2.pic.r1.join(","), "xl/media/b9.png|xl/media/a9.png", "현재 조치(K) 그림은 버림");
+      const rb = K.toRec(b);
+      ok(!("risk" in rb) && !JSON.stringify(rb).includes("담당자갑"), "담당자 · 위험성 안 넣음");
+      eq(rb.form, "patrol");
+      /* 판독기 — 처음 파일 */
+      const I = e.w.SemisImporters.find(d => d.id === "safe-check");
+      ok(I && I.can("26.12.10 순회점검 결과표.xlsx") && !I.can("a.pdf") && I.folder === "safety" && I.keys.join() === "safetyChecks", "판독기 등록");
+      const p1 = await I.plan(f1, {});
+      eq(p1.n, 3, JSON.stringify(p1.lines)); ok(/새 지적 3건 등록 — 2026\.12\.10 · 사진 3장/.test(p1.lines[0]), p1.lines[0]);
+      const r1 = await I.apply(p1, { name: f1.name, size: 10, url: PUBX + "orig1.xlsx" });
+      ok(r1 && !r1.error && /새 지적 3건/.test(r1.label), JSON.stringify(r1));
+      const L = () => e.S.data.safetyChecks;
+      eq(L().length, 3); ok(L().every(r => r.src.length === 1 && r.src[0].url === PUBX + "orig1.xlsx" && r.src[0].h), "원본 보관");
+      ok(L().every(r => r.photos.length === 1 && !r.r1), "지적 사진 · 조치 전");
+      eq(K.state.yearF + "-" + K.state.monF, "2026-12");
+      const again = await I.plan(f1, {});
+      eq(again.n, 0, "같은 파일 = 바뀔 것 없음 " + JSON.stringify(again.lines));
+      /* 점검자를 화면에서 적어 둔 뒤에도 같은 점검으로 */
+      L()[2].who = "점검자A";
+      /* 개선 결과 파일 */
+      const p2 = await I.plan(f2, {});
+      eq(p2.summary.add + "|" + p2.summary.upd + "|" + p2.summary.link, "0|2|1", JSON.stringify(p2.lines));
+      ok(p2.lines.some(l => /개선조치 갱신 2건/.test(l)) && p2.lines.some(l => /↻ 12\.10 소화전.*→ 개선완료 12\.15/.test(l)), JSON.stringify(p2.lines));
+      const n0 = ups.length;
+      const r2 = await I.apply(p2, { name: f2.name, size: 11, url: PUBX + "orig2.xlsx" });
+      ok(!r2.error && /개선조치 갱신 2건/.test(r2.label), JSON.stringify(r2));
+      eq(ups.length - n0, 2, "개선 후 사진만 올림 " + ups.slice(n0).join(","));
+      const by = (t) => L().find(r => r.text.indexOf(t) === 0);
+      const x8 = by("소화전"), x9 = by("워크스테이션"), x7 = by("팔레트");
+      eq(JSON.stringify([x8.r1.st, x8.r1.date, x8.r1.note, x8.r1.photos.length]), '["done","2026-12-15","소화전 앞 주차금지 운전자 안전교육 실시",1]');
+      eq(JSON.stringify([x9.r1.st, x9.r1.date, x9.who]), '["prog","2026-12-24","점검자A"]', "점검자 그대로");
+      ok(!x7.r1, "개선 칸 빈 줄은 그대로");
+      eq([x7, x8, x9].map(r => r.src.map(f => f.url.split("/").pop()).join("+")).join(","), "orig1.xlsx+orig2.xlsx,orig1.xlsx+orig2.xlsx,orig1.xlsx+orig2.xlsx", "원본 두 개 = 올린 순서");
+      eq(L().length, 3, "새로 생기지 않음");
+      eq((await I.plan(f2, {})).n, 0, "개선 파일 다시 = 없음");
+      /* 화면 — 점검일 줄 · 원본 열기 */
+      go(e, "safe-check");
+      ok(q(e, ".skc-tip"), "끌어 놓기 안내");
+      const g = q(e, '.skc-tbl tr.skc-grp[data-skcg="2026-12-10"]');
+      ok(g && /지적 3건/.test(g.textContent) && /개선 1\/3/.test(g.textContent), g && g.textContent);
+      eq(qa(e, ".skc-tbl tr.skc-grp").length, 1);
+      const sb = qa(e, "[data-skcsrc]"); eq(sb.map(b => b.textContent.trim().split(" · ")[0]).join(","), "점검 결과,개선 결과");
+      let opened = null; e.w.SemisFiles.open = (l, i) => { opened = [l.map(x => x.url.split("/").pop()).join("+"), i]; };
+      sb[1].click(); eq(JSON.stringify(opened), '["orig1.xlsx+orig2.xlsx",1]', "올린 순서대로 · 누른 것부터");
+      ok(!q(e, "#modal-overlay") || q(e, "#modal-overlay").classList.contains("hidden"), "줄 보기 창이 열리지 않음");
+      K.view(x8.id); eq(qa(e, "#modal-box [data-skcvsrc]").length, 2, "보기 창 원본 엑셀");
+      e.S.closeModal ? e.S.closeModal() : null;
+      /* 접수 카운터 — 판독기로 바로(AI 없이) · 아르고 대상 목록 */
+      ok(e.w.SemisDesk.importers().some(d => d.id === "safe-check"), "접수 카운터 판독기 목록");
+      const edge = read("tools/edge/semis-logi-argo.ts");
+      ok(/\["safe-check", 3, "[^"]*순회점검/.test(edge), "아르고 file_import 대상");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
