@@ -3,7 +3,7 @@
 
 const SeMIS = (() => {
 
-  const VERSION = "1.124.0";
+  const VERSION = "1.125.0";
   const APP_NAME = "H:drive";
   const APP_ALIAS = "ARGOS (Air-cargo Risk & Guard Operations System)";
   /* 데이터 캐시는 탭 sessionStorage 에만(탭 닫기·로그아웃 시 소멸). 화면 설정(LS_UI)만 localStorage */
@@ -1035,19 +1035,21 @@ const SeMIS = (() => {
     const h = layerHost();
     if (h && wrap.parentNode !== h) h.appendChild(wrap);
     const t = document.createElement("div");
-    t.className = "toast" + (isErr ? " err" : "") + (act ? " has-act" : "");
+    /* act = { label, run } 하나 또는 여러 개(배열 — 예: 바로 가기 + 되돌리기) */
+    const acts = (Array.isArray(act) ? act : act ? [act] : []).filter(a => a && a.label && typeof a.run === "function");
+    t.className = "toast" + (isErr ? " err" : "") + (acts.length ? " has-act" : "");
     t.setAttribute("role", isErr ? "alert" : "status");
     const m = document.createElement("span");
     m.textContent = msg;
     t.appendChild(m);
-    if (act && act.label && typeof act.run === "function") {
+    acts.forEach(a => {
       const b = document.createElement("button");
-      b.type = "button"; b.className = "toast-act"; b.textContent = act.label;
-      b.onclick = () => { t.remove(); act.run(); };
+      b.type = "button"; b.className = "toast-act"; b.textContent = a.label;
+      b.onclick = () => { t.remove(); a.run(); };
       t.appendChild(b);
-    }
+    });
     wrap.appendChild(t);
-    const life = act ? 7000 : 2200;
+    const life = acts.length ? (acts.length > 1 ? 10000 : 7000) : 2200;
     setTimeout(() => { t.style.opacity = "0"; t.style.transition = "opacity .3s"; }, life);
     setTimeout(() => t.remove(), life + 400);
   }

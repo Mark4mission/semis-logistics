@@ -253,8 +253,9 @@
   function stageCell(r, k) {
     const s = stageOf(r, k);
     if (!s) return k === "r1" ? '<span class="cell-sub">조치 전</span>' : '<span class="cell-sub">-</span>';
-    return `<div class="skc-st">${ui.chip(ST[s.st].label, ST[s.st].tone)}${s.date ? `<span class="mono">${esc(dot(s.date))}</span>` : ""}</div>
-      ${s.note ? `<div class="cell-sub skc-note">${esc(s.note)}</div>` : ""}${thumbs(r, k, s.photos)}`;
+    /* 사진을 먼저 — 지적 사진 칸과 같은 높이에서 시작해 한 줄로 맞춰 보이게, 상태 · 날짜 · 설명은 그 아래 */
+    return `<div class="skc-stc${s.photos.length ? " has-ph" : ""}">${thumbs(r, k, s.photos)}<div class="skc-st">${ui.chip(ST[s.st].label, ST[s.st].tone)}${s.date ? `<span class="mono">${esc(dot(s.date))}</span>` : ""}</div>
+      ${s.note ? `<div class="cell-sub skc-note">${esc(s.note)}</div>` : ""}</div>`;
   }
   function monthsHTML() {
     const ym0 = todayISO().slice(0, 7);
@@ -275,6 +276,46 @@
     rows.forEach(r => srcOf(r).forEach(f => { const k = f.h || f.url; if (!seen.has(k)) { seen.add(k); out.push(f); } }));
     return out.sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
   }
+  /* ── 다른 화면에 실린 곳 — 일정관리(그 점검일 · 개선 완료일에 자동 표시) · 주간업무보고(점검 주 · 완료 주 다음 주 보고의 '전주 실시') ── */
+  const modOk = (m) => { const mn = SeMIS.menuForModule && SeMIS.menuForModule(m); return !!(mn && SeMIS.navVisible && SeMIS.navVisible(mn) && SeMIS.hasModule && SeMIS.hasModule(m)); };
+  const W = () => window.SemisWeekly;
+  let wkMemo = {};
+  /* 보고 주 w(일요일)의 전주 칸에 안전점검 항목이 실렸나 — { inc, out } · 모르면 null */
+  function wkState(w) {
+    if (Object.prototype.hasOwnProperty.call(wkMemo, w)) return wkMemo[w];
+    let v = null;
+    try {
+      const rep = W().report(w);
+      const it = rep.prev.items.find(x => x.auto && x.base && x.base.safe);
+      v = it ? { inc: !!it.inc, out: it.out || "" } : null;
+    } catch (e) { v = null; }
+    return (wkMemo[w] = v);
+  }
+  /* 이 점검일 묶음이 실리는 보고 주 — 지적은 점검 주, 개선 완료는 완료 주(각각 다음 주 보고서의 '전주 실시') */
+  function wkLinks(date, rows) {
+    if (!W() || !W().weekOf || !W().report || !modOk("weekly")) return [];
+    const out = [], seen = new Set();
+    const push = (iso, what) => {
+      const w = addDays(W().weekOf(iso), 7);
+      if (seen.has(w)) { const o = out.find(x => x.w === w); if (o.what.indexOf(what) < 0) o.what.push(what); return; }
+      seen.add(w); out.push({ w, what: [what] });
+    };
+    push(date, "지적");
+    rows.map(doneDate).filter(isISO).sort().forEach(d => push(d, "개선 완료"));
+    const tw = W().weekOf(todayISO());
+    return out.map(x => Object.assign(x, { fut: x.w > tw, st: x.w > tw ? null : wkState(x.w) }));
+  }
+  function linksHTML(date, rows) {
+    const cal = modOk("schedule") && window.SemisCalendar ? `<button type="button" class="skc-lk" data-skccal="${esc(date)}" data-hint="일정관리 ${esc(dot(date))}에 '[안전점검] 지적 ${rows.length}건'으로 자동 표시됩니다 — 눌러 열기">${icon("calendar", 14)}<span>일정</span></button>` : "";
+    const wks = wkLinks(date, rows).map(x => {
+      const lb = "주간보고 " + dot(x.w) + "주";
+      const st = x.fut ? { c: "is-fut", t: "예정", h: "그 주 보고서의 '전주 실시'에 자동으로 실립니다" }
+        : x.st && x.st.inc ? { c: "is-ok", t: "반영", h: "보고서에 실렸습니다" }
+        : { c: "is-off", t: "빠짐", h: x.st && x.st.out ? "보고서에 넣지 않음 — " + x.st.out + " (주간업무보고 아래 목록에서 넣을 수 있음)" : "보고서에서 찾지 못했습니다" };
+      return `<button type="button" class="skc-lk ${st.c}" data-skcwk="${esc(x.w)}" data-hint="${esc("주간업무보고 " + dot(x.w) + " 주 · " + x.what.join(" · ") + " — " + st.h)}">${icon("doc", 14)}<span>${esc(lb)}</span><b>${esc(st.t)}</b></button>`;
+    }).join("");
+    return cal || wks ? `<span class="skc-glk">${cal}${wks}</span>` : "";
+  }
   const srcLabel = (f, i, n) => (i === 0 ? "점검 결과" : "개선 결과" + (n > 2 ? " " + i : "")) + (f.at ? " · " + dot(String(f.at).slice(0, 10)) : "");
   function groupHTML(date, rows) {
     const n = rows.length, d = rows.filter(isDone).length, w = Array.from(new Set(rows.map(r => norm(r.who)).filter(Boolean)));
@@ -283,7 +324,7 @@
       <span class="skc-gd"><b class="mono">${esc(dot(date) || "-")}</b> <span class="skc-wd">${wday(date)}</span></span>
       <span class="skc-gw">${esc(w.join(" · ") || "점검자 미기재")}</span><span class="skc-gn">지적 <b class="mono">${n}</b>건</span>
       <span class="skc-gp" role="img" aria-label="${esc("개선완료 " + d + " / " + n)}"><i style="width:${n ? Math.round(d / n * 100) : 0}%"></i></span><span class="skc-gpt">개선 <b class="mono">${d}/${n}</b></span>
-      ${fs.length ? `<span class="skc-gsrc">${fs.map((f, i) => `<button type="button" class="skc-src" data-skcsrc="${esc(date)}|${i}" data-hint="${esc(f.name || "원본 엑셀")}">${icon("doc", 14)}<span>${esc(srcLabel(f, i, fs.length))}</span></button>`).join("")}</span>` : ""}
+      ${linksHTML(date, rows)}${fs.length ? `<span class="skc-gsrc">${fs.map((f, i) => `<button type="button" class="skc-src" data-skcsrc="${esc(date)}|${i}" data-hint="${esc(f.name || "원본 엑셀")}">${icon("doc", 14)}<span>${esc(srcLabel(f, i, fs.length))}</span></button>`).join("")}</span>` : ""}
     </div></td></tr>`;
   }
   function openSrc(list0, i) {
@@ -293,8 +334,9 @@
   function tableHTML() {
     const base = scopeRows();
     const a = agg(base);
-    const rs = base.filter(stOK).sort(byDate);
-    if (!monF) rs.reverse();
+    /* 최근 점검일이 위로 — 같은 점검일 안에서는 등록 순서(결과표 순서) 그대로 */
+    wkMemo = {};
+    const rs = base.filter(stOK).sort(byDate).sort((x, y) => String(y.date || "").localeCompare(String(x.date || "")));
     const kl = kindF ? (kindById(kindF) || {}).label : "";
     const chips = [{ id: "", label: "전체", n: a.n }, { id: "prog", label: "진행중", n: a.prog }, { id: "done", label: "개선완료", n: a.done }]
       .concat(a.chk || stF === "chk" ? [{ id: "chk", label: "확인 필요", n: a.chk }] : []);
@@ -531,6 +573,7 @@
       <datalist id="skc-dl-who">${whos.slice(0, 30).map(x => `<option value="${esc(x)}">`).join("")}</datalist>
       <div class="skc-quick">${[["오늘", t], ["어제", addDays(t, -1)]].map(([lb, d]) => `<button type="button" class="skc-qb" data-skcday="${d}">${lb}</button>`).join("")}
         ${whos.length ? '<span class="skc-qs" aria-hidden="true"></span>' : ""}${whos.slice(0, 6).map(x => `<button type="button" class="skc-qb" data-skcwho="${esc(x)}">${esc(x)}</button>`).join("")}</div>
+      <label class="evf-check skc-whoall" id="skc-whoall-w" hidden><input type="checkbox" id="skc-whoall"><span class="evf-box" aria-hidden="true">${icon("check", 13)}</span><span id="skc-whoall-t"></span></label>
       <div class="form-row"><label for="skc-text">점검내용</label><textarea id="skc-text" rows="3" maxlength="1000" placeholder="지적 사항과 위험 요인">${esc(v.text)}</textarea></div>
       <div class="skc-fs" data-zone="p0"><div class="skc-fs-h">지적 사진<span class="skc-fs-hint">끌어 놓기 · ${PASTE_KEY} 붙여넣기 — 테두리 칸으로</span></div><div data-slotbox="p0">${slotsHTML(st, "p0")}</div></div>
       <div id="skc-stages"></div>
@@ -642,8 +685,32 @@
         toast("웹 페이지의 그림은 바로 넣을 수 없습니다 — 파일로 저장해 끌어 놓거나, 그림 복사 후 " + PASTE_KEY + " 로 붙여넣으세요.", true);
       }
     };
-    $$("[data-skcday]", box).forEach(b => b.onclick = () => { $("#skc-date").value = b.dataset.skcday; });
-    $$("[data-skcwho]", box).forEach(b => b.onclick = () => { $("#skc-who").value = b.dataset.skcwho; });
+    /* 같은 날 점검자 — 같은 점검일의 다른 기록에 점검자를 함께 채우는 선택(비어 있는 것만이면 기본 체크).
+       새 기록은 같은 날 기록의 점검자가 한 사람이면 빈 칸에 미리 넣는다 */
+    const sameDay = (d) => list().filter(r => r && r !== c && r.date === d);
+    let whoTouched = false;
+    const paintWhoAll = () => {
+      const w = $("#skc-whoall-w"), cb = $("#skc-whoall"), d = $("#skc-date").value, who = norm($("#skc-who").value);
+      const diff = isISO(d) && who ? sameDay(d).filter(r => norm(r.who) !== who) : [];
+      w.hidden = !diff.length;
+      if (!diff.length) { cb.checked = false; return; }
+      const blank = diff.filter(r => !norm(r.who)).length, other = diff.length - blank;
+      $("#skc-whoall-t").textContent = "같은 날(" + dot(d) + ") 다른 점검 " + diff.length + "건의 점검자도 '" + who + "'(으)로 채우기"
+        + (other ? " — 다른 점검자 " + other + "건 포함" : " — 비어 있는 " + blank + "건");
+      if (!whoTouched) cb.checked = !other;
+    };
+    const prefillWho = () => {
+      if (c || norm($("#skc-who").value)) return;
+      const ws = Array.from(new Set(sameDay($("#skc-date").value).map(r => norm(r.who)).filter(Boolean)));
+      if (ws.length === 1) $("#skc-who").value = ws[0];
+    };
+    $("#skc-whoall").onchange = () => { whoTouched = true; };
+    const onDate = () => { prefillWho(); whoTouched = false; paintWhoAll(); };
+    $("#skc-date").addEventListener("change", onDate);
+    $("#skc-who").addEventListener("input", paintWhoAll);
+    $$("[data-skcday]", box).forEach(b => b.onclick = () => { $("#skc-date").value = b.dataset.skcday; onDate(); });
+    $$("[data-skcwho]", box).forEach(b => b.onclick = () => { $("#skc-who").value = b.dataset.skcwho; paintWhoAll(); });
+    prefillWho(); paintWhoAll();
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     const del = $("#modal-box [data-act=del]");
     if (del) del.onclick = () => confirmModal("이 점검 기록을 지울까요?", () => {
@@ -676,10 +743,12 @@
       const rec = { date, who: norm(g("who")).slice(0, 40), cat: g("cat") || "산업안전", kind: kindById(g("kind")) ? g("kind") : "", text: text.slice(0, 1000),
         photos: st.p.p0.slice(0, MAXP), r1, r2, at: new Date().toISOString(), by: me() };
       if (!Array.isArray(D()[KEY])) D()[KEY] = [];
+      const fill = rec.who && $("#skc-whoall").checked && !$("#skc-whoall-w").hidden ? sameDay(date).filter(r => norm(r.who) !== rec.who) : [];
       if (c) { Object.assign(c, rec); delete c.chk; } else D()[KEY].push(Object.assign({ id: uid() }, rec));
+      fill.forEach(r => { r.who = rec.who; });
       SeMIS.save();
       yearF = date.slice(0, 4); monF = date.slice(5, 7);
-      toast("저장했습니다.");
+      toast(fill.length ? "저장했습니다 — 같은 날 " + fill.length + "건의 점검자도 '" + rec.who + "'(으)로 채웠습니다." : "저장했습니다.");
       if (more) { form("", { keep: { date, who: rec.who, cat: rec.cat } }); soft("all"); return; }
       closeModal(); soft("all");
     };
@@ -1496,6 +1565,8 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
   function wire(root) {
     $$("[data-skr]", root).forEach(el => el.onclick = (e) => { if (e.target.closest("[data-skcimg]")) return; view(el.dataset.skr); });
     $$("[data-skcimg]", root).forEach(b => b.onclick = (e) => { e.stopPropagation(); const [a, k, i] = b.dataset.skcimg.split("|"); openCompare(a, k, i); });
+    $$("[data-skccal]", root).forEach(b => b.onclick = (e) => { e.stopPropagation(); if (window.SemisCalendar && SemisCalendar.reveal) SemisCalendar.reveal({ start: b.dataset.skccal }); SeMIS.navigate("schedule"); });
+    $$("[data-skcwk]", root).forEach(b => b.onclick = (e) => { e.stopPropagation(); if (W() && W().setWeek) W().setWeek(b.dataset.skcwk); SeMIS.navigate("weekly"); });
     $$("[data-skcsrc]", root).forEach(b => b.onclick = (e) => { e.stopPropagation(); const [d, i] = b.dataset.skcsrc.split("|"); openSrc(groupSrc(list().filter(r => r.date === d)), i); });
     $$("[data-skcy]", root).forEach(b => b.onclick = () => { yearF = b.dataset.skcy; monF = null; kindF = ""; ensureState(); soft("all"); });
     $$("[data-skcm]", root).forEach(b => b.onclick = () => { monF = b.dataset.skcm; soft("list"); });
@@ -1660,11 +1731,29 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
         go: [{ label: TITLE, route: MOD }], result: { added: res.added.length, improved: res.changed, linked: res.linked, photos: res.photos, photo_fail: res.fail }, log: "safe-check " + head };
     }
   });
+  /* 일정관리 칩 — 일정 데이터에 저장하지 않고 그릴 때 만든다(점검일 = 지적 · 개선 완료일 = 완료). 바로 가기 = 이 화면의 그 달 */
+  function calItems(from, to) {
+    const by = new Map();
+    const add = (d, k, r) => { if (!isISO(d) || d < from || d > to) return; const key = d + "|" + k; if (!by.has(key)) by.set(key, []); by.get(key).push(r); };
+    list().forEach(r => { if (!r || !isISO(r.date)) return; add(r.date, "f", r); const dd = doneDate(r); if (isISO(dd) && dd !== r.date) add(dd, "d", r); });
+    const opener = (d) => () => { yearF = d.slice(0, 4); monF = d.slice(5, 7); stF = ""; kindF = ""; q = ""; SeMIS.navigate(MOD); };
+    return Array.from(by.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([key, rs]) => {
+      const [d, k] = key.split("|");
+      if (k === "f") {
+        const n = rs.length, dn = rs.filter(isDone).length, w = Array.from(new Set(rs.map(r => norm(r.who)).filter(Boolean)));
+        return { ik: "skc:" + d, start: d, end: d, title: "[안전점검] 지적 " + n + "건", color: "red", done: n > 0 && dn === n,
+          sub: "개선 완료 " + dn + "/" + n + (w.length ? " · 점검자 " + w.join(", ") : ""), go: [{ lb: TITLE + "에서 열기", ico: "external", run: opener(d) }] };
+      }
+      const ds = Array.from(new Set(rs.map(r => r.date))).sort();
+      return { ik: "skcd:" + d, start: d, end: d, title: "[안전점검] 개선 완료 " + rs.length + "건", color: "green", done: false,
+        sub: ds.map(dot).join(", ") + " 점검 지적분", go: [{ lb: TITLE + "에서 열기", ico: "external", run: opener(ds[ds.length - 1]) }] };
+    });
+  }
   window.SemisDeep = window.SemisDeep || {};
   window.SemisDeep[MOD] = () => { stF = ""; kindF = ""; q = ""; yearF = null; monF = null; };
   window.SemisSafeCheck = {
     KINDS, CATS, MAXP, autoKind, kindOf, stageOf, final, isDone, doneDate, leadDays, agg, monthly, parseResult, recKey,
-    readBook, planImport, planFile, importSummary, applyImport, importModal, srcOf, toRec, reportHTML, period: periodOf, reportForm, imgInfo, xlSheets, xlsxFile, xlName, stats, uploadPhoto, form, view, openCompare, closeCompare: cmpClose, todayData, todaySub,
+    readBook, planImport, planFile, importSummary, applyImport, importModal, srcOf, toRec, reportHTML, period: periodOf, reportForm, imgInfo, xlSheets, xlsxFile, xlName, stats, uploadPhoto, form, view, openCompare, closeCompare: cmpClose, todayData, todaySub, calItems,
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
     setState(o) { o = o || {}; if (o.yearF !== undefined) yearF = o.yearF; if (o.monF !== undefined) monF = o.monF; if (o.stF !== undefined) stF = o.stF; if (o.kindF !== undefined) kindF = o.kindF; if (o.q !== undefined) q = o.q; },
     get state() { return { yearF, monF, stF, kindF, q }; }

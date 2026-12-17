@@ -11773,7 +11773,7 @@ function makeServer(opts = {}) {
       eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(","), "k4");
       ok(/확인 필요/.test(q(e, '.skc-tbl tr[data-skr="k4"]').textContent), "확인 필요 표시");
       q(e, '.skc-m[data-skcm="11"]').click();
-      eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(","), "k1,k2,k3", "11월 = 날짜순");
+      eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(","), "k3,k1,k2", "11월 = 최근 점검일이 위(같은 날은 등록 순서)");
       ok(/조치 완료 2건/.test(q(e, ".skc-sum").textContent.replace(/\s+/g, " ")), q(e, ".skc-sum").textContent);
       q(e, '[data-skcs="prog"]').click(); eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(","), "k3", "진행중");
       q(e, '[data-skcs=""]').click();
@@ -11974,6 +11974,49 @@ function makeServer(opts = {}) {
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
+    t("SKC16 v1.125: 조치 칸 사진 먼저 · 점검일 줄 일정 / 주간보고(점검 주 · 완료 주 다음 주 보고) 반영 표시 · 일정관리 자동 칩(지적 · 개선 완료) · 같은 날 점검자 함께 채우기 · 알림 단추 둘", () => {
+      const e = skEnv(); const K = e.w.SemisSafeCheck;
+      go(e, "safe-check"); q(e, '.skc-m[data-skcm="11"]').click();
+      const c1 = q(e, '.skc-tbl tr[data-skr="k1"] td.c-st .skc-stc');
+      ok(c1 && c1.classList.contains("has-ph") && c1.firstElementChild.classList.contains("skc-th"), "사진이 먼저, 상태 · 날짜는 그 아래");
+      ok(!q(e, '.skc-tbl tr[data-skr="k2"] td.c-st .skc-stc').classList.contains("has-ph"), "사진 없으면 글만");
+      const g = q(e, '.skc-grp[data-skcg="2026-11-04"]');
+      ok(g.querySelector('[data-skccal="2026-11-04"]'), "일정 단추");
+      eq(Array.from(g.querySelectorAll("[data-skcwk]")).map(b => b.dataset.skcwk).join(","), "2026-11-08,2026-11-22", "지적 = 점검 주 다음 주 보고 · 개선 완료(11.17) = 11.22 주 보고");
+      ok(Array.from(g.querySelectorAll("[data-skcwk]")).every(b => /is-ok|is-off/.test(b.className) && /반영|빠짐/.test(b.textContent)), "지난 보고 = 반영 / 빠짐");
+      g.querySelector('[data-skcwk="2026-11-22"]').click();
+      eq(e.w.location.hash, "#/weekly", "주간업무보고로"); eq(e.w.SemisWeekly.week, "2026-11-22", "그 주");
+      go(e, "safe-check");
+      const cal = K.calItems("2026-11-01", "2026-11-30");
+      eq(cal.map(x => x.start + ":" + x.title + ":" + x.color + ":" + x.done).join("|"),
+        "2026-11-02:[안전점검] 개선 완료 1건:green:false|2026-11-04:[안전점검] 지적 2건:red:true|2026-11-17:[안전점검] 개선 완료 1건:green:false|2026-11-25:[안전점검] 지적 1건:red:false", "점검일 = 지적 · 다른 날 완료 = 개선 완료");
+      eq(cal[1].sub, "개선 완료 2/2 · 점검자 점검자A");
+      e.w.SemisCalendar.inspReset();
+      ok(e.w.SemisCalendar.inspOnDay("2026-11-25").some(x => x.ik === "skc:2026-11-25"), "일정관리에 표시");
+      cal[3].go[0].run(); eq(e.w.location.hash, "#/safe-check"); eq(K.state.monF, "11", "바로 가기 = 그 달");
+      /* 같은 날 점검자 */
+      e.S.data.safetyChecks.find(r => r.id === "k1").who = "";
+      K.form("k2");
+      ok(!q(e, "#skc-whoall-w").hidden && q(e, "#skc-whoall").checked && /비어 있는 1건/.test(q(e, "#skc-whoall-t").textContent), "같은 날 빈 점검자 → 함께 채우기(기본 체크)");
+      q(e, "#skc-who").value = "점검자C"; fire(e, q(e, "#skc-who"), "input");
+      ok(/'점검자C'/.test(q(e, "#skc-whoall-t").textContent), "이름 따라 바뀜");
+      q(e, '#modal-box [data-act="ok"]').click();
+      eq(e.S.data.safetyChecks.filter(r => r.date === "2026-11-04").map(r => r.who).join(","), "점검자C,점검자C", "함께 채움");
+      ok(/2026|같은 날 1건의 점검자도/.test(qa(e, "#toast-wrap .toast").pop().textContent), "알림");
+      K.form("");
+      q(e, "#skc-date").value = "2026-11-25"; fire(e, q(e, "#skc-date"));
+      eq(q(e, "#skc-who").value, "점검자B", "새 기록 — 같은 날 점검자 미리 넣기");
+      ok(q(e, "#skc-whoall-w").hidden, "다른 기록과 같으면 묻지 않음");
+      q(e, "#skc-who").value = "점검자D"; fire(e, q(e, "#skc-who"), "input");
+      ok(!q(e, "#skc-whoall-w").hidden && !q(e, "#skc-whoall").checked && /다른 점검자 1건 포함/.test(q(e, "#skc-whoall-t").textContent), "다른 점검자가 있으면 기본 체크 안 함");
+      q(e, '#modal-box [data-act="cancel"]').click();
+      let ran = "";
+      e.S.toast("반영", false, [{ label: "바로 가기", run: () => { ran += "g"; } }, { label: "되돌리기", run: () => { ran += "u"; } }]);
+      const ts = qa(e, "#toast-wrap .toast").pop().querySelectorAll(".toast-act");
+      eq(Array.from(ts).map(b => b.textContent).join("|"), "바로 가기|되돌리기", "알림 단추 둘"); ts[0].click(); eq(ran, "g");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
     t("SKC09 나란히 보기: 지적 사진 · 1차 · 2차(있을 때만) 한 화면 · 칸 안 사진 고르기 · 크게(첨부 뷰어 = 그림) · ◀ ▶ · ← → = 목록 순서 · 조치 입력 / 수정 · 보기 창 사진에서도", () => {
       const e = skEnv(); go(e, "safe-check");
       q(e, '.skc-m[data-skcm="11"]').click();
@@ -11981,7 +12024,7 @@ function makeServer(opts = {}) {
       const d = () => q(e, "#skc-cmp");
       ok(d().hasAttribute("open") && e.w.document.documentElement.classList.contains("skc-cmp-open"), "열림 · 뒤 화면 잠금");
       eq(qa(e, "#skc-cmp .skc-cmp-c").map(c => c.dataset.col).join(","), "p0,r1", "2차가 없으면 두 칸");
-      eq(q(e, "#skc-cmp .fv-pos").textContent, "2 / 3", "목록 순서 k1 · k2 · k3");
+      eq(q(e, "#skc-cmp .fv-pos").textContent, "3 / 3", "목록 순서 k3 · k1 · k2");
       ok(/현장 즉시 시정/.test(q(e, '#skc-cmp [data-col="r1"]').textContent) && /개선완료/.test(q(e, '#skc-cmp [data-col="r1"]').textContent), "1차 상태 · 설명");
       ok(/사진 없음/.test(q(e, '#skc-cmp [data-col="r1"]').textContent), "1차 사진 없음");
       eq(qa(e, '#skc-cmp [data-col="p0"] .skc-cmp-tn').length, 2, "사진 2장 = 고르기");
@@ -11990,10 +12033,10 @@ function makeServer(opts = {}) {
       let opened = null; e.w.SemisFiles.open = (items, i) => { opened = items.map(x => x.kind + ":" + /\.jpg$/.test(x.name)).join(",") + "@" + i; };
       q(e, '#skc-cmp [data-col="p0"] .skc-cmp-img').click();
       eq(opened, "image:true,image:true@1", "크게 = 그림으로(미리보기 지원 안 함 오류 없음)");
-      q(e, '#skc-cmp [data-cmp="next"]').click(); eq(q(e, "#skc-cmp .fv-pos").textContent, "3 / 3");
+      q(e, '#skc-cmp [data-cmp="next"]').click(); eq(q(e, "#skc-cmp .fv-pos").textContent, "1 / 3", "끝에서 처음으로");
       ok(/조치 전|진행중/.test(q(e, '#skc-cmp [data-col="r1"]').textContent) && q(e, '#skc-cmp [data-cmp="act"]'), "k3 = 진행중 · 조치 입력");
-      d().dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); eq(q(e, "#skc-cmp .fv-pos").textContent, "1 / 3", "→ 끝에서 처음으로");
-      d().dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); eq(q(e, "#skc-cmp .fv-pos").textContent, "3 / 3", "←");
+      d().dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); eq(q(e, "#skc-cmp .fv-pos").textContent, "2 / 3", "→");
+      d().dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); eq(q(e, "#skc-cmp .fv-pos").textContent, "1 / 3", "←");
       q(e, '#skc-cmp [data-cmp="act"]').click();
       ok(!d().hasAttribute("open") && q(e, "#skc-r1-note") && q(e, "#skc-text").value === "지게차 정면 시야 미확보 충돌 위험", "조치 입력 → 입력 창");
       q(e, '#modal-box [data-act="cancel"]').click();
@@ -12411,7 +12454,7 @@ function makeServer(opts = {}) {
       eq(dk.d0, "□ (일시): 12월 9일(수) 10:00\n□ (장소): 2층 대회의실\n□ (주요 내용): 공문: 서울지방항공청이 12월 항공보안 감독 계획을 통보함", "공문 요지 → 맨 아래 주요 내용(장소 메모는 되풀이 안 함)");
       ok(dk.facts.indexOf("□ (근거): 감독계획 통보") >= 0 && dk.docs.length === 1 && dk.pics.length === 1 && /img1\.jpg$/.test(dk.pics[0].url), "근거 · 첨부 · 저장소 그림만");
       const sf = by(ap, "a:" + W.tkey("현장 안전점검"));
-      eq(sf.d0, "□ (일시): 12월 1일(화)\n□ (지적): 3건 — 감전 · 전기 1, 화재 · 소방 1, 지게차 · 차량 1\n□ (조치): 완료 1건 · 진행 2건", "안전점검 일정에 붙음");
+      eq(sf.d0, "□ (일시): 12월 1일(화)\n□ (지적): 12월 1일, 12월 2일 점검 3건 — 감전 · 전기 1, 화재 · 소방 1, 지게차 · 차량 1\n□ (조치): 개선 완료 1건 (12월 1일 점검분) · 미완료 2건", "안전점검 일정에 붙음(점검일 · 완료분 점검일 · 미완료 누적)");
       eq(sf.pics.map(p => p.cap + ":" + p.url.split("/").pop()).join(), "지적:p1.jpg,개선:p2.jpg", "개선 전후 한 쌍");
       eq(sf.viz.title + "|" + sf.viz.rows.length + "|" + sf.st0, "지적 유형|3|res");
       ok(!ap.some(x => x.key === "x:safety"), "따로 만들지 않음");
@@ -12696,6 +12739,28 @@ function makeServer(opts = {}) {
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
+    t("WK18 넣지 않은 항목: 분야(색) · 사유 순 정렬 · 검색 · 분야 / 사유 거르기(다시 그려도 유지) · 미완료 안전점검 지적 = 금주 계획 후보 · 지적 줄에 점검일", () => {
+      const e = wkEnv("hq", { fx: true, today: "2026-12-07" });
+      go(e, "weekly");
+      const rows = () => qa(e, "#wk-off tbody tr").filter(tr => !tr.hidden);
+      const WO = ["max", "page", "low", "carry", "man", "leave", "etc"], ws = qa(e, "#wk-off tbody tr").map(tr => WO.indexOf(tr.dataset.wkwhy));
+      ok(ws.every((v, i) => v >= 0 && (!i || ws[i - 1] <= v)), "사유 순 정렬 " + ws.join());
+      ok(qa(e, "#wk-off tbody tr").every(tr => tr.querySelector(".wk-ocat") && /wk-oc-(green|blue|gray|amber)/.test(tr.className)), "분야 색");
+      ok(q(e, '#wk-off tr[data-wkcat="off"]') && /연차/.test(q(e, '#wk-off tr[data-wkcat="off"]').textContent), "근태 = 근태 · 개인");
+      ok(q(e, '#wk-off tr[data-wkcat="saf"]') && /안전점검 지적 사항 개선 조치/.test(q(e, '#wk-off tr[data-wkcat="saf"]').textContent), "미완료 지적 개선 = 금주 계획 후보");
+      q(e, '[data-wkof="cat|off"]').click();
+      ok(rows().length >= 1 && rows().every(tr => tr.dataset.wkcat === "off") && /\d+ \/ \d+건/.test(q(e, "#wk-ocnt").textContent), "분야 거르기");
+      q(e, '[data-wkof="cat|off"]').click(); eq(rows().length, qa(e, "#wk-off tbody tr").length, "다시 누르면 풀림");
+      q(e, '[data-wkof="why|low"]').click(); ok(rows().length >= 1 && rows().every(tr => tr.dataset.wkwhy === "low"), "사유 거르기");
+      q(e, '[data-wkof="why|"]').click();
+      const qi = q(e, "#wk-oq"); qi.value = "경찰대"; qi.dispatchEvent(new e.w.Event("input", { bubbles: true }));
+      ok(rows().length >= 1 && rows().every(tr => tr.querySelector('[data-role="title"]').textContent === "인천공항경찰대 K-9 합동 순찰"), "검색");
+      qi.value = "없는말"; qi.dispatchEvent(new e.w.Event("input", { bubbles: true })); ok(!q(e, "#wk-off .wk-onone").hidden, "결과 없음");
+      go(e, "weekly"); eq(q(e, "#wk-oq").value, "없는말", "다시 그려도 유지");
+      q(e, "#wk-oq").value = ""; q(e, "#wk-oq").dispatchEvent(new e.w.Event("input", { bubbles: true }));
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
     t("WK03 상태 · 선별 · 한 장: 제목 끝 괄호(자동 · 고침 · 숨김) · 칸마다 5개 · 분류마다 하나 · 중요도 낮음 · 꼭 넣기 · 빼기 · 옛 '빼기'(c off) · 이어받은 상태는 다시 계산 · A4 한 장(그림 → 항목 순으로 줄임 · 꼭 넣은 것만으로 넘치면 표시)", () => {
       const e = wkEnv("hq", { fx: true, today: "2026-12-07" }); const W = e.w.SemisWeekly;
       let rep = W.report(WK);
@@ -12703,7 +12768,7 @@ function makeServer(opts = {}) {
         "안전:현장 안전점검(res) | 보안:서울지방항공청 정기점검 수검(res)/보안 감독 대비 자체 점검표 작성(done)/보안장비 협의회(res)/CCTV 사각지대 개선 견적 받기(late) | 기타:", "전주 — 안전 · 보안 · 기타 순, 분류 안은 중요도 순");
       eq(rep.cur.secs.map(s => s.label + ":" + s.items.map(x => x.t + "(" + x.st + ")").join("/")).join(" | "),
         "안전:리튬배터리 화재 대응 훈련(plan) | 보안:항공보안 감독 대비 회의(plan)/ACC3 인증 갱신 서류 제출(plan)/위해물품 적발 사례 공유(plan)/TSA 화물보안 실사 준비(plan) | 기타:", "금주 — 분류마다 하나 먼저");
-      eq(rep.cur.out.map(x => x.t + ":" + x.out).join("|"), "인천공항경찰대 K-9 합동 순찰:칸마다 5개까지|특별보안검색:칸마다 5개까지|앱 개선 회의:중요도 낮음|파트장 연차:근태 · 개인 일정", "넣지 않은 항목 · 사유");
+      eq(rep.cur.out.map(x => x.t + ":" + x.out).join("|"), "인천공항경찰대 K-9 합동 순찰:칸마다 5개까지|특별보안검색:칸마다 5개까지|앱 개선 회의:중요도 낮음|안전점검 지적 사항 개선 조치:칸마다 5개까지|파트장 연차:근태 · 개인 일정", "넣지 않은 항목 · 사유(미완료 지적 개선 = 금주 계획 후보)");
       eq(rep.secIds.join(), "saf,sec", "빈 기타는 줄 없음 · 안전 먼저");
       ok(rep.rows.length <= W.PAGE_ROWS && !rep.over, "한 장");
       const r1 = rep.rows.find(r => r.k === "body" && r.l.k === "title");
@@ -12715,7 +12780,7 @@ function makeServer(opts = {}) {
       rep = W.report(WK);
       const ci = rep.cur.items.filter(x => x.inc);
       ok(ci.length === 5 && ci.some(x => x.key === k9 && x.st === "hold") && ci.some(x => x.key === app), "꼭 넣기 = 중요도와 관계없이");
-      eq(rep.cur.out.filter(x => x.out === "칸마다 5개까지").map(x => x.t).join("|"), "위해물품 적발 사례 공유|TSA 화물보안 실사 준비|특별보안검색", "밀린 항목(같은 점수 = 이른 날짜 먼저)");
+      eq(rep.cur.out.filter(x => x.out === "칸마다 5개까지").map(x => x.t).join("|"), "위해물품 적발 사례 공유|TSA 화물보안 실사 준비|안전점검 지적 사항 개선 조치|특별보안검색", "밀린 항목(같은 점수 = 이른 날짜 먼저)");
       eq(W.colLines(rep.cur, "sec").filter(x => x.k === "title").map(x => x.x.trim()).join("|"), "1. 항공보안 감독 대비 회의 (예정)|2. ACC3 인증 갱신 서류 제출|3. 인천공항경찰대 K-9 합동 순찰 (보류)", "상태 고침 · 숨김");
       eq(e.S.data.weeklyReports[WK].cur.ov[k9].sel + "|" + e.S.data.weeklyReports[WK].cur.ov[k9].s, "1|hold");
       W.setItem(WK, "cur", k9, { sel: 0, s: "" });
@@ -12769,7 +12834,7 @@ function makeServer(opts = {}) {
       eq(qa(e, `.wk-it[data-wki="prev|${K(e, "현장 안전점검")}"] .wk-fg`).length, 3, "사진 2 + 표 1");
       ok(sfi.querySelector(".wk-fg img").getAttribute("src").endsWith("p1_s.jpg") && /지적/.test(sfi.querySelector("figcaption").textContent) && sfi.querySelector(".wk-fv svg[role=img]"), "작은 사진(th) · 설명 · 표");
       ok(q(e, `.wk-it[data-wki="prev|t:t1"] .wk-src`), "원천 표시");
-      eq(qa(e, "#wk-off tbody tr").length, 5, "넣지 않은 항목(전주 1 · 금주 4)");
+      eq(qa(e, "#wk-off tbody tr").length, 6, "넣지 않은 항목(전주 1 · 금주 5)");
       ok(/칸마다 5개까지/.test(q(e, "#wk-off").textContent) && /근태 · 개인 일정/.test(q(e, "#wk-off").textContent), "사유");
       e.w.SemisWeekly.setItem(WK, "cur", "t:t3", { sel: 1 }); go(e, "weekly");
       ok(q(e, '.wk-it[data-wki="cur|t:t3"] .wk-pin'), "꼭 넣은 표시");
