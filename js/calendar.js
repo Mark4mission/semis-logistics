@@ -273,10 +273,11 @@
   const hasShift = (e) => !!(isRepeat(e) && e.repeat.shift);
   const COMPANY_OFF = /전사\s*공동|공동\s*(연차|휴일|휴무|휴가)|전사\s*(휴일|휴무|휴가)/;
   const LEAVE = /연차|휴가|휴무|공가|병가/;
-  /* x 가 names(담당자) 에게 쉬는 날인 일정인지 — 전사 공동이면 누구에게나 */
+  /* x 가 names(담당자) 에게 쉬는 날인 일정인지 — 담당자 없는 전사 공동이면 누구에게나,
+     담당자가 있으면('○○ 전사 공동연차') 그 사람의 연차로만 본다 */
   function isLeaveFor(x, names) {
     const t = String((x && x.title) || "");
-    if (COMPANY_OFF.test(t)) return true;
+    if (COMPANY_OFF.test(t) && !namesOf(x).length) return true;
     if (!LEAVE.test(t) || /반차|반가/.test(t) || !names.length) return false;
     return namesOf(x).some(n => names.indexOf(n) >= 0) || names.some(n => t.indexOf(n) >= 0);
   }
@@ -289,11 +290,11 @@
     return (D().schedules || []).some(x => x && x !== e && !hasShift(x) && isLeaveFor(x, names)
       && (isRepeat(x) ? !!baseOccursOn(x, d) : x.start <= d && d <= (x.end || x.start)));
   }
-  /* 휴일이면 다음 평일 — 일주일 안에 없으면 그 회차 없음 */
+  /* 휴일이면 다음 평일 — 일주일 안에 없으면 회차를 잃지 않도록 규칙이 정한 날 그대로 */
   function shiftOf(e, b) {
     let d = b;
     for (let k = 0; k <= SHIFT_MAX; k++, d = addDays(d, 1)) if (!dayOff(e, d, k === 0)) return d;
-    return null;
+    return b;
   }
 
   function occursOn(e, iso) {
