@@ -269,6 +269,27 @@
           <span class="skc-m-bar" aria-hidden="true"><i style="height:${Math.round(c.n / mx * 100)}%"></i><i class="p" style="height:${Math.round(c.prog / mx * 100)}%"></i></span><b class="mono">${c.n}</b><span>${i + 1}월</span>${c.prog ? `<em>진행 ${c.prog}</em>` : ""}</button>`;
       }).join("")}</div>`;
   }
+  /* 점검 한 번(같은 점검일) 머리 줄 — 점검자 · 건수 · 개선 진행 막대 · 올린 원본 엑셀(올린 순서) */
+  function groupSrc(rows) {
+    const seen = new Set(), out = [];
+    rows.forEach(r => srcOf(r).forEach(f => { const k = f.h || f.url; if (!seen.has(k)) { seen.add(k); out.push(f); } }));
+    return out.sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
+  }
+  const srcLabel = (f, i, n) => (i === 0 ? "점검 결과" : "개선 결과" + (n > 2 ? " " + i : "")) + (f.at ? " · " + dot(String(f.at).slice(0, 10)) : "");
+  function groupHTML(date, rows) {
+    const n = rows.length, d = rows.filter(isDone).length, w = Array.from(new Set(rows.map(r => norm(r.who)).filter(Boolean)));
+    const fs = groupSrc(rows);
+    return `<tr class="skc-grp" data-skcg="${esc(date)}"><td colspan="7"><div class="skc-gh">
+      <span class="skc-gd"><b class="mono">${esc(dot(date) || "-")}</b> <span class="skc-wd">${wday(date)}</span></span>
+      <span class="skc-gw">${esc(w.join(" · ") || "점검자 미기재")}</span><span class="skc-gn">지적 <b class="mono">${n}</b>건</span>
+      <span class="skc-gp" role="img" aria-label="${esc("개선완료 " + d + " / " + n)}"><i style="width:${n ? Math.round(d / n * 100) : 0}%"></i></span><span class="skc-gpt">개선 <b class="mono">${d}/${n}</b></span>
+      ${fs.length ? `<span class="skc-gsrc">${fs.map((f, i) => `<button type="button" class="skc-src" data-skcsrc="${esc(date)}|${i}" data-hint="${esc(f.name || "원본 엑셀")}">${icon("doc", 14)}<span>${esc(srcLabel(f, i, fs.length))}</span></button>`).join("")}</span>` : ""}
+    </div></td></tr>`;
+  }
+  function openSrc(list0, i) {
+    if (!list0.length || !window.SemisFiles) return;
+    SemisFiles.open(list0.map(f => ({ url: f.url, name: f.name || SemisFiles.nameFromUrl(f.url) })), Math.max(0, Math.min(Number(i) || 0, list0.length - 1)));
+  }
   function tableHTML() {
     const base = scopeRows();
     const a = agg(base);
@@ -286,7 +307,7 @@
         <thead><tr><th class="c-no">번호</th><th>점검일</th><th>점검자</th><th>점검내용</th><th>사진</th><th>1차 조치</th><th>2차 조치</th></tr></thead>
         <tbody>${rs.map((r, i) => {
           const kd = kindById(kindOf(r));
-          return `<tr data-skr="${esc(r.id)}" class="is-click${isDone(r) ? "" : " is-open"}">
+          return (i === 0 || rs[i - 1].date !== r.date ? groupHTML(r.date, rs.filter(x => x.date === r.date)) : "") + `<tr data-skr="${esc(r.id)}" class="is-click${isDone(r) ? "" : " is-open"}">
           <td class="mono c-no">${i + 1}</td>
           <td class="mono c-date">${esc(dot(r.date) || "-")} <span class="skc-wd">${wday(r.date)}</span></td>
           <td class="c-who">${esc(r.who || "-")}</td>
@@ -418,10 +439,12 @@
         <p class="skc-vm">${esc([r.cat, kd ? kd.label : ""].filter(Boolean).join(" · "))}${ld != null ? ` · 조치 ${ld}일` : ""}</p>
         ${grid("p0", photosOf(r.photos))}
         ${stage("r1", "1차 조치") || '<p class="cell-sub">조치 결과가 아직 없습니다.</p>'}${stage("r2", "2차 조치")}
+        ${srcOf(r).length ? `<section class="skc-vs"><h4>원본 엑셀 <span class="dc-meta">올린 순서</span></h4><div class="skc-gsrc">${srcOf(r).map((f, i) => `<button type="button" class="skc-src" data-skcvsrc="${i}">${icon("doc", 14)}<span>${esc(srcLabel(f, i, srcOf(r).length))}</span><span class="skc-srcn">${esc(clip(f.name || "", 40))}</span></button>`).join("")}</div></section>` : ""}
       </div>
       <div class="modal-actions">${canW ? '<button type="button" class="link-btn" data-act="edit">수정</button><span class="spacer" style="flex:1"></span>' : ""}
         <button type="button" class="btn btn-ghost" data-act="cancel">닫기</button>${canW && f.st !== "done" ? '<button type="button" class="btn btn-primary" data-act="act">조치 입력</button>' : ""}</div>`, { wide: true });
     $$("#modal-box [data-skcimg]").forEach(b => b.onclick = () => { const [a, k, i] = b.dataset.skcimg.split("|"); openCompare(a, k, i); });
+    $$("#modal-box [data-skcvsrc]").forEach(b => b.onclick = () => openSrc(srcOf(r), b.dataset.skcvsrc));
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     const e = $("#modal-box [data-act=edit]"); if (e) e.onclick = () => form(id);
     const ac = $("#modal-box [data-act=act]"); if (ac) ac.onclick = () => form(id, { focus: stageOf(r, "r1") ? "r2" : "r1" });
@@ -1118,6 +1141,12 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
     }
     return { st, date, note: note === "개선완료" ? "" : note };
   }
+  /* 순회점검 결과표 개선 칸 — 위험성 감소대책(설명) · 개선 여부(Yes = 개선완료, 그 밖 = 진행중) · 개선 완료일(개선 예정일). 셋 다 비면 조치 전 */
+  function patrolResult(act, ok, due) {
+    const note = norm(act).slice(0, 300), yn = norm(ok), date = dateCell(due);
+    if (!note && !yn && !date) return null;
+    return { st: /^(y|yes|o|예|완료|개선\s*완료)$/i.test(yn) ? "done" : "prog", date, note };
+  }
   async function hashOf(u8) {
     try {
       const b = await crypto.subtle.digest("SHA-1", u8);
@@ -1138,6 +1167,16 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
       if (at("점검일") >= 0 && at("점검내용") >= 0) {
         hr = i;
         col = { no: at("번호"), date: at("점검일"), who: at("점검자"), cat: at("분류항목"), text: at("점검내용"), p0: at("사진자료"), r1: at("1차"), r2: at("2차"), r3: at("3차") };
+      } else if (at("점검일자") >= 0 && grid[i + 1]) {
+        /* 사업장 순회점검 결과표 — 두 줄 머리(점검일자 · 개선 여부 · 개선 완료일 / 유해·위험요인 · 개선 전 사진 · 위험성 감소대책 · 개선 후 사진).
+           위험성 평가(가능성 · 중대성) · 분류 · 위치 · 담당자 칸은 읽지 않는다 */
+        const sub = grid[i + 1] || [];
+        const at2 = (name) => sub.findIndex(v => typeof v === "string" && norm(v).replace(/\s/g, "") === name);
+        const pre = (r, name) => r.findIndex(v => typeof v === "string" && norm(v).replace(/\s/g, "").indexOf(name) === 0);
+        if (at2("유해·위험요인") < 0) continue;
+        hr = i + 1;
+        col = { date: at("점검일자"), who: -1, cat: -1, text: at2("유해·위험요인"), p0: at2("개선전사진"), r1: at2("개선후사진"), r2: -1, r3: -1,
+          act: at2("위험성감소대책"), ok: pre(row, "개선여부"), due: pre(row, "개선완료일"), skip: [pre(row, "현재의안전보건조치")].filter(n => n >= 0), patrol: true };
       }
     }
     if (hr < 0 || !sh.path) return null;
@@ -1181,7 +1220,8 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
     });
     vms.forEach(v => { const img = rich(v.vm); if (img && get(img)) pics.push({ r: v.r, x: colX[v.c] + 1, y: rowY[v.r], img, cell: v.c }); });
     /* 그림 → 가장 가까운 사진 칸(점검내용 칸으로 넘친 그림은 사진자료) */
-    const slots = [["p0", col.p0], ["r1", col.r1], ["r2", col.r2 >= 0 ? col.r2 : -1], ["r2", col.r3]].filter(x => x[1] >= 0);
+    const slots = [["p0", col.p0], ["r1", col.r1], ["r2", col.r2 >= 0 ? col.r2 : -1], ["r2", col.r3]].filter(x => x[1] >= 0)
+      .concat((col.skip || []).map(c => ["", c]));   // 순회점검 결과표 '현재의 안전보건조치' 칸 그림은 버림
     const slotOf = (p) => {
       if (p.cell != null) { const s = slots.find(x => x[1] === p.cell); if (s) return s[0]; }
       let best = null, bd = Infinity;
@@ -1196,6 +1236,7 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
       if (!date && !text) continue;
       const pic = { p0: [], r1: [], r2: [] };
       pics.filter(p => p.r === i).sort((a, b) => (a.cell != null ? -1 : 0) - (b.cell != null ? -1 : 0) || a.x - b.x || a.y - b.y).forEach(p => { const k = slotOf(p); if (k) pic[k].push(p.img); });
+      if (col.patrol) { out.push({ sheet: sh.name, row: i + 1, date, who: "", cat: "", text, r1: patrolResult(g("act"), g("ok"), g("due")), r2: null, pic, patrol: true }); continue; }
       out.push({ sheet: sh.name, row: i + 1, date, who: norm(g("who")), cat: norm(g("cat")), text, r1: parseResult(g("r1")), r2: parseResult(g("r2")), pic });
     }
     return out;
@@ -1242,7 +1283,7 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
       }
       r.pic[k] = keep.slice(0, MAXP);
     }
-    return { recs, sheets: parsed.map(x => x.sh.name), hashes };
+    return { recs, sheets: parsed.map(x => x.sh.name), hashes, patrol: recs.length > 0 && recs.every(r => r.patrol) };
   }
   /* 같은 점검 = 점검일 · 점검자 · 점검내용(띄어쓰기 무시)이 같은 몇 번째 줄 */
   const recKey = (date, who, text) => date + "|" + norm(who).replace(/\s/g, "") + "|" + norm(text).replace(/\s/g, "").slice(0, 160);
@@ -1257,6 +1298,7 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
       return { st: s ? s.st : "prog", date: s ? s.date : "", note: s ? s.note : "", photos: [] };
     };
     const rec = { date: x.date, who: x.who, cat: x.cat || "산업안전", kind: "", text: x.text.slice(0, 1000), photos: [], r1: st("r1"), r2: null };
+    if (x.patrol) rec.form = "patrol";
     if (rec.r1 || x.pic.r1.length) rec.r2 = st("r2");
     const why = [];
     ["r1", "r2"].forEach(k => {
@@ -1268,23 +1310,40 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
     if (why.length) { rec.chk = true; rec.why = why.join(" · "); }
     return rec;
   }
+  /* 원본 엑셀 — 그 점검 기록에 올린 순서대로 [{ url, name, size, h(내용 해시), at, by }] */
+  const srcOf = (r) => (Array.isArray(r && r.src) ? r.src : []).filter(f => f && typeof f === "object" && typeof f.url === "string" && f.url);
   function planImport(book) {
     const have = list().slice().sort(byDate);
     const hk = keysOf(have, r => recKey(r.date, r.who, r.text));
     const hmap = new Map(have.map((r, i) => [r.xk || hk[i], r]));
     have.forEach((r, i) => { if (!hmap.has(hk[i])) hmap.set(hk[i], r); });
+    /* 순회점검 결과표에는 점검자 칸이 없다 — 점검일 · 내용이 같은 기록(점검자를 나중에 적은 것 포함)을 같은 점검으로 */
+    const loose = new Map();
+    have.forEach(r => { const k = recKey(r.date, "", r.text); if (!loose.has(k)) loose.set(k, []); loose.get(k).push(r); });
+    const used = new Set();
     const fk = keysOf(book.recs, x => recKey(x.date, x.who, x.text));
+    const h = book.h || "";
     const items = book.recs.map((x, i) => {
-      const rec = toRec(x), old = hmap.get(fk[i]);
+      const rec = toRec(x);
+      let old = hmap.get(fk[i]);
+      if (!old && x.patrol) old = (loose.get(recKey(x.date, "", x.text)) || []).find(r => !used.has(r.id) && !hmap.has(r.xk || "")) || null;
+      if (old) used.add(old.id);
       let state = "new";
       if (old) {
-        const sig = (r) => JSON.stringify(["r1", "r2"].map(k => { const s = stageOf(r, k); return s ? [s.st, s.date, s.note] : null; }));
-        state = sig(old) === sig(rec) || old.chk ? "same" : "upd";
+        const sigk = (r, k) => { const s = stageOf(r, k); return JSON.stringify(s ? [s.st, s.date, s.note] : null); };
+        const sig = (r) => sigk(r, "r1") + sigk(r, "r2");
+        if (x.patrol) {
+          /* 개선 결과 파일 — 파일에 개선 칸이 있고 지금과 다르거나, 개선 후 사진이 새로 생긴 줄만 갱신(빈 칸은 지우지 않음) */
+          const o1 = stageOf(old, "r1");
+          const pics = x.pic.r1.length > 0 && !(o1 && o1.photos.length);
+          state = (rec.r1 && sigk(old, "r1") !== sigk(rec, "r1") && !(old.chk && rec.chk)) || pics ? "upd" : "same";
+        } else state = sig(old) === sig(rec) || old.chk ? "same" : "upd";
       }
-      return { key: fk[i], x, rec, old, state, ym: x.date.slice(0, 7), nPic: x.pic.p0.length + x.pic.r1.length + x.pic.r2.length };
+      const link = !!h && state !== "new" && !!old && !srcOf(old).some(f => f.h === h);
+      return { key: fk[i], x, rec, old, state, link, ym: x.date.slice(0, 7), nPic: x.pic.p0.length + x.pic.r1.length + x.pic.r2.length };
     });
     const months = Array.from(new Set(items.map(it => it.ym))).sort();
-    return { items, months, sheets: book.sheets, file: book.file || "" };
+    return { items, months, sheets: book.sheets, file: book.file || "", patrol: !!book.patrol, h };
   }
   function importSummary(plan) {
     return plan.months.map(ym => {
@@ -1294,8 +1353,9 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
     });
   }
   /* 실제 반영 — 사진을 올리고(같은 그림은 한 번) 기록을 넣는다. up(그림 바이트, 이름) → 사진 객체 */
-  async function applyImport(plan, pick, get, up, onStep) {
+  async function applyImport(plan, pick, get, up, onStep, src) {
     const chosen = plan.items.filter(it => pick.has(it.ym) && (it.state === "new" || (it.state === "upd" && pick.has("upd:" + it.key))));
+    const linkOnly = src ? plan.items.filter(it => pick.has(it.ym) && it.link && chosen.indexOf(it) < 0) : [];
     const jobs = [];
     chosen.forEach(it => ["p0", "r1", "r2"].forEach(k => { if (it.state === "new" || k !== "p0") it.x.pic[k].forEach(p => jobs.push(p)); }));
     const uniq = Array.from(new Set(jobs));
@@ -1313,7 +1373,9 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
     const ph = (arr) => arr.map(p => done.get(p)).filter(Boolean).slice(0, MAXP);
     if (!Array.isArray(D()[KEY])) D()[KEY] = [];
     const stamp = new Date().toISOString(), by = me();
-    const added = [], updated = [];
+    const sf = src && src.url ? { url: src.url, name: String(src.name || "").slice(0, 160), size: Number(src.size) || 0, h: plan.h || src.h || "", at: stamp, by } : null;
+    const addSrc = (r) => { if (!sf) return; const a = srcOf(r); if (sf.h && a.some(f => f.h === sf.h)) return; r.src = a.concat([Object.assign({}, sf)]).slice(-12); };
+    const added = [], updated = [], linked = [];
     chosen.forEach(it => {
       const rec = JSON.parse(JSON.stringify(it.rec));
       ["r1", "r2"].forEach(k => { if (rec[k]) rec[k].photos = ph(it.x.pic[k]); });
@@ -1321,16 +1383,20 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
         rec.photos = ph(it.x.pic.p0);
         delete rec.why;
         const r = Object.assign({ id: uid() }, rec, { xk: it.key, at: stamp, by });
+        addSrc(r);
         D()[KEY].push(r); added.push(r.id);
       } else if (it.old) {
         const before = JSON.parse(JSON.stringify(it.old));
         ["r1", "r2"].forEach(k => { if (rec[k]) { if (!rec[k].photos.length) { const o = stageOf(it.old, k); if (o) rec[k].photos = o.photos; } it.old[k] = rec[k]; } });
         if (rec.chk) it.old.chk = true;
+        else if (it.rec.form === "patrol" && it.old.chk && !rec.chk) delete it.old.chk;
         it.old.xk = it.key; it.old.at = stamp; it.old.by = by;
+        addSrc(it.old);
         updated.push({ id: it.old.id, before });
       }
     });
-    return { added, updated, photos: done.size, fail };
+    linkOnly.forEach(it => { if (!it.old) return; const before = JSON.parse(JSON.stringify(it.old)); addSrc(it.old); linked.push({ id: it.old.id, before }); });
+    return { added, updated: updated.concat(linked), changed: updated.length, linked: linked.length, photos: done.size, fail };
   }
   async function imgUpload(u8, path) {
     const ext = (/\.([a-z0-9]+)$/i.exec(path) || [, "png"])[1].toLowerCase();
@@ -1344,9 +1410,11 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
     if (!SeMIS.canEdit()) return;
     const inp = document.createElement("input");
     inp.type = "file"; inp.accept = ".xlsx,.xlsm";
-    inp.onchange = async () => {
-      const file = (inp.files || [])[0];
-      if (!file) return;
+    inp.onchange = () => importFile((inp.files || [])[0]);
+    inp.click();
+  }
+  async function importFile(file) {
+      if (!file || !SeMIS.canEdit()) return;
       if (!/\.xls[xm]$/i.test(file.name)) { toast(/\.xls$/i.test(file.name) ? "엑셀 97-2003(.xls)은 .xlsx 로 저장한 뒤 올리세요." : "엑셀(.xlsx) 파일을 고르세요.", true); return; }
       toast("엑셀을 읽는 중…");
       try {
@@ -1354,12 +1422,11 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
         const book = await readBook(entries);
         if (book.error) { toast("안전점검 진행결과 양식(점검일 · 점검내용 머리줄)을 찾지 못했습니다.", true); return; }
         book.file = file.name;
-        importModal(planImport(book), (n) => entries.find(e => e.name === n));
+        book.h = await hashOf(new Uint8Array(await file.arrayBuffer()));
+        importModal(planImport(book), (n) => entries.find(e => e.name === n), file);
       } catch (e) { toast("엑셀 파일을 읽지 못했습니다.", true); }
-    };
-    inp.click();
   }
-  function importModal(plan, get) {
+  function importModal(plan, get, file) {
     const sum = importSummary(plan);
     const upds = plan.items.filter(it => it.state === "upd");
     const chks = plan.items.filter(it => it.state === "new" && it.rec.chk);
@@ -1369,7 +1436,7 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
       <ul class="ur-iml">${sum.map(s => `<li><label class="ur-imc"><input type="checkbox" data-skcim="${esc(s.ym)}"${s.add ? " checked" : ""}${s.add || s.upd ? "" : " disabled"}><b>${esc(ymL(s.ym))}</b>
           ${s.add ? `<span class="badge badge-green">새로 ${s.add}건</span>` : ""}${s.upd ? `<span class="badge badge-amber">조치 바뀜 ${s.upd}건</span>` : ""}${s.same ? `<span class="badge badge-gray">이미 있음 ${s.same}건</span>` : ""}</label>
           ${s.add ? `<p class="ur-ims">사진 ${s.pics}장${s.chk ? " · 확인 필요 " + s.chk + "건" : ""}</p>` : ""}</li>`).join("")}</ul>
-      ${upds.length ? `<details class="ur-imx" open><summary>조치 결과가 바뀐 기록 ${upds.length}건 — 고르면 파일 내용으로 바꿈</summary><ul class="skc-iml">${upds.map(it => `<li><label><input type="checkbox" data-skcup="${esc(it.key)}"> ${esc(dot4(it.x.date))} ${esc(it.x.who)} · ${esc(clip(it.x.text, 40))}</label></li>`).join("")}</ul></details>` : ""}
+      ${upds.length ? `<details class="ur-imx" open><summary>${plan.patrol ? "개선 결과가 들어온 기록 " + upds.length + "건 — 개선조치(1차 조치 · 개선 후 사진)를 파일 내용으로 갱신" : "조치 결과가 바뀐 기록 " + upds.length + "건 — 고르면 파일 내용으로 바꿈"}</summary><ul class="skc-iml">${upds.map(it => `<li><label><input type="checkbox" data-skcup="${esc(it.key)}"${plan.patrol ? " checked" : ""}> ${esc(dot4(it.x.date))} ${esc(it.x.who)} · ${esc(clip(it.x.text, 40))}</label></li>`).join("")}</ul></details>` : ""}
       ${chks.length ? `<details class="ur-imx"><summary>확인 필요 ${chks.length}건 — 날짜를 비우고 가져옴</summary><ul class="skc-iml">${chks.map(it => `<li>${esc(dot4(it.x.date))} ${esc(it.x.who)} · ${esc(clip(it.x.text, 34))} — ${esc(it.rec.why || "")}</li>`).join("")}</ul></details>` : ""}
       <div class="skc-prog" id="skc-prog" hidden><div class="skc-prog-t" id="skc-prog-t" role="status"></div><div class="skc-prog-b"><i id="skc-prog-i"></i></div></div>
       </div>
@@ -1394,12 +1461,15 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
       const pg = $("#skc-prog"), pt = $("#skc-prog-t"), pi = $("#skc-prog-i");
       pg.hidden = false; pt.textContent = "사진 올리는 중…";
       try {
-        const res = await applyImport(plan, pick, get, imgUpload, (n, t) => { pt.textContent = "사진 올리는 중 " + n + " / " + t; pi.style.width = (n / Math.max(1, t) * 100).toFixed(1) + "%"; });
+        /* 원본 엑셀도 그 점검에 보관(못 올리면 기록만) */
+        let src = null;
+        if (file && window.SemisSync && SemisSync.uploadFile) { pt.textContent = "원본 엑셀 보관 중…"; try { src = await SemisSync.uploadFile(file, FOLDER); } catch (e) { src = null; } }
+        const res = await applyImport(plan, pick, get, imgUpload, (n, t) => { pt.textContent = "사진 올리는 중 " + n + " / " + t; pi.style.width = (n / Math.max(1, t) * 100).toFixed(1) + "%"; }, src);
         SeMIS.save();
         closeModal();
         const last = plan.items.filter(it => pick.has(it.ym)).map(it => it.ym).sort().pop();
         if (last) { yearF = last.slice(0, 4); monF = last.slice(5, 7); stF = ""; kindF = ""; q = ""; }
-        const msg = "가져왔습니다 — 새로 " + res.added.length + "건" + (res.updated.length ? " · 조치 바뀜 " + res.updated.length + "건" : "") + " · 사진 " + res.photos + "장" + (res.fail ? " (못 올린 사진 " + res.fail + "장)" : "");
+        const msg = "가져왔습니다 — 새로 " + res.added.length + "건" + (res.changed ? " · 조치 바뀜 " + res.changed + "건" : "") + " · 사진 " + res.photos + "장" + (res.fail ? " (못 올린 사진 " + res.fail + "장)" : "");
         toast(msg, !!res.fail, { label: "되돌리기", run: () => undoImport(res) });
         soft("all");
       } catch (e) {
@@ -1426,6 +1496,7 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
   function wire(root) {
     $$("[data-skr]", root).forEach(el => el.onclick = (e) => { if (e.target.closest("[data-skcimg]")) return; view(el.dataset.skr); });
     $$("[data-skcimg]", root).forEach(b => b.onclick = (e) => { e.stopPropagation(); const [a, k, i] = b.dataset.skcimg.split("|"); openCompare(a, k, i); });
+    $$("[data-skcsrc]", root).forEach(b => b.onclick = (e) => { e.stopPropagation(); const [d, i] = b.dataset.skcsrc.split("|"); openSrc(groupSrc(list().filter(r => r.date === d)), i); });
     $$("[data-skcy]", root).forEach(b => b.onclick = () => { yearF = b.dataset.skcy; monF = null; kindF = ""; ensureState(); soft("all"); });
     $$("[data-skcm]", root).forEach(b => b.onclick = () => { monF = b.dataset.skcm; soft("list"); });
     $$("[data-skcs]", root).forEach(b => b.onclick = () => { stF = b.dataset.skcs; soft("list"); });
@@ -1475,7 +1546,23 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
         + `<button type="button" class="btn btn-ghost btn-sm" id="skc-rep">${icon("doc", 16)}<span>보고서</span></button>`
         + `<button type="button" class="btn btn-ghost btn-sm" id="skc-xls">${icon("down", 16)}<span>엑셀 내려받기</span></button>`
         + (canW ? `<button type="button" class="btn btn-ghost btn-sm ph-rare" id="skc-imp">${icon("up", 16)}<span>엑셀 가져오기</span></button>` : "") })
-      + statsHTML() + dashHTML() + listCardHTML();
+      + statsHTML()
+      + (canW ? `<p class="skc-tip">${icon("up", 16)}<span><b>순회점검 결과표 엑셀</b>을 이 화면에 끌어 놓거나 접수 카운터 · 아르고에 올리면 사진과 함께 자동으로 들어갑니다. 개선을 마친 같은 파일을 다시 올리면 <b>개선조치만</b> 갱신되고, 올린 엑셀은 그 점검일 줄에서 순서대로 열어 볼 수 있습니다.</span></p>` : "")
+      + dashHTML() + listCardHTML();
+    if (canW && !root._skcDrop) {
+      root._skcDrop = true;
+      const mine = (ev) => SeMIS.currentRoute() === MOD && SeMIS.canEdit() && !!ev.dataTransfer && Array.from(ev.dataTransfer.types || []).indexOf("Files") >= 0 && (() => { const ov = document.getElementById("modal-overlay"); return !ov || ov.classList.contains("hidden"); })();
+      root.addEventListener("dragover", (ev) => { if (!mine(ev) || livePhoto()) return; ev.preventDefault(); root.classList.add("skc-drag"); clearTimeout(root._skcDT); root._skcDT = setTimeout(() => root.classList.remove("skc-drag"), 400); });
+      root.addEventListener("drop", (ev) => {
+        root.classList.remove("skc-drag");
+        if (!mine(ev) || livePhoto()) return;
+        const fs = Array.from(ev.dataTransfer.files || []);
+        const x = fs.find(f => /\.xls[xm]$/i.test(f.name || ""));
+        if (!x || fs.length > 1) return;          // 엑셀 한 개만 이 화면이 받고, 그 밖은 접수 카운터로
+        ev.preventDefault();
+        importFile(x);
+      });
+    }
     const ad = $("#skc-add", root); if (ad) ad.onclick = () => form("");
     $("#skc-rep", root).onclick = () => reportForm("pdf");
     $("#skc-xls", root).onclick = () => reportForm("xlsx");
@@ -1524,11 +1611,60 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
       });
     }
   });
+  /* ── 접수 카운터 · 아르고 '파일 반영'(window.SemisImporters) — 화면의 엑셀 가져오기와 같은 판독 · 같은 규칙, 확인 없이 고를 것을 정함:
+     새 지적은 모두 등록(사진 포함) · 같은 점검의 개선 결과 파일은 개선조치만 갱신(순회점검 결과표 — 빈 칸은 지우지 않음) ·
+     원본 엑셀은 그 점검 기록들에 올린 순서대로 보관(같은 파일은 한 번). 연간 원본(월 시트) 양식은 조치가 바뀐 줄을 덮어쓰지 않고 알림만 ── */
+  async function planFile(file) {
+    if (!file || !/\.xls[xm]$/i.test(String(file.name || ""))) return { error: "엑셀(.xlsx) 파일이 아닙니다." };
+    const u8 = new Uint8Array(await file.arrayBuffer());
+    let entries;
+    try { entries = await SemisHwpx.unzip(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)); } catch (e) { return { error: "엑셀 파일을 읽지 못했습니다." }; }
+    const book = await readBook(entries);
+    if (book.error) return { error: "안전점검 진행결과 양식(점검일 · 점검내용 또는 순회점검 결과표 머리줄)이 아닙니다." };
+    book.file = file.name;
+    book.h = await hashOf(u8);
+    const plan = planImport(book);
+    const pick = new Set(plan.months);
+    if (plan.patrol) plan.items.forEach(it => { if (it.state === "upd") pick.add("upd:" + it.key); });
+    const its = plan.items.filter(it => it.state === "new" || (it.state === "upd" && pick.has("upd:" + it.key)) || it.link);
+    const add = plan.items.filter(it => it.state === "new"), upd = plan.items.filter(it => it.state === "upd" && pick.has("upd:" + it.key));
+    const skip = plan.items.filter(it => it.state === "upd" && !pick.has("upd:" + it.key));
+    const link = plan.items.filter(it => it.link && it.state !== "upd");
+    const ymL = (ym) => ym.slice(0, 4) + "년 " + Number(ym.slice(5)) + "월";
+    const st = (r) => { const x = r && r.r1; return x ? ST[x.st].label + (x.date ? " " + dot(x.date) : "") : "조치 전"; };
+    const lines = []
+      .concat(add.length ? ["새 지적 " + add.length + "건 등록 — " + Array.from(new Set(add.map(it => dot4(it.x.date)))).join(" · ") + " · 사진 " + add.reduce((n, it) => n + it.nPic, 0) + "장"] : [])
+      .concat(add.slice(0, 8).map(it => "  + " + clip(it.x.text, 60) + " (" + st(it.rec) + ")"))
+      .concat(upd.length ? ["개선조치 갱신 " + upd.length + "건"] : [])
+      .concat(upd.slice(0, 12).map(it => "  ↻ " + dot(it.x.date) + " " + clip(it.x.text, 44) + " → " + st(it.rec) + (it.rec.r1 && it.rec.r1.note ? " · " + clip(it.rec.r1.note, 30) : "") + (it.x.pic.r1.length ? " · 개선 후 사진 " + it.x.pic.r1.length + "장" : "")))
+      .concat(link.length ? ["원본 엑셀만 연결 " + link.length + "건(내용 같음)"] : [])
+      .concat(skip.length ? ["조치가 다른 기록 " + skip.length + "건은 덮어쓰지 않음 — 바꾸려면 안전점검 진행결과 화면 '엑셀 가져오기'에서 고르세요"] : [])
+      .concat(plan.items.length - its.length - skip.length > 0 ? ["이미 같은 기록 " + (plan.items.length - its.length - skip.length) + "건"] : []);
+    const chk = add.filter(it => it.rec.chk).length;
+    if (chk) lines.push("확인 필요 " + chk + "건 — " + add.filter(it => it.rec.chk).map(it => it.rec.why).slice(0, 2).join(" / "));
+    return { n: its.length, lines, plan, pick, entries, summary: { months: plan.months.map(ymL), add: add.length, upd: upd.length, link: link.length, skip: skip.length, patrol: plan.patrol } };
+  }
+  (window.SemisImporters = window.SemisImporters || []).push({
+    id: MOD, label: TITLE + "(안전점검 · 순회점검 결과표)", route: MOD, mod: MOD, min: 3, keys: [KEY], folder: FOLDER, noun: "건",
+    note: "새 지적은 사진과 함께 등록하고, 같은 점검의 개선 결과 파일은 개선조치(1차 조치 · 개선 후 사진)만 갱신합니다. 원본 엑셀은 그 점검에 보관됩니다.",
+    can: (name) => /\.xls[xm]$/i.test(String(name || "")),
+    plan: (file) => planFile(file),
+    async apply(p, up) {
+      const get = (n) => p.entries.find(e => e.name === n);
+      const res = await applyImport(p.plan, p.pick, get, imgUpload, null, up && up.url ? up : null);
+      if (!res.added.length && !res.updated.length) return { error: "반영할 것이 없습니다(그 사이 반영되었을 수 있음)." };
+      const last = p.plan.items.map(it => it.ym).sort().pop();
+      if (last) { yearF = last.slice(0, 4); monF = last.slice(5, 7); stF = ""; kindF = ""; q = ""; }
+      const head = [res.added.length ? "새 지적 " + res.added.length + "건" : "", res.changed ? "개선조치 갱신 " + res.changed + "건" : "", res.linked ? "원본 연결 " + res.linked + "건" : ""].filter(Boolean).join(" · ");
+      return { label: head + (res.photos ? " · 사진 " + res.photos + "장" : ""), lines: p.lines.concat(res.fail ? ["못 올린 사진 " + res.fail + "장"] : []).concat(up && up.url ? ["원본 보관: " + (up.name || "")] : []),
+        go: [{ label: TITLE, route: MOD }], result: { added: res.added.length, improved: res.changed, linked: res.linked, photos: res.photos, photo_fail: res.fail }, log: "safe-check " + head };
+    }
+  });
   window.SemisDeep = window.SemisDeep || {};
   window.SemisDeep[MOD] = () => { stF = ""; kindF = ""; q = ""; yearF = null; monF = null; };
   window.SemisSafeCheck = {
     KINDS, CATS, MAXP, autoKind, kindOf, stageOf, final, isDone, doneDate, leadDays, agg, monthly, parseResult, recKey,
-    readBook, planImport, importSummary, applyImport, importModal, toRec, reportHTML, period: periodOf, reportForm, imgInfo, xlSheets, xlsxFile, xlName, stats, uploadPhoto, form, view, openCompare, closeCompare: cmpClose, todayData, todaySub,
+    readBook, planImport, planFile, importSummary, applyImport, importModal, srcOf, toRec, reportHTML, period: periodOf, reportForm, imgInfo, xlSheets, xlsxFile, xlName, stats, uploadPhoto, form, view, openCompare, closeCompare: cmpClose, todayData, todaySub,
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
     setState(o) { o = o || {}; if (o.yearF !== undefined) yearF = o.yearF; if (o.monF !== undefined) monF = o.monF; if (o.stF !== undefined) stF = o.stF; if (o.kindF !== undefined) kindF = o.kindF; if (o.q !== undefined) q = o.q; },
     get state() { return { yearF, monF, stF, kindF, q }; }
