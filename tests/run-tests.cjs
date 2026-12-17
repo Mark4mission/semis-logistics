@@ -4310,6 +4310,129 @@ function makeServer(opts = {}) {
         ok(!K.failed("haz")); K._setFetch(fake2);
       });
     }
+    /* ── CARES 이관(v1.127) — 장비 대장 · 보안요원 명부의 원본이 CARES 로 ── */
+    {
+      let pub = null, pubStatus = 200; const mvCalls = [];
+      const fakeM = (url, opts) => {
+        url = String(url);
+        if (url.indexOf("/pubStats?") >= 0) {
+          mvCalls.push(url);
+          return pubStatus !== 200 ? Promise.resolve({ ok: false, status: pubStatus, json: () => Promise.resolve({}) })
+            : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(pub ? { documents: pub } : {}) });
+        }
+        return fake(url, opts);
+      };
+      const PUB_LEDGER = doc("pubStats", "ledger", { total: 20, disposed: 1, due: 11, expired: 4, byType: { "X-RAY": 3, ETD: 4, WTMD: 4, HHMD: 9 }, updatedAt: 5 });
+      const PUB_STAFF = doc("pubStats", "staff", { moved: true, updatedAt: 6 });
+      const outer = { e, K };
+      {
+      const e = makeEnv(), K = e.w.SemisCares;
+      e.w.print = () => {};
+      e.S.data.equipment = JSON.parse(JSON.stringify(LEDGER)); e.S.saveSilent();
+      const reload = async () => { K.state.parts.moved = 0; await K.load({ parts: ["moved"], force: true }); };
+      await ta("MV01 이관 전: pubStats 가 없거나(빈 목록) 규칙 배포 전(403)이면 종전 화면 · 연동 키를 버리지 않음", async () => {
+        K._setFetch(fakeM); e.w.localStorage.setItem("semisl:caresKey", "test-key");
+        loginAs(e, "admin");
+        await K.load(true); eq(K.units().length, 8, "CARES 장비 8대");
+        pubStatus = 403; await reload();
+        eq(JSON.stringify(K.moved()), JSON.stringify({ ledger: false, staff: false, stats: null }));
+        eq(e.w.localStorage.getItem("semisl:caresKey"), "test-key", "403 이어도 키 유지");
+        ok(mvCalls.every(u => u.indexOf("key=test-key") >= 0 && u.indexOf("pageSize=10") >= 0));
+        pubStatus = 200; pub = null; await reload();
+        ok(!K.moved().ledger && !K.moved().staff, "문서 없음 = 이관 전");
+        go(e, "scr-equip");
+        ok(q(e, "#eq-add"), "장비 등록 단추 그대로");
+        ok(q(e, "[data-cares-export]"), "관리자 = CARES 이관 파일 단추");
+        ok(qa(e, ".eq-tbl [data-eq]").length === 4, "대장 4줄");
+        loginAs(e, "hq"); go(e, "scr-equip");
+        ok(q(e, "#eq-add") && !q(e, "[data-cares-export]"), "본사 = 등록은 되지만 내보내기 단추 없음");
+        loginAs(e, "admin");
+      });
+      t("MV02 이관 파일: 형식(kind · v) · 구입가 제외 · 프로에스콤 요원만 · 다른 업체 요원 제외", () => {
+        const data = { equipment: [
+          { id: "eq-1", type: "X-Ray", name: "RAP 1호기", serial: "S1", location: "B동", vendor: "인씨스", installed: "2021-08-29", lifeYears: null, replaceDue: "", price: 123456789, cert: "", status: "정상", note: "",
+            logs: [{ id: "l1", date: "2026-01-02", kind: "점검", text: "정기", by: "홍길동" }] },
+          { name: "id 없음" }, null ],
+          partners: { asOf: "2026-08-10", src: "인원 현황", vendors: [{ id: "v-psc", name: "프로에스콤", kind: "보안검색 · 항공경비" }, { id: "v-incis", name: "인씨스", kind: "보안장비 유지보수" }],
+            staff: [{ id: "s1", vid: "v-psc", name: "가", job: "screen", team: "A조", pos: "대원", cert: { text: "25.10.20", start: "2025-10-20", end: "2025-10-20" }, regs: { 2026: "2026-02-01" } },
+              { id: "s2", vid: "v-incis", name: "나", job: "guard", unit: "A반" }, { id: "s3", name: "다", job: "guard", unit: "B반", left: "2026-09-01" }],
+            moves: [{ unit: "A반", inn: ["다"], out: [], join: [], quit: [] }], trainees: { guard: ["라"] } } };
+        const x = K.exportDoc(data, "2026-12-18T00:00:00.000Z");
+        eq(x.kind, "hdrive-cares-export"); eq(x.v, 1); eq(x.exportedAt, "2026-12-18T00:00:00.000Z");
+        eq(x.equipment.length, 1); ok(!("price" in x.equipment[0]), "구입가 제외");
+        ok(JSON.stringify(x).indexOf("123456789") < 0, "구입가 숫자 없음");
+        eq(JSON.stringify(x.equipment[0].logs), JSON.stringify([{ date: "2026-01-02", kind: "점검", text: "정기" }]), "기록은 날짜 · 종류 · 내용만");
+        eq(x.partners.staff.map(s => s.id).join(","), "s1,s3", "프로에스콤 + 업체 미지정");
+        ok(!("vid" in x.partners.staff[0]), "업체 id 제외");
+        eq(x.partners.asOf, "2026-08-10"); eq(x.partners.moves.length, 1); eq(JSON.stringify(x.partners.trainees), JSON.stringify({ guard: ["라"], screen: [] }));
+        ok(!("vendors" in x.partners), "업체 정보는 H:drive 에 남김");
+        const none = K.exportDoc({}, "t"); eq(none.equipment.length, 0); eq(none.partners.staff.length, 0);
+        const all = K.exportDoc({ partners: { vendors: [{ id: "v9", name: "조업사", kind: "조업" }], staff: [{ id: "a", vid: "v9", name: "가", job: "guard" }] } }, "t");
+        eq(all.partners.staff.length, 1, "보안 위탁업체를 못 찾으면 전원");
+      });
+      await ta("MV03 장비 대장 이관 뒤: 등록 · 수정 닫힘 · CARES 운용 장비 + 대수 · CARES 로 가는 단추 · 원자료는 그대로", async () => {
+        const before = JSON.stringify(e.S.data.equipment);
+        pub = [PUB_LEDGER]; await reload();
+        eq(JSON.stringify(K.moved().stats.byType), JSON.stringify({ "X-RAY": 3, ETD: 4, WTMD: 4, HHMD: 9 }));
+        ok(K.moved().ledger && !K.moved().staff);
+        go(e, "scr-equip");
+        ok(!q(e, "#eq-add"), "장비 등록 단추 없음");
+        ok(q(e, "[data-cares-export]"), "요원이 아직이라 내보내기 단추는 남음");
+        ok(!q(e, ".eq-tbl [data-eq]"), "H:drive 대장 줄 없음");
+        eq(qa(e, ".eq-tbl [data-cares-only]").length, 8, "CARES 운용 장비 8대");
+        ok(!/대장 미등록/.test(q(e, "#eq-body").textContent));
+        const link = q(e, '#eq-body a[href$="#/ledger"]'); ok(link && link.target === "_blank" && /noopener/.test(link.rel), "CARES 장비 대장 단추");
+        const sv = qa(e, "#eq-body .stat-value, #eq-body .st-v, #eq-body [class*=stat] b").map(x => x.textContent.trim()).join("|");
+        ok(/20/.test(q(e, "#eq-body").textContent) && /3 · 4/.test(q(e, "#eq-body").textContent) && /4 · 9/.test(q(e, "#eq-body").textContent), "공개 집계 대수 " + sv);
+        const Eq = e.w.SemisEquip;
+        Eq.form(null); ok(!q(e, "#modal-box #eq-name") && !/장비 등록/.test((q(e, "#modal-box") || { textContent: "" }).textContent), "등록 폼 안 열림");
+        Eq.openUnit("x1"); ok(/X-ray 1호기/.test(q(e, "#modal-box").textContent) && !/구입가|대장에 등록|대장 미등록/.test(q(e, "#modal-box").textContent), "상세 = CARES 정보만");
+        ok(q(e, '#modal-box a[href$="#/ledger"]')); e.S.closeModal();
+        qa(e, "[data-etab]").find(b => b.dataset.etab === "repairs").click(); ok(qa(e, "[data-repair-row]").length > 0, "고장 · 수리 이력 탭 그대로");
+        qa(e, "[data-etab]").find(b => b.dataset.etab === "list").click();
+        eq(JSON.stringify(e.S.data.equipment), before, "H:drive 원자료 손대지 않음");
+        ok(JSON.parse(e.w.localStorage.getItem(K.MOVED_CACHE)).ledger.total === 20, "마지막 확인 값 저장");
+        pubStatus = 500; await reload(); ok(K.moved().ledger, "연동 실패 = 마지막으로 확인한 값 유지"); pubStatus = 200;
+      });
+      await ta("MV04 보안요원 이관 뒤: 명부 · 교육 이력 닫힘 · 업체 · 증빙은 그대로 · 수검 증빙 인원 판정은 CARES 확인", async () => {
+        const P = e.w.SemisPartners;
+        e.S.data.partners = { asOf: "2026-08-10", vendors: [{ id: "v-psc", name: "프로에스콤", kind: "보안검색 · 항공경비" }], staff: [
+          { id: "s1", vid: "v-psc", name: "가나다", job: "screen", unit: "검색", team: "A조", pos: "대원", cert: { end: "2026-10-20" }, regs: {} },
+          { id: "s2", vid: "v-psc", name: "라마바", job: "guard", unit: "A반", pos: "대원", regs: {} }] };
+        const before = JSON.stringify(e.S.data.partners);
+        go(e, "partners");
+        ok(q(e, "#pn-add") && q(e, "[data-ps]") && q(e, "#pn-export"), "이관 전: 요원 추가 · 명부 · 내보내기");
+        eq(e.w.SemisEvidence.partners("8.2").ok, true, "이관 전 자격 판정");
+        pub = [PUB_LEDGER, PUB_STAFF]; await reload();
+        ok(P.moved() && K.moved().staff);
+        go(e, "partners");
+        ok(!q(e, "#pn-add") && !q(e, "[data-ps]") && !q(e, "[data-ptab]"), "명부 · 탭 · 요원 추가 없음");
+        ok(!q(e, "#pn-export"), "둘 다 옮긴 뒤 내보내기 단추 없음");
+        ok(!/가나다|라마바/.test(q(e, "#view").textContent), "이름 표시 없음");
+        const link = q(e, '#pn-body a[href$="#/staff"]'); ok(link && link.target === "_blank", "CARES 보안요원 단추");
+        ok(q(e, "[data-pv]") && q(e, "#pn-dadd"), "업체 카드 · 점검 증빙 추가 그대로");
+        eq(JSON.stringify(e.w.SemisEvidence.partners("8.2")), JSON.stringify({ ok: false, text: "CARES 보안요원 명부에서 확인" }));
+        eq(e.w.SemisEvidence.partners("5.2").ok, false); eq(e.w.SemisEvidence.partners("1.3").ok, false);
+        eq(e.w.SemisEvidence.partners("3.1").text, e.w.SemisDocs.evid("partners", "license").text, "문서 증빙 항목은 그대로");
+        e.w.SemisDeep.partners("edu"); go(e, "partners"); ok(q(e, '#pn-body a[href$="#/staff"]'), "교육 이력으로 들어와도 같은 안내");
+        eq(JSON.stringify(e.S.data.partners), before, "H:drive 원자료 손대지 않음");
+        go(e, "scr-equip"); ok(!q(e, "[data-cares-export]"), "검색장비 화면도 내보내기 단추 없음");
+      });
+      await ta("MV05 되돌림: CARES 표시가 없어지면 종전 화면 · 다른 연동 묶음은 pubStats 를 읽지 않음", async () => {
+        const n = mvCalls.length;
+        await K.load(true); eq(mvCalls.length, n, "load() 기본 묶음에 moved 없음");
+        pub = null; await reload();
+        ok(!K.moved().ledger && !K.moved().staff);
+        go(e, "scr-equip"); ok(q(e, "#eq-add") && qa(e, ".eq-tbl [data-eq]").length === 4);
+        go(e, "partners"); ok(q(e, "#pn-add") && q(e, "[data-ps]"));
+        e.w.localStorage.removeItem(K.MOVED_CACHE);
+        ok(!/method:\s*"(PATCH|DELETE|PUT)"/.test(read("js/cares.js")), "쓰기 메서드 없음");
+        ok(read("js/cares.js").indexOf("staffRoster") < 0 && read("js/cares.js").indexOf("equipLedger") < 0, "비공개 컬렉션(명부 · 대장 원본)은 읽지 않음");
+        eq(e.errors.length, 0, e.errors.join(" | ")); e.w.close();
+      });
+      }
+      ok(outer.K !== undefined);
+    }
     t("SC20 jsdom 오류 없음(화물 보안 블록)", () => eq(e.errors.length, 0, e.errors.join(" | ")));
   }
 

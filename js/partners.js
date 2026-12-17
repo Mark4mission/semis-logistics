@@ -1,6 +1,8 @@
 /* 협력사 · 보안요원 — 위탁업체(보안검색 · 항공경비) 요원 편성 · 교육 이력과 업체 증빙.
    SeMIS.data.partners = { asOf, src, vendors[], staff[], moves[], trainees{guard[],screen[]} } — 명단은 공용 DB 에만
-   staff: { id, vid, name, job(screen|guard), unit, team, pos, sup(sup|plan), init · ojt · cert{text,start,end}, regs{연도: 날짜}, note, chk, left } */
+   staff: { id, vid, name, job(screen|guard), unit, team, pos, sup(sup|plan), init · ojt · cert{text,start,end}, regs{연도: 날짜}, note, chk, left }
+   보안요원 이관(2026-12): CARES 에 명부가 생기면(SemisCares.moved().staff) 요원 현황 · 교육 이력을 닫고 업체 · 점검만 남긴다.
+   명부는 지우지 않는다(이관 전 자료). 인원 수는 CARES 에서 받지 않으므로 수검 증빙의 인원 판정은 'CARES 에서 확인'으로 바뀐다. */
 "use strict";
 
 (() => {
@@ -24,6 +26,11 @@
   const dayDiff = (a, b) => Math.round((new Date(b + "T00:00:00Z") - new Date(a + "T00:00:00Z")) / 864e5);
   const shiftY = (iso, n) => { const [y, m, d] = iso.split("-").map(Number); const t = new Date(Date.UTC(y + n, m - 1, d)); if (t.getUTCMonth() !== m - 1) t.setUTCDate(0); return t.toISOString().slice(0, 10); };
   const KR_WIN = 30, SOON = 60, SUSP_M = 6;
+
+  /* 보안요원 명부 원본이 CARES 로 옮겨졌는지 */
+  const K = () => window.SemisCares;
+  const moved = () => !!(K() && K().moved().staff);
+  const MOVED_TEXT = "CARES 보안요원 명부에서 확인";
 
   const JOBS = { screen: "보안검색", guard: "항공경비" };
   const POS_ORDER = { "팀장": 0, "반장": 0, "조장": 1, "대원": 2 };
@@ -159,7 +166,7 @@
         <div class="pn-vh"><h4>${esc(v.name)}</h4>${v.kind ? ui.chip(v.kind, "blue") : ""}${canW ? `<button type="button" class="mt-btn m-ed" data-pv-edit="${esc(v.id)}" aria-label="업체 정보 수정">${icon("notes", 15)}</button>` : ""}</div>
         ${v.svc ? `<p class="pn-vs">${esc(v.svc)}</p>` : ""}
         <dl class="pn-vd">${[["지정 · 인가", v.lic], ["계약", v.contract], ["담당", v.contact], ["비고", v.note]].filter(x => x[1]).map(([k, x]) => `<div><dt>${k}</dt><dd>${esc(x)}</dd></div>`).join("")}</dl>
-        ${v.id === "proscom" || vs.length === 1 ? `<div class="pn-vk"><span>요원 <b class="mono">${staff().length}</b></span><span>최근 점검 <b class="mono">${lastInsp ? esc(dot(lastInsp.date)) : "-"}</b></span></div>` : ""}
+        ${v.id === "proscom" || vs.length === 1 ? `<div class="pn-vk">${moved() ? "" : `<span>요원 <b class="mono">${staff().length}</b></span>`}<span>최근 점검 <b class="mono">${lastInsp ? esc(dot(lastInsp.date)) : "-"}</b></span></div>` : ""}
       </article>`).join("") : ui.empty("등록된 업체가 없습니다.")}
       ${canW ? `<button type="button" class="link-btn pn-vadd m-ed" id="pn-vadd">${icon("plus", 14)}<span>업체 추가</span></button>` : ""}</div>
       ${window.SemisDocs ? SemisDocs.card(MOD, { title: "업체 증빙 문서" }) : ""}`;
@@ -210,7 +217,7 @@
     return { text: s, start, end: isISO(end) ? end : start };
   }
   function personForm(id) {
-    if (!SeMIS.canEdit()) return;
+    if (!SeMIS.canEdit() || moved()) return;
     const s = id ? arr("staff").find(x => x && x.id === id) : null;
     const v = Object.assign({ name: "", job: "screen", unit: "", team: "", pos: "대원", sup: "", init: {}, ojt: {}, cert: {}, regs: {}, note: "", chk: "" }, s || {});
     const ys = Array.from(new Set(years().concat([String(new Date().getFullYear())]))).sort().slice(-3);
@@ -277,7 +284,23 @@
     };
   }
 
+  function movedHTML(canW) {
+    return `<section class="card">${ui.empty("보안요원 명부 · 교육 이력은 CARES에서 관리합니다.",
+      `<a class="btn btn-primary btn-sm" href="${esc(K().STAFF_URL)}" target="_blank" rel="noopener">${icon("external", 16)}<span>CARES 보안요원</span></a>`)}</section>`
+      + vendorHTML(canW);
+  }
+  function exportFile() {
+    if (!SeMIS.isAdmin() || !K()) return;
+    const doc = K().exportDoc(D());
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 1)], { type: "application/json" }));
+    a.download = "hdrive-cares-" + todayISO() + ".json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast("장비 " + doc.equipment.length + "대 · 요원 " + doc.partners.staff.length + "명을 파일로 내보냈습니다.");
+  }
   function bodyHTML(canW) {
+    if (moved()) return movedHTML(canW);
     if (tab === "edu") return `<section class="card">${eduHTML()}</section>`;
     if (tab === "vendor") return vendorHTML(canW);
     return `<section class="card">${staffHTML()}</section>`;
@@ -311,9 +334,23 @@
     const canW = SeMIS.canEdit();
     const t = stats();
     const pv = P();
-    const act = !canW ? "" : tab === "vendor"
+    const mv = moved();
+    const exp = SeMIS.isAdmin() && K() && !(K().moved().ledger && K().moved().staff)
+      ? `<button type="button" class="btn btn-ghost btn-sm ph-rare" id="pn-export">${icon("down", 16)}<span>CARES 이관 파일</span></button>` : "";
+    const act = exp + (!canW ? "" : mv || tab === "vendor"
       ? `<button type="button" class="btn btn-primary btn-sm" id="pn-dadd">${icon("plus", 16)}<span>점검 · 증빙 추가</span></button>`
-      : `<button type="button" class="btn btn-primary btn-sm" id="pn-add">${icon("plus", 16)}<span>요원 추가</span></button>`;
+      : `<button type="button" class="btn btn-primary btn-sm" id="pn-add">${icon("plus", 16)}<span>요원 추가</span></button>`);
+    const after = () => {
+      const ex = $("#pn-export", root); if (ex) ex.onclick = exportFile;
+      const dd0 = $("#pn-dadd", root); if (dd0) dd0.onclick = () => window.SemisDocs && SemisDocs.form("", { mod: MOD, grp: "inspect", org: (vendors()[0] || {}).name || "" });
+      /* 이관 여부가 바뀌면 화면을 다시 그린다 */
+      if (K()) K().load({ parts: ["moved"] }).then(() => { if (moved() !== mv && routeNow() === MOD) SeMIS.renderView(); });
+    };
+    if (mv) {
+      root.innerHTML = ui.head({ title: TITLE, meta: "", actions: act }) + `<div id="pn-body">${bodyHTML(canW)}</div>`;
+      wire(root); after();
+      return;
+    }
     root.innerHTML = ui.head({ title: TITLE, meta: pv.asOf ? "기준 " + dot(pv.asOf) : "", actions: act })
       + ui.stats([
         { label: "보안요원", value: t.all, sub: "검색 " + t.screen + " · 경비 " + t.guard },
@@ -326,19 +363,18 @@
       + `<div id="pn-body">${bodyHTML(canW)}</div>`;
     $$("[data-ptab]", root).forEach(x => x.onclick = () => { tab = x.dataset.ptab; q = ""; SeMIS.renderView(); });
     const ad = $("#pn-add", root); if (ad) ad.onclick = () => personForm("");
-    const dd = $("#pn-dadd", root); if (dd) dd.onclick = () => window.SemisDocs && SemisDocs.form("", { mod: MOD, grp: "inspect", org: (vendors()[0] || {}).name || "" });
-    wire(root);
+    wire(root); after();
   }
 
   SeMIS.registerModule(MOD, {
     title: TITLE,
-    navBadge() { return stats().act || ""; },
+    navBadge() { return moved() ? "" : (stats().act || ""); },
     render
   });
 
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "users", module: MOD,
-    items: () => staff().map(s => ({ title: s.name, sub: [roleOf(s), s.job === "screen" ? s.team : s.unit, s.pos].filter(Boolean).join(" · "),
+    items: () => (moved() ? [] : staff()).map(s => ({ title: s.name, sub: [roleOf(s), s.job === "screen" ? s.team : s.unit, s.pos].filter(Boolean).join(" · "),
       text: [s.name, roleOf(s), s.unit, s.team], route: MOD, pick: () => { tab = "edu"; q = ""; jobF = ""; onlyAct = false; }, focus: SeMIS.seekSel("data-ps", s.id) }))
       .concat(vendors().map(v => ({ title: v.name, sub: v.svc || "협력사", route: MOD, pick: () => { tab = "vendor"; }, focus: SeMIS.seekSel("data-pv", v.id) })))
   });
@@ -347,6 +383,11 @@
   const DOC = (g, days) => (window.SemisDocs ? SemisDocs.evid(MOD, g, days) : { ok: false, text: "" });
   function evidence(mid) {
     const t = stats();
+    /* 이관 뒤 — 인원 · 자격 판정은 CARES 명부가 원본. 문서 증빙 항목은 그대로 */
+    if (moved() && ["3.1", "3.3", "3.4", "3.5", "9.2.1"].indexOf(mid) < 0) {
+      if (mid === "1.3") { const d = DOC("edu", 400); return d.ok ? d : { ok: false, text: MOVED_TEXT }; }
+      return { ok: false, text: MOVED_TEXT };
+    }
     switch (mid) {
       case "3.1": return DOC("license");
       case "3.3": { const d = DOC("inspect", 365); return d.ok ? d : { ok: false, text: "1년 안 점검 기록 없음" }; }
@@ -368,7 +409,7 @@
   window.SemisDeep[MOD] = (sub) => { if (["staff", "edu", "vendor"].indexOf(sub) >= 0) { tab = sub; q = ""; onlyAct = false; } };
 
   window.SemisPartners = {
-    status, chainExp, stats, parseSpan, roleOf, needAct, ST,
+    status, chainExp, stats, parseSpan, roleOf, needAct, ST, moved, exportFile,
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
     getState() { return { tab, q, jobF, onlyAct }; },
     setState(o) { o = o || {}; if (o.tab) tab = o.tab; if (o.q !== undefined) q = String(o.q || ""); if (o.jobF !== undefined) jobF = o.jobF; if (o.onlyAct !== undefined) onlyAct = !!o.onlyAct; }
