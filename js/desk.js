@@ -510,7 +510,7 @@
           D().secCases.push(rec);
         }
         const t = caseTypes().find(x => x.id === a.type);
-        out.push({ k: "case", label: (t ? t.label : "처리") + " · " + dot(a.date) + (rec.ref ? " · " + rec.ref : "") + (merged ? " · 기존 기록에 합침" : ""), route: "sec-cases" });
+        out.push({ k: "case", label: (t ? t.label : "처리") + " · " + dot(a.date) + (rec.ref ? " · " + rec.ref : "") + (merged ? " · 기존 기록에 합침" : ""), route: sp ? "sp-book" : "sec-cases" });
         if (sp && a.sp) {
           let bid = a.sp;
           if (bid === "_new") {

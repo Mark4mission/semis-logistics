@@ -12,7 +12,7 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 
 const ROOT = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/contactin.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/safecheck.js", "js/weekly.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js"];
+const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/sprep.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/contactin.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/safecheck.js", "js/weekly.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js"];
 const ALL_JS = FILES.map(f => read(f)).join("\n;\n");
 const HTML = read("index.html").replace(/<script[\s\S]*?<\/script>/g, "");
 
@@ -541,7 +541,7 @@ function makeServer(opts = {}) {
       eq(m.filter(x => x.type === "board").map(x => x.board + ":" + x.parent).join(","), "B001:hub-bbs,B002:hub-bbs,B003:hub-bbs", "게시판 메뉴");
       ok(m.filter(x => x.type === "group").every(g => e.S.ICONS[g.ico]), "허브 아이콘");
       ok(m.filter(x => x.type === "module" && x.planned).length >= 4, "planned");
-      eq(m.filter(x => x.type === "bundle").map(x => x.id).join(","), "bd-check,bd-audit,bd-edu,bd-contact,bd-regs", "탭 묶음");
+      eq(m.filter(x => x.type === "bundle").map(x => x.id).join(","), "bd-sp,bd-check,bd-audit,bd-edu,bd-contact,bd-regs", "탭 묶음");
       eq(m.filter(x => x.type === "link").length, 5);
     });
     t("C09 실모듈 메뉴(dashboard/schedule/minutes/contacts/settings) 존재 · planned 아님", () => {
@@ -1354,7 +1354,7 @@ function makeServer(opts = {}) {
     const V1 = () => {
       const OLD_PARENT = { inspection: "hub-aud", "daily-safety": "hub-saf", audit: "hub-aud", selfcheck: "hub-aud", training: "hub-aud", dissem: "hub-aud",
         phonebook: "hub-ops", contacts: "hub-ops", crisis: "hub-ops", "reg-sec": "hub-doc", "reg-safety": "hub-doc", "reg-dg": "hub-doc",
-        partners: "hub-ops", contracts: "hub-ops" };
+        partners: "hub-ops", contracts: "hub-ops", "sp-book": "hub-sec", "kc-ra": "hub-sec" };
       const OLD_LABEL = { "hub-ops": "협력 · 비상", "hub-doc": "규정 · 자료", minutes: "회의록 게시판", "scr-status": "화물 보안검색 현황",
         "scr-equip": "검색장비 유지관리", "kc-ra": "상용화주 · RA 관리", contracts: "계약 · 협약 관리", serp: "팀위기대응계획 (SERP)", threat: "테러 위협전화 대응" };
       const seed = makeEnv({ boot: false }).S.defaultMenus().filter(x => x.type !== "bundle");
@@ -1372,11 +1372,12 @@ function makeServer(opts = {}) {
         { id: "my-link", seq: 99, type: "link", label: "내 링크", icon: "🔗", url: "https://example.com/", vis: "all", parent: "hub-home" });
       return seed;
     };
-    t("H02 메뉴 2판 이전: 탭 묶음 5 · 협력사 → 화물 보안 · 계약 → 규정 · 문서 · 새 이름(운영자가 바꾼 이름은 유지) · 현황판 · CAR 삭제 · 숨김 · 사용자 링크 유지 · 멱등", () => {
+    t("H02 메뉴 2판 이전: 탭 묶음 6 · 협력사 → 화물 보안 · 계약 → 규정 · 문서 · 새 이름(운영자가 바꾼 이름은 유지) · 현황판 · CAR 삭제 · 숨김 · 사용자 링크 유지 · 멱등", () => {
       const eM = makeEnv({ preData: { version: 1, menus: V1() } });
       const ms = eM.S.data.menus, mn = (k) => ms.find(x => x.module === k || x.id === k);
-      eq(ms.filter(x => x.type === "bundle").map(x => x.id).sort().join(","), "bd-audit,bd-check,bd-contact,bd-edu,bd-regs");
+      eq(ms.filter(x => x.type === "bundle").map(x => x.id).sort().join(","), "bd-audit,bd-check,bd-contact,bd-edu,bd-regs,bd-sp");
       const kids = (b) => eM.S.sortedMenus().filter(x => x.parent === b).map(x => x.module).join(",");
+      eq(kids("bd-sp"), "sp-book,kc-ra", "특별보안검색 관리 묶음"); eq(mn("bd-sp").parent, "hub-sec");
       eq(kids("bd-check"), "inspection,daily-safety"); eq(kids("bd-audit"), "audit,selfcheck"); eq(kids("bd-edu"), "training,dissem");
       eq(kids("bd-contact"), "phonebook,contacts,crisis"); eq(kids("bd-regs"), "reg-sec,reg-safety,reg-dg");
       eq(mn("partners").parent, "hub-sec"); eq(mn("contracts").parent, "hub-doc");
@@ -1387,13 +1388,37 @@ function makeServer(opts = {}) {
       eq(mn("inspection").tab, "보안 기록부");
       eq(mn("dashboard").mv, 2);
       const order = eM.S.sortedMenus().filter(x => x.parent === "hub-sec" && x.type === "module" && !x.planned).map(x => x.module).join(",");
-      eq(order, "sec-dash,scr-status,us-rescreen,sp-book,scr-equip,sec-cases,kc-ra,partners", "시드 순서");
+      eq(order, "sec-dash,scr-status,us-rescreen,scr-equip,sec-cases,partners", "시드 순서");
+      ok(mn("us-rescreen").seq < mn("bd-sp").seq && mn("bd-sp").seq < mn("scr-equip").seq, "묶음 자리 = 미주행 재보안검색 다음");
       eq(eM.S.normalizeData(), false, "멱등");
       /* 옛 화면이 묶음 소속을 풀어 저장해도 다음 정규화가 제자리로 */
       ["phonebook", "contacts", "inspection"].forEach(k => { mn(k).parent = null; });
       eM.S.normalizeData();
       eq(mn("phonebook").parent, "bd-contact"); eq(mn("inspection").parent, "bd-check");
       eM.w.close();
+    });
+    t("H02b 특별보안검색 관리 묶음(운영 메뉴에 한 번): 특별보안검색 자리에 묶음 · 상용화주 · RA 는 탭으로 · 운영자 이름 · 공개 범위 유지 · 다른 허브로 옮긴 메뉴 · 다른 묶음 안이면 그대로 · 멱등 · 지운 묶음은 다시 만들지 않음", () => {
+      const V2 = (fix) => {
+        const seed = makeEnv({ boot: false }).S.defaultMenus().filter(x => x.id !== "bd-sp");
+        seed.forEach(x => { if (x.module === "sp-book" || x.module === "kc-ra") { x.parent = "hub-sec"; delete x.tab; } if (x.module === "dashboard") x.bv = 1; });
+        if (fix) fix((k) => seed.find(x => x.module === k || x.id === k));
+        return seed;
+      };
+      const env = (fix) => {
+        const e2 = makeEnv({ preData: { version: 1, menus: V2(fix) } }); const ms = e2.S.data.menus;
+        return { e: e2, mn: (k) => ms.find(x => x.module === k || x.id === k), kids: (b) => e2.S.sortedMenus().filter(x => x.parent === b && !x.planned).map(x => x.module || x.id).join(",") };
+      };
+      const a = env((f) => { f("kc-ra").vis = "mgr"; f("kc-ra").label = "상용화주"; });
+      ok(a.mn("bd-sp") && a.mn("bd-sp").type === "bundle" && a.mn("bd-sp").parent === "hub-sec" && a.mn("bd-sp").label === "특별보안검색 관리", "묶음");
+      eq(a.kids("bd-sp"), "sp-book,kc-ra"); eq(a.kids("hub-sec"), "sec-dash,scr-status,us-rescreen,bd-sp,scr-equip,sec-cases,partners", "특별보안검색 자리");
+      eq(a.mn("sp-book").tab + "|" + a.mn("kc-ra").tab, "예약 · 활동보고서|상용화주 · RA"); eq(a.mn("kc-ra").vis + "|" + a.mn("kc-ra").label, "mgr|상용화주", "운영자 값 유지");
+      eq(a.mn("dashboard").sv, 1); eq(a.e.S.normalizeData(), false, "멱등"); a.e.w.close();
+      const b = env((f) => { f("kc-ra").parent = "hub-doc"; });
+      eq(b.kids("bd-sp"), "sp-book", "다른 허브로 옮긴 상용화주 · RA 는 그대로"); eq(b.mn("kc-ra").parent, "hub-doc"); b.e.w.close();
+      const c = env((f) => { f("sp-book").parent = "bd-regs"; });
+      ok(!c.mn("bd-sp") && c.mn("sp-book").parent === "bd-regs" && c.mn("kc-ra").parent === "hub-sec", "다른 묶음 안이면 건드리지 않음"); c.e.w.close();
+      const d = env((f) => { f("dashboard").sv = 1; });
+      ok(!d.mn("bd-sp") && d.mn("sp-book").parent === "hub-sec", "한 번 한 뒤에는(묶음을 지웠어도) 다시 만들지 않음"); d.e.w.close();
     });
     t("H03 탭 묶음 삭제(설정) → 안의 메뉴는 허브로 · 보이는 화면이 하나면 탭 줄 없음", () => {
       const eB = makeEnv(); loginAs(eB, "admin");
@@ -2900,7 +2925,7 @@ function makeServer(opts = {}) {
       const rowIds = P.rows.map(r => Object.keys(r).map(Number).sort((a, b) => a - b).map(k => k + ":" + r[k].e.id).join(" "));
       eq(rowIds[0], Array.from({ length: 12 }, (_, i) => (i + 1) + ":chk").join(" "), "매주 = 첫 줄");
       ok(rowIds.some(r => ["3:q1", "6:q1", "9:q1", "12:q1", "7:y1", "8:y2", "10:y3"].every(x => r.split(" ").indexOf(x) >= 0)), "달이 겹치지 않으면 한 줄(위험성평가 시작 · 계속 · 종료 포함): " + rowIds.join(" / "));
-      ok(!rowIds.some(r => /np/.test(r)), "연간계획 아닌 일정 제외");
+      ok(!rowIds.some(r => r.split(" ").some(x => /:np$/.test(x))), "연간계획 아닌 일정 제외");
       const html = C2.planHTML(2027);
       ok(/size:A4 landscape/.test(html) && /ICNKF 2027년 월간 안전 · 보안 업무 일정/.test(html), "A4 가로 · 제목");
       eq((html.match(/<small>매주 월<\/small>/g) || []).length, 12, "매주 = '매주 월'");
@@ -3698,6 +3723,20 @@ function makeServer(opts = {}) {
       ok(over.indexOf("0.113") >= 0, "HCHO > 0.1 (권장값)");
       eq(qa(e, ".env-tbl td.env-off").length, 8, "검색실 오프라인 — 8개 지표 모두 —");
       ok(q(e, ".env-cond .badge"));
+    });
+    t("SC07b 확인할 일 · 점검 기록: 급한 순(고장 → 센서 · 환경 → 점검) · 고장 장비는 일일점검 대상 제외 · 주기 넘긴 주간점검 · 오늘 기록 표 · 불량 · 주의만 보기", () => {
+      const SN = e.w.SemisScreen;
+      const all = SN.todoItems(SN.summary()), its = all.filter(x => x.k !== "cond");
+      eq(its.map(x => x.k).join(","), "fault,off,env,env,daily,weekly");
+      ok(/3호기/.test(its[0].text) && /모니터 글자 깨짐/.test(its[0].text) && its[0].repair === "r-act", "고장 = 장비 · 증상");
+      const dl = its.find(x => x.k === "daily"); eq(dl.text + "|" + dl.sub, "오늘 점검 전 1대|X-ray 2호기", "수리 중인 장비는 대상에서 뺌");
+      const wk = its.find(x => x.k === "weekly"); ok(/경과 1대/.test(wk.text) && wk.sub === "X-ray 1호기", "주간 26일 경과");
+      eq(qa(e, ".scr-todo .scr-td-row").length, all.length, "화면 줄 수"); ok(q(e, '.scr-todo button.scr-td-row[data-repair="r-act"]'), "고장 줄 = 상세로");
+      eq(q(e, ".scr-todo .dc-meta b").textContent, String(all.length));
+      const lg = SN.logRows(); eq(lg.today.length + "|" + lg.issue.length, "7|1", "오늘 7건 · 불량 1건");
+      eq(qa(e, ".scr-log-tbl tbody tr").length, 7); ok(/불량 1/.test(q(e, '.scr-log-tbl tr[data-unit="e1"]').textContent), "불량 표시");
+      q(e, '[data-scr-log="issue"]').click(); eq(qa(e, ".scr-log-tbl tbody tr").map(tr => tr.dataset.unit).join(), "e1", "불량 · 주의만");
+      q(e, '[data-scr-log="today"]').click(); eq(qa(e, ".scr-log-tbl tbody tr").length, 7);
     });
     t("SC08 최근 고장 → 상세: 처리 단계 · 원인 · 부품", () => {
       qa(e, ".scr-faults [data-repair]").find(b => b.dataset.repair === "r-old").click();
@@ -11063,7 +11102,7 @@ function makeServer(opts = {}) {
       go(e, "contracts"); ok(qa(e, "[data-kt]").length >= 2 || qa(e, "tr").length > 2, "목록");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
-    await ta("TA05 보안 처리 대장: 6.3.1 = 1년 안 특별보안검색 모두 보고서 첨부 · 유형 걸러 보기", () => {
+    await ta("TA05 보안 처리 대장: 6.3.1 = 1년 안 특별보안검색 모두 보고서 첨부 · 특별보안검색 기록은 활동보고서 탭으로", () => {
       const e = makeEnv(); loginAs(e, "hq");
       const SC = e.w.SemisCases; SC.setToday("2026-10-08");
       e.S.data.secCases = [{ id: "a", type: "special", date: "2026-09-07", ref: "994-00000001", files: [F("r.pdf")] },
@@ -11072,7 +11111,47 @@ function makeServer(opts = {}) {
       e.S.data.secCases[1].files = [F("r2.pdf")];
       eq(e.w.SemisEvidence["sec-cases"]("6.3.1").ok, true);
       eq(e.w.SemisEvidence["sec-cases"]("9.13").ok, false, "사례 · 절차 없음");
-      go(e, "sec-cases"); ok(qa(e, "[data-sc]").length === 2, "2건");
+      eq(JSON.stringify(e.w.SemisEvidence["sp-book"]("6.3.1")), JSON.stringify(e.w.SemisEvidence["sec-cases"]("6.3.1")), "특별보안검색 화면 증빙 = 같은 판정");
+      ok(e.w.SemisAudit.linksOf({ mid: "6.3.1" }).indexOf("sp-book:rep") >= 0 && e.w.SemisAudit.linksOf({ mid: "6.3" }).indexOf("sp-book:rep") >= 0, "6.3 · 6.3.1 → 활동보고서 탭");
+      e.w.SemisSpBook.setToday("2026-10-08");
+      go(e, "sec-cases"); eq(qa(e, "[data-sc]").length, 0, "특별보안검색 기록은 대장 표에 없음"); eq(q(e, '[data-scgo="rep"] b').textContent, "2", "활동보고서 바로 가기");
+      q(e, '[data-scgo="rep"]').click(); e.S.renderView();
+      eq(e.w.location.hash, "#/sp-book"); ok(q(e, '#sp-vt-rep[aria-selected="true"]'), "활동보고서 탭"); eq(qa(e, "[data-spr]").length, 2, "2건");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+    await ta("TA13 상용화주 · RA: 묶음 탭 · 구분 거르기 · 월별 통계 연도 나눔 · 월 입력(합계 자동 · 같은 월 막음 · 수정 · 삭제) · 빈 통계에도 입력 단추 · 기준일 자동", () => {
+      const e = makeEnv(); loginAs(e, "hq");
+      const KC = e.w.SemisKcra; KC.setToday("2026-12-10"); KC.setState({ kindF: "", statY: "" });
+      e.S.data.kcra = { asOf: "2026-09-17", list: [{ id: "k1", name: "가나물류", kind: "상용화주" }, { id: "k2", name: "다라항공화물", kind: "RA" }],
+        stats: { title: "2026 상용화주 반입 차량 (월별)", unit: "대", cols: ["KJ", "TK", "합계"], rows: [{ m: "2025-12", v: [10, 5, 15] }, { m: "2026-01", v: [20, 10, 30] }, { m: "2026-02", v: [30, 20, 50] }] } };
+      const R = () => e.S.data.kcra.stats.rows;
+      go(e, "kc-ra");
+      eq(q(e, "#subtabs .sbt-name").textContent, "특별보안검색 관리"); eq(q(e, "#subtabs .sbt-tab.on").dataset.route, "kc-ra", "묶음 탭");
+      eq(qa(e, ".stat-row .stat-label")[0].textContent + "=" + qa(e, ".stat-row .stat-value")[0].textContent, "상용화주 · RA=2");
+      eq(qa(e, "[data-kck]").map(b => b.textContent.replace(/\s+/g, "")).join(","), "전체2,상용화주1,RA1", "구분 거르기");
+      q(e, '[data-kck="RA"]').click(); eq(qa(e, "[data-kc]").map(tr => tr.dataset.kc).join(), "k2"); q(e, '[data-kck=""]').click(); eq(qa(e, "[data-kc]").length, 2);
+      eq(qa(e, "[data-kcy]").map(b => b.dataset.kcy + ":" + b.getAttribute("aria-pressed")).join(","), "2026:true,2025:false", "연도 = 최근 먼저");
+      eq(qa(e, "#kc-stats tbody tr").map(tr => tr.dataset.kcm).join(","), "2026-01,2026-02"); ok(/2026 상용화주/.test(q(e, "#kc-stats .card-title").textContent));
+      eq(qa(e, ".stat-row .stat-value")[3].textContent, "40", "월 평균 = 보는 연도(2026) 2개월");
+      q(e, '[data-kcy="2025"]').click(); eq(qa(e, "#kc-stats tbody tr").length, 1); ok(/2025 상용화주/.test(q(e, "#kc-stats .card-title").textContent), "제목 연도");
+      q(e, '[data-kcy="2026"]').click();
+      const set = (id, v) => { const el = q(e, id); el.value = v; el.dispatchEvent(new e.w.Event("input", { bubbles: true })); };
+      q(e, "#kc-sadd").click();
+      eq(q(e, "#ks-y").value + "-" + q(e, "#ks-m").value, "2026-03", "다음에 넣을 월"); ok(q(e, "#ks-v0") && q(e, "#ks-v1") && !q(e, "#ks-v2"), "합계 칸은 입력 없음");
+      clickOk(e); eq(R().length, 3, "수치 없이는 저장 안 함");
+      set("#ks-v0", "40"); set("#ks-v1", "25"); eq(q(e, "#ks-sum").textContent, "합계 65 대");
+      clickOk(e);
+      eq(JSON.stringify(R()[3]), '{"m":"2026-03","v":[40,25,65]}'); eq(e.S.data.kcra.asOf, "2026-12-10", "기준일 = 저장한 날"); ok(/26\.12\.10/.test(q(e, ".page-meta").textContent), "머리말 기준일");
+      q(e, "#kc-sadd").click(); eq(q(e, "#ks-m").value, "04"); q(e, "#ks-m").value = "03"; set("#ks-v0", "1"); clickOk(e);
+      eq(R().length, 4, "같은 월은 새로 넣지 않음"); e.S.closeModal();
+      q(e, '[data-kcm="2026-03"]').click(); ok(q(e, "#ks-y").disabled && q(e, "#ks-m").disabled && q(e, "#ks-v0").value === "40", "수정 = 월 고정 · 값 채움"); set("#ks-v1", "30"); clickOk(e);
+      eq(R().find(r => r.m === "2026-03").v.join(","), "40,30,70", "수정 · 합계 다시 셈");
+      q(e, '[data-kcm="2026-03"]').click(); q(e, '#modal-box [data-act="del"]').click(); clickOk(e);
+      eq(R().map(r => r.m).join(","), "2025-12,2026-01,2026-02", "삭제");
+      e.S.data.kcra.stats.rows = []; go(e, "kc-ra"); ok(q(e, "#kc-sadd") && !q(e, "#kc-stats table"), "빈 통계 = 입력 단추만");
+      q(e, "#kc-sadd").click(); eq(q(e, "#ks-y").value + "-" + q(e, "#ks-m").value, "2026-12", "첫 달 = 이번 달"); e.S.closeModal();
+      e.S.data.kcra.asOf = "2026-01-01"; q(e, "#kc-add").click(); ok(/업체 추가/.test(q(e, "#modal-box h3").textContent)); q(e, "#kf-name").value = "마바로지스"; q(e, "#kf-kind").value = "RA"; clickOk(e);
+      eq(e.S.data.kcra.list.length + "|" + e.S.data.kcra.asOf, "3|2026-12-10", "업체 저장 = 기준일 갱신");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
     await ta("TA06 전파교육: 건 × 파트 이행표 · 협력사 이행 · 증빙 2.2(보안등급) · 2.6(보고체계)", () => {
@@ -11219,7 +11298,7 @@ function makeServer(opts = {}) {
     });
     t("TA09 화면 위계: 새 화면 머리말 강조 버튼 ≤ 1 · 관리 동작은 글자 버튼 · 버튼에 그림 문자 없음 · SeMIS.user 는 값(함수 아님)", () => {
       const e = makeEnv(); loginAs(e, "admin");
-      ["partners", "contracts", "kc-ra", "sec-cases", "dissem", "inspection", "reg-sec", "training", "crisis", "phonebook", "minutes"].forEach(r => {
+      ["partners", "contracts", "kc-ra", "sec-cases", "sp-book", "scr-status", "dissem", "inspection", "reg-sec", "training", "crisis", "phonebook", "minutes"].forEach(r => {
         go(e, r);
         ok(qa(e, "#view .page-head .btn-primary").length <= 1, r + " 강조 버튼");
         ok(!qa(e, "#view button").some(b => /\p{Extended_Pictographic}/u.test(b.textContent) && !b.querySelector(".mn-fi-ico")), r + " 그림 문자 버튼(회의록 폴더 아이콘은 사용자가 고르는 값)");
@@ -11230,7 +11309,7 @@ function makeServer(opts = {}) {
       e.w.close();
     });
     t("TA10 위생: 새 모듈 코드에 명단 · 운송장 · 업체 실데이터 없음 · docs-ssi · contracts 폴더는 hq 열람", () => {
-      ["js/docshelf.js", "js/partners.js", "js/contracts.js", "js/kcra.js", "js/seccases.js", "js/dissem.js", "js/scrstats.js"].forEach(f => {
+      ["js/docshelf.js", "js/partners.js", "js/contracts.js", "js/kcra.js", "js/seccases.js", "js/sprep.js", "js/dissem.js", "js/scrstats.js"].forEach(f => {
         const s = read(f);
         ok(!/\b\d{3}-\d{4}\s?\d{4}\b|\b\d{3}-\d{8}\b/.test(s), f + " 운송장 번호");
         ok(!/\["[가-힣]{3}",\s*"[가-힣]{3}",\s*"[가-힣]{3}"/.test(s), f + " 이름 목록(세 글자 이름 나열)");
@@ -11274,8 +11353,11 @@ function makeServer(opts = {}) {
 
     t("SB02 화면: 화물 보안 허브 · 주 단추 하나 · 지표 · 예정(지남 · 날짜순) · 올해 월별 막대 · 상태 · 월 거르기 · 검색칸 유지 · manager 는 보기만", () => {
       const e = sbEnv();
-      const mn = e.S.menuForModule("sp-book"); ok(mn && mn.parent === "hub-sec" && mn.vis === "mgr", "메뉴");
+      const mn = e.S.menuForModule("sp-book"); ok(mn && mn.parent === "bd-sp" && mn.vis === "mgr" && e.S.menuForModule("kc-ra").parent === "bd-sp", "메뉴 = 특별보안검색 관리 묶음");
       go(e, "sp-book");
+      eq(q(e, "#view").getAttribute("data-hub"), "hub-sec", "화물 보안 허브");
+      eq(q(e, "#subtabs .sbt-name").textContent + ":" + qa(e, "#subtabs .sbt-tab").map(b => b.dataset.route).join(","), "특별보안검색 관리:sp-book,kc-ra", "묶음 탭");
+      eq(qa(e, "[data-spv]").map(b => b.dataset.spv + "=" + b.getAttribute("aria-selected")).join(","), "book=true,rep=false,docs=false", "보기 탭");
       eq(qa(e, ".page-head .btn-primary").length, 1, "주 단추 하나"); ok(q(e, "#sp-add") && q(e, "#sp-out"), "등록 · 보고서");
       ok(q(e, ".page-head [data-print-btn]"), "인쇄 단추");
       const sv = qa(e, ".stat-row .stat-value").map(x => x.textContent);
@@ -11297,6 +11379,7 @@ function makeServer(opts = {}) {
       eq(e.w.SemisSpBook.stats().up, 1, "메뉴 숫자 = 오늘 이후 예정");
       const m = sbEnv("manager"); go(m, "sp-book");
       ok(!q(m, "#sp-add") && q(m, "#sp-out"), "manager: 등록 없음 · 보고서는 있음");
+      ok(q(m, "#subtabs").hidden, "상용화주 · RA 를 볼 수 없는 계정 = 묶음 탭 줄 없음");
       q(m, '[data-sp="r5"]').click(); ok(!q(m, '#modal-box [data-act="edit"]') && !q(m, '#modal-box [data-act="done"]'), "manager 보기만");
       eq(e.errors.length + m.errors.length, 0, e.errors.concat(m.errors).join("|")); e.w.close(); m.w.close();
     });
@@ -11406,9 +11489,14 @@ function makeServer(opts = {}) {
       e.S.data.secCases = [{ id: "a", type: "special", date: "2026-11-02", ref: "000-0000-0005", files: [] }, { id: "b", type: "special", date: "2026-11-02", ref: "000 00000005", files: [] },
                            { id: "c", type: "dip", date: "2026-11-02", ref: "000-00000005", files: [] }];
       eq(Array.from(C.dupIds()).sort().join(","), "a,b", "유형이 다르면 따로");
+      B.setState({ view: "rep", yearF: "", rq: "", rF: "" }); go(e, "sp-book");
+      eq(qa(e, "[data-spr]").filter(tr => /중복 의심/.test(tr.textContent)).map(tr => tr.dataset.spr).sort().join(","), "a,b", "활동보고서 탭 중복 의심");
+      const rqi = q(e, "#sp-rq"); rqi.value = "00000000005"; rqi.dispatchEvent(new e.w.Event("input", { bubbles: true }));
+      ok(q(e, "#sp-rq") === rqi, "검색칸 그대로"); eq(qa(e, "[data-spr]").length, 2, "하이픈 · 띄어쓰기 없이 운송장 검색");
+      e.S.data.secCases.push({ id: "d", type: "dip", date: "2026-11-02", ref: "000 0000 0005", files: [] });
       C.setState({ typeF: "", yearF: "", q: "" }); go(e, "sec-cases");
-      eq(qa(e, "[data-sc]").filter(tr => /중복 의심/.test(tr.textContent)).length, 2);
-      const sq = q(e, "#sx-q"); sq.value = "00000000005"; sq.dispatchEvent(new e.w.Event("input", { bubbles: true })); eq(qa(e, "[data-sc]").length, 3, "하이픈 · 띄어쓰기 없이 운송장 검색");
+      eq(qa(e, "[data-sc]").filter(tr => /중복 의심/.test(tr.textContent)).map(tr => tr.dataset.sc).sort().join(","), "c,d", "보안 처리 대장(같은 유형)");
+      const sq = q(e, "#sx-q"); sq.value = "00000000005"; sq.dispatchEvent(new e.w.Event("input", { bubbles: true })); eq(qa(e, "[data-sc]").length, 2, "특별보안검색 기록은 대장 검색에 없음");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
@@ -11510,13 +11598,21 @@ function makeServer(opts = {}) {
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
-    t("SB11 보안 처리 대장: 특별보안검색 칸(ICN 출발 · 도착 · 구성 서류 · 이을 예약) · 유형 바꾸면 숨김 · 저장 · 빠진 서류 표시 · 보기 창 예약 연결 · 특별보안검색으로 이동", () => {
-      const e = lkEnv(); const C = e.w.SemisCases; C.setState({ typeF: "", yearF: "", q: "" }); go(e, "sec-cases");
-      const row = (id) => q(e, '[data-sc="' + id + '"]');
-      ok(/필증 없음/.test(row("c2").textContent) && !/없음/.test(row("c1").querySelectorAll("td")[8].textContent.replace("없음", "")), "빠진 서류만 표시");
+    t("SB11 활동보고서 탭: 표(구성 서류 · 예약 칸 · 거르기) · 기록 창의 특별보안검색 칸(ICN 출발 · 도착 · 구성 서류 · 이을 예약) · 유형 바꾸면 숨김 · 저장 · 보기 창 예약 연결 · 예약 보기", () => {
+      const e = lkEnv(); const C = e.w.SemisCases, B = e.w.SemisSpBook;
+      const rep = () => { B.setState({ view: "rep", yearF: "", rq: "", rF: "" }); go(e, "sp-book"); };
+      rep();
+      const row = (id) => q(e, '[data-spr="' + id + '"]');
+      const cell = (id, i) => row(id).querySelectorAll("td")[i].textContent.replace(/\s+/g, " ").trim();
+      eq(qa(e, "[data-spr]").map(tr => tr.dataset.spr).join(","), "c2,c1,c3,c9", "특별보안검색 기록만 · 최근 먼저");
+      eq([cell("c2", 6), cell("c1", 6), cell("c3", 6)].join("|"), "필증 없음|갖춤|미확인", "구성 서류 칸");
+      eq([cell("c1", 7), cell("c2", 7), cell("c3", 7)].join("|"), "완료 자동|미완료 자동|미연결", "예약 칸");
+      eq(qa(e, "[data-sprf] b").map(b => b.textContent).join(","), "4,1,1", "전체 · 서류 미비 · 예약 미연결");
+      q(e, '[data-sprf="nolink"]').click(); eq(qa(e, "[data-spr]").map(tr => tr.dataset.spr).join(","), "c3"); q(e, '[data-sprf="miss"]').click(); eq(qa(e, "[data-spr]").map(tr => tr.dataset.spr).join(","), "c2");
+      q(e, '[data-sprf=""]').click(); q(e, '[data-spy="2025"]').click(); eq(qa(e, "[data-spr]").map(tr => tr.dataset.spr).join(","), "c9", "연도"); q(e, '[data-spy=""]').click();
       row("c2").click(); ok(/구성 서류/.test(q(e, "#modal-box").textContent) && /자동 연결/.test(q(e, "#modal-box").textContent) && /미완료/.test(q(e, "#modal-box").textContent), "보기 창 예약 · 상태");
-      q(e, '#modal-box [data-act="spgo"]').click(); eq(e.w.location.hash, "#/sp-book", "특별보안검색으로");
-      closeAll(e); go(e, "sec-cases");
+      q(e, '#modal-box [data-act="spgo"]').click(); eq(e.w.location.hash, "#/sp-book"); ok(q(e, '#sp-vt-book[aria-selected="true"]') && q(e, "#sp-card"), "예약 보기 = 검색 대장 탭");
+      closeAll(e); rep();
       row("c3").click(); q(e, '#modal-box [data-act="edit"]').click();
       ok(!q(e, "#sf-sp").hidden && q(e, "#sf-dep") && q(e, "#sf-d-exp") && q(e, "#sf-spb"), "특별보안검색 칸");
       const ty = q(e, "#sf-type"); ty.value = "dip"; ty.dispatchEvent(new e.w.Event("change")); ok(q(e, "#sf-sp").hidden, "유형 바꾸면 숨김");
@@ -11534,6 +11630,56 @@ function makeServer(opts = {}) {
       C.edit("c3"); q(e, "#sf-spb").value = "_new"; const n0 = e.S.data.spBook.length; clickOk(e);
       eq(e.S.data.spBook.length, n0 + 1); eq(e.w.SemisSpBook.est(e.S.data.spBook[n0]), "done", "새 예약 + 서류 3종 = 완료");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("SB15 통합 화면: 보기 탭(검색 대장 · 활동보고서 · 문서) · 화살표 키 · 예약에서 활동보고서 등록(그 예약에 연결) · 탭의 등록 단추 · 문서 탭 = 보안 처리 대장 문서함의 특별보안검색 묶음 함께 · 보안 처리 대장은 특별보안검색 제외 + 바로 가기 · 화면:탭 주소 · 통합 검색 · manager 는 보기만", () => {
+      const e = lkEnv(); const B = e.w.SemisSpBook, C = e.w.SemisCases, D = e.S.data;
+      C.setToday("2026-12-09");
+      const FX = (n) => ({ name: n, size: 10, url: "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/public/semis-logi-files/docs/x_" + n });
+      D.docs = [{ id: "dx1", mod: "sec-cases", grp: "special", title: "특별검색 기준 문서", date: "2026-03-01", files: [FX("a.pdf")] },
+                { id: "dx2", mod: "sec-cases", grp: "proc", title: "다른 묶음 문서", date: "2026-03-01", files: [FX("b.pdf")] }];
+      go(e, "sp-book");
+      eq(qa(e, "[data-spv]").map(b => b.dataset.spv + ":" + b.querySelector("b").textContent).join(","), "book:5,rep:4,docs:1", "탭 · 건수");
+      ok(q(e, "#sp-card") && !q(e, "#sp-rcard"), "기본 = 검색 대장");
+      q(e, '[data-spv="rep"]').click();
+      ok(q(e, "#sp-rcard") && !q(e, "#sp-card") && q(e, '#sp-vt-rep[aria-selected="true"]') && q(e, "#sp-pane").getAttribute("aria-labelledby") === "sp-vt-rep", "활동보고서 탭");
+      eq(qa(e, ".sp-rtbl thead th").length, 9); eq(qa(e, "[data-spr]").map(tr => tr.dataset.spr).join(","), "c2,c1,c3", "보는 연도(2026)만");
+      q(e, "#sp-vt-rep").dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      ok(q(e, '#sp-vt-docs[aria-selected="true"]') && e.w.document.activeElement === q(e, "#sp-vt-docs"), "화살표 키 → 문서 탭 · 초점");
+      const dk = q(e, '[data-dk-card="sp-book"]');
+      ok(dk && dk.querySelector('[data-dk-also="sec-cases"]') && /특별검색 기준 문서/.test(dk.textContent) && !/다른 묶음 문서/.test(dk.textContent), "보안 처리 대장 문서함의 특별보안검색 묶음만 함께");
+      q(e, "#sp-vt-docs").dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+      ok(q(e, '#sp-vt-book[aria-selected="true"]'), "Home → 검색 대장");
+      /* 예약에서 활동보고서 등록 */
+      q(e, '.sp-tbl tr[data-sp="b1"]').click(); ok(!q(e, '#modal-box [data-act="radd"]'), "보고서가 이어진 예약에는 등록 단추 없음"); closeAll(e);
+      q(e, '.sp-tbl tr[data-sp="b4"]').click(); q(e, '#modal-box [data-act="radd"]').click();
+      ok(/활동보고서 등록/.test(q(e, "#modal-box h3").textContent) && q(e, "#sf-type").value === "special" && !q(e, "#sf-sp").hidden, "기록 창 = 유형 특별보안검색");
+      eq([q(e, "#sf-date").value, q(e, "#sf-ref").value, q(e, "#sf-flight").value, q(e, "#sf-uld").value, q(e, "#sf-agent").value, q(e, "#sf-spb").value].join("|"), "2026-12-14|000-33333331|KJ385|RKN 2|EIK|b4", "예약 내용 채움 · 그 예약 고름");
+      const n0 = D.secCases.length; clickOk(e);
+      eq(D.secCases.length, n0 + 1); const nc = D.secCases[D.secCases.length - 1];
+      eq(nc.type + "|" + nc.sp + "|" + B.linkOf(nc.id).bid, "special|b4|b4", "저장 = 그 예약에 연결"); ok(!B.linkOf(nc.id).auto, "사람이 고른 연결");
+      q(e, '.sp-tbl tr[data-sp="b4"]').click(); ok(!q(e, '#modal-box [data-act="radd"]'), "이어진 뒤에는 등록 단추 없음"); closeAll(e);
+      /* 활동보고서 탭의 등록 단추 */
+      q(e, '[data-spv="rep"]').click(); ok(q(e, '[data-spr="' + nc.id + '"]') && qa(e, "[data-spr]").length === 4, "새 보고서가 탭에");
+      q(e, "#sp-radd").click(); ok(/활동보고서 등록/.test(q(e, "#modal-box h3").textContent) && q(e, "#sf-type").value === "special" && q(e, "#sf-spb").value === "", "탭의 등록 단추 = 빈 활동보고서(예약은 자동으로 찾기)"); closeAll(e);
+      /* 보안 처리 대장 — 특별보안검색 기록은 없고 바로 가기 */
+      C.setState({ typeF: "", yearF: "", q: "" }); go(e, "sec-cases");
+      eq(qa(e, "[data-sc]").map(tr => tr.dataset.sc).join(","), "cd", "특별보안검색 제외"); ok(!q(e, '[data-sct="special"]') && qa(e, "[data-sct]").length >= 3, "유형 칩에 없음");
+      eq(q(e, '[data-scgo="rep"] b').textContent, "5", "활동보고서 건수"); eq(C.stats().all + "|" + C.stats().special, "1|4", "지표 = 대장 기록만 · 올해 활동보고서");
+      q(e, "#sx-add").click(); ok(q(e, "#sf-type").value !== "special" && /기록 추가/.test(q(e, "#modal-box h3").textContent), "대장의 기록 추가 = 특별보안검색이 아닌 유형부터"); closeAll(e);
+      q(e, '[data-scgo="rep"]').click(); e.S.renderView();
+      eq(e.w.location.hash, "#/sp-book"); ok(q(e, '#sp-vt-rep[aria-selected="true"]'), "바로 가기 → 활동보고서 탭");
+      /* 화면:탭 주소(수검 체크리스트 · 검색) */
+      e.w.SemisDeep["sp-book"]("docs"); go(e, "sp-book"); ok(q(e, '[data-dk-card="sp-book"]'), "sp-book:docs");
+      e.w.SemisDeep["sp-book"]("rep"); go(e, "sp-book"); ok(q(e, "#sp-rcard"), "sp-book:rep");
+      e.w.SemisDeep["sp-book"](""); go(e, "sp-book"); ok(q(e, "#sp-card"), "기본");
+      const sr = e.w.SemisSearch.search("000-12945675");
+      ok(sr.some(x => x.group === "특별보안검색 활동보고서") && !sr.some(x => x.group === "보안 처리 대장"), "통합 검색 = 활동보고서로");
+      const m = lkEnv("manager"); m.w.SemisSpBook.setState({ view: "rep", yearF: "" }); go(m, "sp-book");
+      ok(q(m, "#sp-rcard") && !q(m, "#sp-radd"), "manager: 등록 단추 없음");
+      q(m, '[data-spr="c2"]').click(); ok(/구성 서류/.test(q(m, "#modal-box").textContent) && !q(m, '#modal-box [data-act="edit"]') && !q(m, '#modal-box [data-act="relink"]'), "manager 보기만"); m.S.closeModal();
+      q(m, '[data-spv="book"]').click(); q(m, '.sp-tbl tr[data-sp="b4"]').click(); ok(!q(m, '#modal-box [data-act="radd"]'), "manager: 예약에서 등록 없음"); m.S.closeModal();
+      eq(e.errors.length + m.errors.length, 0, e.errors.concat(m.errors).join("|")); e.w.close(); m.w.close();
     });
 
     t("SB12 일정 마침: 그 날 특별보안검색 일정(반복 · 청구 · 회의 제외) · 하나면 그것 · 여럿이면 출발 시각 → 대리점 이름(별칭) · 다른 대리점 이름 일정 제외 · 완료일 때만 · 연결 창 · 후보 연결 · 완료 입력 · 보안 처리 대장 저장", () => {
@@ -11711,7 +11857,7 @@ function makeServer(opts = {}) {
     t("SB06 서버 · 범위 · 위생: 권한표 spBook(2,3) · 메뉴 범위 · 검색 · 코드에 운송장 · 화주 실데이터 없음", () => {
       eq(ACL.spBook.join(","), "2,3");
       eq(JSON.stringify(SCOPE.MAP["sp-book"].own), '["spBook","docs"]');
-      const src = read("js/spbook.js");
+      const src = read("js/spbook.js") + read("js/sprep.js");
       ok(!/\b\d{3}-\d{4}\s?\d{4}\b|\b\d{3}-\d{8}\b/.test(src), "운송장 번호");
       ok(!/셀트리온|삼성바이오|대웅|유한|한미약품|SK바이오|에스케이바이오|에스케이플라즈마/.test(src), "화주 이름");
       const e = sbEnv();
@@ -13355,6 +13501,7 @@ function makeServer(opts = {}) {
       const nb = D.spBook.find(x => x.id === D.secCases[0].sp);
       ok(nb && nb.date === "2026-10-02" && nb.status === "plan" && nb.note === "활동보고서로 등록", "맞는 예약이 없으면 보고서로 새 예약(서류 미확인 = 예정)");
       eq(out.length, 8, "요약 8(특별보안검색 포함)"); ok(out.some(x => x.k === "sp" && x.route === "sp-book"), "특별보안검색 바로 가기");
+      ok(out.some(x => x.k === "case" && x.route === "sp-book"), "특별보안검색 보고서 = 특별보안검색 화면으로");
     });
 
     await ta("DK18 특별보안검색 보고서: 구성 서류 판독 · ICN 시각 · 이을 예약 추천(한 자 틀린 운송장) · 반영 = 연결(미완료 사유) · 빠진 필증을 나중에 올리면 기존 기록에 합침 → 완료 · 서류 미확인 · 애매하면 고르기 · 예약 없으면 새로 등록 · 확인 카드", async () => {
