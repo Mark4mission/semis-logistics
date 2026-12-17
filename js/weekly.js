@@ -294,8 +294,20 @@
       if (one) pics = [Object.assign(pic(one.photos[0]), { cap: "지적" })];
     }
     const open = found.filter(r => !S.isDone(r)).length;
-    return { n: found.length, fixed: fixed.length, open, rows, pics };
+    /* 점검일 · 개선 완료한 지적의 점검일 · 그 주 끝까지 개선을 마치지 못한 지적(누적) */
+    const uniqD = (rs) => Array.from(new Set(rs.map(r => r.date))).sort();
+    const pend = L.filter(r => r.date <= to && !(S.isDone(r) && isISO(S.doneDate(r)) && S.doneDate(r) <= to)).length;
+    return { n: found.length, fixed: fixed.length, open, pend, fd: uniqD(found), xd: uniqD(fixed), rows, pics };
   }
+  /* 금주 계획 — 개선을 마치지 못한 지적(지난주까지 점검분). 끝날 때까지 매주 '금주 계획'에 남는다 */
+  function safetyPlan(from) {
+    const S = window.SemisSafeCheck;
+    if (!S) return null;
+    const L = arrOf(D().safetyChecks).filter(r => r && isISO(r.date) && r.date < from && !S.isDone(r));
+    if (!L.length) return null;
+    return { n: L.length, fd: Array.from(new Set(L.map(r => r.date))).sort() };
+  }
+  const mdList = (ds) => (ds.length > 3 ? ds.slice(0, 2).map(md).join(", ") + " 외 " + (ds.length - 2) + "회" : ds.map(md).join(", "));
 
   /* ── 자동 항목 ── */
   function newBase(key, src) {
@@ -420,6 +432,16 @@
       if (uniq.length >= 3 && key !== "g:spb") b.bonus -= 4;
       out.push(b);
     });
+    const sp = col === "cur" ? safetyPlan(from) : null;
+    if (sp) {
+      const b = newBase("x:safefix", "safety");
+      b.c0 = "saf"; b.t0 = "안전점검 지적 사항 개선 조치"; b.first = from + " 98";
+      b.when = mdw(from) + " ~ " + mdw(to);
+      put(b, "대상", "미완료 " + sp.n + "건 (" + mdList(sp.fd) + " 점검분)", true);
+      put(b, "조치", "개선 완료 시 다음 주 보고에 결과 · 사진 보고", true);
+      b.st0 = "prog"; b.bonus += 4; b.safe = true;
+      out.push(b);
+    }
     if (safe && !safeUsed) {
       const b = newBase("x:safety", "safety");
       b.c0 = "saf"; b.t0 = "안전점검 지적 사항 조치"; b.first = from + " 99";
@@ -431,12 +453,13 @@
     }
     return out;
   }
+  /* 보고 시점 — 지적은 점검한 주, 개선 완료는 완료한 주의 다음 주 보고(전주 실시). 마치지 못한 지적은 금주 계획(safetyPlan) */
   function safeFacts(b, s) {
-    if (s.n) put(b, "지적", s.n + "건 — " + s.rows.slice(0, 3).map(r => r.label + " " + r.v).join(", "), true);
-    put(b, "조치", "완료 " + s.fixed + "건" + (s.open ? " · 진행 " + s.open + "건" : ""), true);
+    if (s.n) put(b, "지적", mdList(s.fd) + " 점검 " + s.n + "건 — " + s.rows.slice(0, 3).map(r => r.label + " " + r.v).join(", "), true);
+    put(b, "조치", "개선 완료 " + s.fixed + "건" + (s.fixed && s.xd.join() !== s.fd.join() ? " (" + mdList(s.xd) + " 점검분)" : "") + (s.pend ? " · 미완료 " + s.pend + "건" : " · 미완료 없음"), true);
     if (s.rows.length) b.viz = { k: "split", title: "지적 유형", sub: "조치 완료 " + s.fixed + "건", rows: vzFold(s.rows, 4) };
     s.pics.forEach(p => { if (!b.pics.some(x => x.url === p.url)) b.pics.push(p); });
-    b.res = true; b.bonus += 6;
+    b.res = true; b.bonus += 6; b.safe = true;
   }
   /* 할 일(Task 관리 — 기한이 그 주인 것 = 일정관리에 보이는 할 일) */
   function taskItems(from, to, col, today) {
@@ -1488,14 +1511,55 @@
         ${rep.secIds.map(sid => `<div class="wk-row wk-body" data-sec="${sid}"><div class="wk-c" data-col="prev">${secCellHTML(rep.prev, sid, canW)}</div><div class="wk-c" data-col="cur">${secCellHTML(rep.cur, sid, canW)}</div></div>`).join("")}
       </div></section>`;
   }
-  function outHTML(rep, canW) {
+  /* 보고서에 넣지 않은 항목 — 분야(색) · 사유로 묶어 정렬, 검색 · 분야 · 사유 거르기(화면에서 바로, 다시 그려도 유지) */
+  const OFF_CAT = [{ id: "saf", label: "안전", tone: "green" }, { id: "sec", label: "보안", tone: "blue" }, { id: "etc", label: "기타", tone: "gray" }, { id: "off", label: "근태 · 개인", tone: "amber" }];
+  const OFF_WHY = [{ id: "max", label: "칸 수 초과", re: /칸마다/ }, { id: "page", label: "1장 분량", re: /1장/ }, { id: "low", label: "중요도 낮음", re: /중요도/ },
+    { id: "carry", label: "금주로 이어짐", re: /이어짐/ }, { id: "man", label: "직접 뺌", re: /직접/ }, { id: "leave", label: "근태 · 개인 일정", re: /근태|개인/ }, { id: "etc", label: "그 밖", re: /./ }];
+  const offF = { q: "", cat: "", why: "" };
+  const offCat = (it) => (it.auto && it.base && it.base.c0 === "off" ? "off" : okSec(it.c) ? it.c : "etc");
+  const offWhy = (it) => (OFF_WHY.find(w => w.re.test(String(it.out || ""))) || OFF_WHY[OFF_WHY.length - 1]).id;
+  function offRows(rep) {
     const rows = [];
-    COLS.forEach(c => rep[c.id].out.forEach(it => rows.push({ c, it })));
+    COLS.forEach((c, ci) => rep[c.id].out.forEach(it => rows.push({ c, ci, it, cat: offCat(it), why: offWhy(it) })));
+    const wi = (id) => OFF_WHY.findIndex(w => w.id === id), cix = (id) => OFF_CAT.findIndex(x => x.id === id);
+    return rows.sort((a, b) => wi(a.why) - wi(b.why) || cix(a.cat) - cix(b.cat) || a.ci - b.ci
+      || String(a.it.base ? a.it.base.first : "~").localeCompare(String(b.it.base ? b.it.base.first : "~")));
+  }
+  const offHit = (r) => (!offF.cat || r.cat === offF.cat) && (!offF.why || r.why === offF.why)
+    && (!offF.q || (clean(r.it.t) + " " + (r.it.base ? r.it.base.when : "") + " " + (r.it.out || "") + " " + r.c.short).toLowerCase().indexOf(offF.q.toLowerCase()) >= 0);
+  function outHTML(rep, canW) {
+    const rows = offRows(rep);
     if (!rows.length) return "";
-    return `<section class="card" id="wk-off"><h2 class="card-title"><span class="ct-t">보고서에 넣지 않은 항목</span><span class="dc-meta">${rows.length}건</span></h2>
-      <div class="table-wrap"><table class="tbl wk-otbl"><thead><tr><th>칸</th><th>일시</th><th>항목</th><th>사유</th></tr></thead><tbody>
-      ${rows.map(({ c, it }) => `<tr data-wki="${esc(c.id + "|" + it.key)}"${canW ? ' class="wk-orow"' : ""}><td>${esc(c.short)}</td><td>${esc(it.base ? it.base.when : "")}</td><td data-role="title">${esc(clean(it.t))}</td><td>${esc(it.out || "")}</td></tr>`).join("")}
-      </tbody></table></div></section>`;
+    const cnt = (k, v) => rows.filter(r => r[k] === v).length;
+    const cats = OFF_CAT.filter(x => cnt("cat", x.id)), whys = OFF_WHY.filter(x => cnt("why", x.id));
+    if (offF.cat && !cats.some(x => x.id === offF.cat)) offF.cat = "";
+    if (offF.why && !whys.some(x => x.id === offF.why)) offF.why = "";
+    const chip = (k, id, label, n, tone) => `<button type="button" class="sx-type${offF[k] === id ? " on" : ""}${tone ? " wk-oc-" + tone : ""}" data-wkof="${k}|${id}" aria-pressed="${offF[k] === id}">${tone ? '<i class="wk-odot" aria-hidden="true"></i>' : ""}<span>${esc(label)}</span><b class="mono">${n}</b></button>`;
+    const shown = rows.filter(offHit).length;
+    return `<section class="card" id="wk-off"><h2 class="card-title"><span class="ct-t">보고서에 넣지 않은 항목</span><span class="dc-meta" id="wk-ocnt">${shown === rows.length ? rows.length + "건" : shown + " / " + rows.length + "건"}</span></h2>
+      <div class="wk-otools">${ui.search("wk-oq", "항목 · 일시 · 사유 검색", offF.q)}
+        <div class="sx-types" role="group" aria-label="분야">${chip("cat", "", "전체 분야", rows.length)}${cats.map(x => chip("cat", x.id, x.label, cnt("cat", x.id), x.tone)).join("")}</div>
+        <div class="sx-types" role="group" aria-label="사유">${chip("why", "", "모든 사유", rows.length)}${whys.map(x => chip("why", x.id, x.label, cnt("why", x.id))).join("")}</div></div>
+      <div class="table-wrap"><table class="tbl wk-otbl"><thead><tr><th>분야</th><th>칸</th><th>일시</th><th>항목</th><th>사유</th></tr></thead><tbody>
+      ${rows.map(r => { const ct = OFF_CAT.find(x => x.id === r.cat), it = r.it;
+        return `<tr data-wki="${esc(r.c.id + "|" + it.key)}" data-wkcat="${r.cat}" data-wkwhy="${r.why}" class="wk-or wk-oc-${ct.tone}${canW ? " wk-orow" : ""}"${offHit(r) ? "" : " hidden"}><td><span class="wk-ocat">${esc(ct.label)}</span></td><td>${esc(r.c.short)}</td><td>${esc(it.base ? it.base.when : "")}</td><td data-role="title">${esc(clean(it.t))}</td><td><span class="wk-owhy">${esc(it.out || "")}</span></td></tr>`; }).join("")}
+      </tbody></table><p class="wk-onone cell-sub"${shown ? " hidden" : ""}>조건에 맞는 항목이 없습니다.</p></div></section>`;
+  }
+  function wireOff(root, rep) {
+    const sec = $("#wk-off", root);
+    if (!sec) return;
+    const rows = offRows(rep);
+    const apply = () => {
+      const trs = $$("tbody tr", sec);
+      let n = 0;
+      trs.forEach((tr, i) => { const hit = rows[i] && offHit(rows[i]); tr.hidden = !hit; if (hit) n++; });
+      $("#wk-ocnt", sec).textContent = n === rows.length ? rows.length + "건" : n + " / " + rows.length + "건";
+      $(".wk-onone", sec).hidden = n > 0;
+      $$("[data-wkof]", sec).forEach(b => { const [k, id] = b.dataset.wkof.split("|"); const on = offF[k] === id; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+    };
+    const qi = $("#wk-oq", sec);
+    qi.oninput = () => { offF.q = qi.value.trim(); apply(); };
+    $$("[data-wkof]", sec).forEach(b => b.onclick = () => { const [k, id] = b.dataset.wkof.split("|"); offF[k] = offF[k] === id ? "" : id; apply(); });
   }
   function barHTML(rep) {
     const tw = weekOf(todayISO());
@@ -1521,6 +1585,7 @@
         + `<button type="button" class="btn btn-ghost btn-sm no-print" data-print-btn="1" id="wk-print">${icon("print", 17)}<span>인쇄</span></button>` })
       + barHTML(rep) + sheetHTML(rep, canW) + outHTML(rep, canW);
     wire(root, canW);
+    wireOff(root, rep);
   }
   function go(w) { wk = w; SeMIS.renderView(); }
   function wire(root, canW) {

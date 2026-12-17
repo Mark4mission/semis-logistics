@@ -848,7 +848,7 @@
     const where = Array.from(new Set(done.map(kindLabel).filter(Boolean)));
     const cxDone = done.find(x => x.k === "cx" || x.k === "imp");
     toast("저장했습니다 — " + (cxDone ? cxDone.label : where.length > 2 ? where.slice(0, 2).join(" · ") + " 외 " + (where.length - 2) + "곳" : where.join(" · ")), false,
-      cxDone && canUndo(cur) ? { label: "되돌리기", run: () => undoLog(id) } : go ? { label: "바로 가기", run: () => { close(); SeMIS.navigate(go.route); } } : null);
+      [go ? { label: "바로 가기", run: () => { close(); SeMIS.navigate(go.route); } } : null, cxDone && canUndo(cur) ? { label: "되돌리기", run: () => undoLog(id) } : null].filter(Boolean));
     if (cxDone) { try { SeMIS.renderView(); } catch (er) { /* 뒤 화면만 영향 */ } }
     if (fresh.length && window.SemisDocs && SemisDocs.askOld) SemisDocs.askOld(fresh);
   }

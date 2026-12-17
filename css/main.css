@@ -7793,3 +7793,35 @@ html.skc-cmp-open { overflow: hidden; }
 @media (hover: hover) and (pointer: fine) { .skc-src:hover { border-color: var(--primary); color: var(--primary-dark); } }
 @media (max-width: 720px) { .skc-gsrc { margin-left: 0; width: 100%; } .skc-gp { width: 60px; } }
 @media print { .skc-tip, .skc-gsrc { display: none; } }
+
+/* v1.125 — 알림 단추 두 개(바로 가기 + 되돌리기) */
+.toast-act + .toast-act { background: transparent; color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.45); }
+/* 안전점검 진행결과 — 조치 칸은 사진 먼저(지적 사진과 높이 맞춤) · 일정 / 주간보고 반영 표시 · 같은 날 점검자 함께 채우기 */
+.skc-stc .skc-th { margin-top: 0; }
+.skc-stc.has-ph .skc-st { margin-top: 6px; }
+.skc-glk { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.skc-glk + .skc-gsrc { margin-left: 0; }
+.skc-lk { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-2); font: inherit; font-size: max(var(--fs-min), .78rem); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.skc-lk b { padding: 1px 6px; border-radius: 999px; font-size: max(var(--fs-min), .72rem); font-weight: 700; }
+.skc-lk.is-ok b { background: var(--success-soft); color: var(--success); }
+.skc-lk.is-off b { background: var(--danger-soft); color: var(--danger); }
+.skc-lk.is-fut b { background: #eef2f1; color: var(--text-2); }
+@media (hover: hover) and (pointer: fine) { .skc-lk:hover { border-color: var(--primary); color: var(--primary-dark); } }
+@media (max-width: 720px) { .skc-glk { margin-left: 0; width: 100%; } }
+@media print { .skc-glk { display: none; } }
+.skc-whoall { display: flex; width: fit-content; max-width: 100%; margin: -4px 0 12px; white-space: normal; }
+.skc-whoall[hidden] { display: none; }
+/* 주간업무보고 — 넣지 않은 항목: 검색 · 분야(색) · 사유 */
+.wk-otools { display: grid; gap: 8px; margin: 0 0 10px; }
+.wk-otools .search-field { max-width: 360px; }
+.wk-odot { width: 9px; height: 9px; border-radius: 50%; background: var(--wk-oc, #94a3b8); }
+.wk-oc-green { --wk-oc: #15803d; --wk-ocs: var(--success-soft); --wk-oct: var(--success); }
+.wk-oc-blue { --wk-oc: #2457c5; --wk-ocs: #e8effd; --wk-oct: #2457c5; }
+.wk-oc-gray { --wk-oc: #94a3b8; --wk-ocs: #eef2f1; --wk-oct: var(--text-2); }
+.wk-oc-amber { --wk-oc: #d97706; --wk-ocs: var(--accent-soft); --wk-oct: #8a4b06; }
+.wk-otbl tr.wk-or td:first-child { box-shadow: inset 3px 0 0 var(--wk-oc); }
+.wk-ocat { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--wk-ocs); color: var(--wk-oct); font-size: max(var(--fs-min), .78rem); font-weight: 700; white-space: nowrap; }
+.wk-owhy { color: var(--text-2); font-size: max(var(--fs-min), .84rem); }
+.wk-onone { margin: 10px 4px; }
+@media print { .wk-otools { display: none; } }
+.wk-otools .sx-types { margin: 0; }
