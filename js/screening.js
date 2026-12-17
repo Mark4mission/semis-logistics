@@ -1,4 +1,4 @@
-/* 보안검색 현황(라우트 scr-status) — CARES 실시간 읽기 전용. 요약 띠 · 검색 라인 배치 · 일일점검 이행 · 검색 환경 · 최근 고장.
+/* 보안검색 현황(라우트 scr-status) — CARES 실시간 읽기 전용. 요약 띠 · 확인할 일 · 검색 라인 배치 · 검색 환경 · 최근 고장 · 점검 기록 · 일일점검 이행.
    대시보드 띠도 여기서 만든다: 메인은 검색 환경(dashHTML), 화물보안 대시보드는 검색 라인 · 오늘 점검 · 장비 고장(opsHTML). */
 "use strict";
 
@@ -8,6 +8,8 @@
   const MOD = "scr-status";
   const TITLE = "보안검색 현황";
   const DAYS = 28;
+  /* 정기점검 주기(일) — 넘기면 경과로 본다 */
+  const CYCLE = { weekly: 7, monthly: 31 };
   const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
   const route = () => (location.hash.replace(/^#\//, "") || "dashboard");
   const fmtN = (v, dec) => v == null ? "-" : Number(v).toLocaleString("ko-KR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
@@ -63,6 +65,82 @@
       { label: "진행 중 고장", value: m.active.length, sub: "올해 신고 " + m.yearN + "건", tone: m.active.length ? "bad" : "ok" },
       { label: "환경 기준 초과", value: m.over, sub: m.rows.filter(r => r.over.length).map(r => r.name).join(" · ") || "모든 지점 기준 이내", tone: m.over ? "warn" : "ok" }
     ]);
+  }
+
+  /* ── 확인할 일 — 화면 여러 칸에 흩어진 '지금 손이 가야 하는 것'을 한 줄씩. 급한 순: 고장 → 센서 · 환경 → 결로 → 점검.
+     고장 · 수리 중인 장비는 일일점검 대상에서 빼고, 정기점검은 기록이 있는데 주기를 넘긴 장비만(기록 없음은 조회 구간 밖일 수 있어 세지 않음) ── */
+  function todoItems(m) {
+    const K = C(), out = [];
+    const now = Date.now(), today = K.todayKey();
+    m.active.slice().sort((a, b) => (a.reportedAtMs || 0) - (b.reportedAtMs || 0)).forEach(r => {
+      const u = K.unitById(r.equipmentId), rs = K.repairStatus(r);
+      out.push({ k: "fault", tone: "red", tag: "고장", text: (u ? u.label : (r.equipmentName || "장비")) + " · " + (r.symptom || "증상 미기재"),
+        sub: K.RS_META[rs].label + " · " + K.fmtDur(now - (r.reportedAtMs || now)) + " 경과", repair: r.id });
+    });
+    m.rows.filter(r => r.offline).forEach(r => out.push({ k: "off", tone: "gray", tag: "센서", text: r.name + " 센서 오프라인", sub: "" }));
+    m.rows.filter(r => !r.offline && r.over.length).forEach(r => out.push({ k: "env", tone: "amber", tag: "환경",
+      text: r.name + " " + r.over.map(key => (K.METRICS.find(x => x.key === key) || {}).label || key).join(" · ") + " 기준 초과", sub: K.hm(r.at) + " 수신" }));
+    const cond = m.rows.length ? K.condensation(m.rows) : null;
+    if (cond && (cond.level === "watch" || cond.level === "danger")) out.push({ k: "cond", tone: cond.level === "danger" ? "red" : "amber", tag: "결로",
+      text: LV[cond.level][0] + (cond.margin != null ? " · 여유 " + fmtN(cond.margin, 1) + "℃" : ""), sub: "" });
+    const due = m.us.filter(u => !u.active), wait = due.filter(u => !todayInsp(m.idx, u));
+    const names = (us) => us.map(u => u.label).join(" · ");
+    if (wait.length) out.push({ k: "daily", tone: "blue", tag: "일일점검", text: "오늘 점검 전 " + wait.length + "대" + (wait.length === due.length ? " (전체)" : ""), sub: wait.length === due.length ? "" : names(wait) });
+    if (K.has("history")) ["weekly", "monthly"].forEach(t => {
+      const late = m.us.filter(u => {
+        const r = (m.idx[u.id] || { last: {} }).last[t];
+        return !!r && Math.round((K.dayStartMs(today) - K.dayStartMs(K.dayKey(r.inspectedAtMs))) / 86400000) > CYCLE[t];
+      });
+      if (late.length) out.push({ k: t, tone: "amber", tag: t === "weekly" ? "주간점검" : "월간점검", text: "주기(" + CYCLE[t] + "일) 경과 " + late.length + "대", sub: names(late) });
+    });
+    return out;
+  }
+  function todoHTML(m) {
+    const its = todoItems(m);
+    const row = (it) => {
+      const inner = `${ui.chip(it.tag, it.tone)}<span class="scr-td-t">${esc(it.text)}</span>${it.sub ? `<small class="scr-td-s">${esc(it.sub)}</small>` : ""}`;
+      return it.repair ? `<li><button type="button" class="scr-td-row" data-td="${esc(it.k)}" data-repair="${esc(it.repair)}">${inner}</button></li>` : `<li><div class="scr-td-row" data-td="${esc(it.k)}">${inner}</div></li>`;
+    };
+    return `<section class="card scr-todo" aria-label="확인할 일">
+      <h2 class="card-title">확인할 일<span class="dc-meta"><b>${its.length}</b>건</span></h2>
+      ${its.length ? `<ul class="scr-td">${its.map(row).join("")}</ul>` : `<p class="scr-td-ok">${icon("check", 16)}<span>지금 확인할 일이 없습니다.</span></p>`}
+    </section>`;
+  }
+
+  /* ── 점검 기록 게시판 — 오늘 기록(일일 · 주간 · 월간, 최근 먼저)과 최근 7일의 불량 · 주의 기록 ── */
+  const TYPE_LB = { daily: "일일", weekly: "주간", monthly: "월간" };
+  const LOG_DAYS = 7;
+  let logTab = "today";
+  function logRows() {
+    const K = C(), seen = {};
+    const all = K.allInspections().concat(K.state.periodic || []).filter(r => r && r.id && r.inspectedAtMs && !seen[r.id] && (seen[r.id] = 1))
+      .sort((a, b) => b.inspectedAtMs - a.inspectedAtMs);
+    const today = K.todayKey(), from = K.dayStartMs(K.lastDays(LOG_DAYS)[0]);
+    return { today: all.filter(r => K.dayKey(r.inspectedAtMs) === today),
+      issue: all.filter(r => r.inspectedAtMs >= from && (K.badCount(r) || K.cautionCount(r))) };
+  }
+  function logHTML() {
+    const K = C(), ls = logRows();
+    const rs = ls[logTab] || ls.today;
+    const res = (r) => {
+      const b = K.badCount(r), c = K.cautionCount(r);
+      return (b ? ui.chip("불량 " + b, "red") : "") + (c ? (b ? " " : "") + ui.chip("주의 " + c, "amber") : "") || ui.chip("정상", "green");
+    };
+    const when = (r) => (logTab === "issue" ? K.mdk(K.dayKey(r.inspectedAtMs)) + " " : "") + K.hm(r.inspectedAtMs);
+    return `<section class="card scr-log" aria-label="점검 기록">
+      <h2 class="card-title">점검 기록<span class="dc-meta scr-log-rng">${logTab === "issue" ? "불량 · 주의 (최근 " + LOG_DAYS + "일)" : "오늘"}</span><span class="spacer"></span>
+        <span class="seg" role="group" aria-label="범위">${[["today", "오늘"], ["issue", "불량 · 주의 (" + LOG_DAYS + "일)"]].map(([k, lb]) =>
+          `<button type="button" class="seg-btn" data-scr-log="${k}" aria-pressed="${k === logTab}">${lb} <b class="mono">${ls[k].length}</b></button>`).join("")}</span></h2>
+      ${rs.length ? `<div class="table-wrap"><table class="tbl scr-log-tbl">
+        <thead><tr><th>시각</th><th>장비</th><th>구분</th><th>점검자</th><th>결과</th><th>비고</th></tr></thead>
+        <tbody>${rs.map(r => {
+          const u = K.unitById(r.equipmentId);
+          return `<tr${u ? ` data-unit="${esc(u.id)}" class="is-click"` : ""}><td class="mono">${esc(when(r))}</td><td data-role="title">${esc(u ? u.label : (r.equipmentName || "-"))}</td>
+            <td>${esc(TYPE_LB[r.type] || r.type || "-")}</td><td>${esc(r.inspector || "-")}</td><td>${res(r)}</td>
+            <td>${r.remark ? esc(r.remark) : '<span class="cell-sub">-</span>'}</td></tr>`;
+        }).join("")}</tbody></table></div>`
+        : ui.empty(logTab === "issue" ? "최근 " + LOG_DAYS + "일 동안 불량 · 주의 기록이 없습니다." : "오늘 점검 기록이 없습니다.")}
+    </section>`;
   }
 
   /* ── 검색 라인 배치 ── */
@@ -144,7 +222,6 @@
       }).join("");
       const rate = Math.round(done / DAYS * 100);
       /* 정기점검 최근일 — 주기(주간 7일 · 월간 31일)를 넘기면 경과 표시 */
-      const CYCLE = { weekly: 7, monthly: 31 };
       const last = (t) => {
         const r = o.last[t];
         if (!r) return '<span class="heat-last mono" title="기록 없음">-</span>';
@@ -228,7 +305,7 @@
     if (s.err && !s.equips.length) return `<section class="card">${ui.empty("CARES에 연결하지 못했습니다. (" + s.err + ")",
       '<button type="button" class="btn btn-ghost btn-sm" data-scr-retry>다시 시도</button>')}</section>` + extraHTML();
     const m = summary(s);
-    return statsHTML(m) + laneHTML(m) + `<div class="scr-grid">${envHTML(m)}${faultsHTML(m)}</div>` + heatHTML(m) + extraHTML();
+    return statsHTML(m) + todoHTML(m) + laneHTML(m) + `<div class="scr-grid">${envHTML(m)}${faultsHTML(m)}</div>` + logHTML() + heatHTML(m) + extraHTML();
   }
 
   /* ── 조작 연결 ── */
@@ -244,6 +321,7 @@
       if (window.SemisEquip && SemisEquip.openRepair) SemisEquip.openRepair(b.dataset.repair);
     });
     $$("[data-go-equip]", root).forEach(b => b.onclick = () => goEquip(b.dataset.goEquip));
+    $$("[data-scr-log]", root).forEach(b => b.onclick = () => { logTab = b.dataset.scrLog; paint(); });
     const rt = $("[data-scr-retry]", root);
     if (rt) rt.onclick = () => refresh(true);
     if (window.SemisScrStats) SemisScrStats.wire($("#ss-card", root) || root.querySelector("#ss-card"));
@@ -467,5 +545,6 @@
   }
 
   SeMIS.registerModule(MOD, { title: TITLE, render });
-  window.SemisScreen = { dashHTML, opsHTML, mountDash, paintDash, summary, monthBars, refresh, dashInner, metaText, todayInsp, todayEnv, paintToday };
+  window.SemisScreen = { dashHTML, opsHTML, mountDash, paintDash, summary, monthBars, refresh, dashInner, metaText, todayInsp, todayEnv, paintToday, todoItems, logRows,
+    setLogTab(k) { logTab = k === "issue" ? "issue" : "today"; } };
 })();

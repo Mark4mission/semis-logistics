@@ -1,4 +1,5 @@
-/* 특별보안검색 — 대리점 예약 신청 일정과 실시 내역(월별 건수 · ULD · 소요시간), 엑셀 · PDF 보고서 출력.
+/* 특별보안검색 관리 — 대리점 예약 신청 일정과 실시 내역(월별 건수 · ULD · 소요시간), 엑셀 · PDF 보고서 출력.
+   화면 한 곳에서 본다: 검색 대장(예약) · 활동보고서(js/sprep.js) · 문서 탭. 상용화주 · RA(js/kcra.js)는 같은 메뉴 묶음의 옆 탭.
    SeMIS.data.spBook = [{ id, date, ref(MAWB), flight, loose, rap, rkn, agent, shipper, region, dep, arr(ICN 터미널 출발 · 도착 "HH:MM"),
    status: "plan" | "done" | "cancel", note, at, who, sched?(예약 등록 때 만든 일정관리 일정 id — 일정 쪽 spb = 예약 id) }] — 운송장 · 대리점 · 화주는 공용 DB 에만. 집계(건수 · ULD · 소요)는 완료만 센다.
    활동보고서 = 보안 처리 대장(secCases)의 특별보안검색 기록 { sp: 예약 id | "none", docs: { rpt, res, exp }, dep, arr } — 예약과 이으면 화면 상태는
@@ -261,6 +262,11 @@
     return '<span class="cell-sub">미확인</span>';
   }
   const docsText = (e) => (!e.cs.length ? "" : e.docs ? (e.miss.length ? missText(e.miss) : "갖춤") : "미확인");
+  /* 이은 보고서의 원본 첨부 — 대장 줄에서 바로 연다(개수 = 이은 보고서 첨부 전체) */
+  function origLink(e) {
+    const fs = e.cs.reduce((a, c) => a.concat(c.files || []), []).filter(f => f && f.url);
+    return fs.length ? ` <a class="nb-file sx-f" href="${esc(fs[0].url)}" target="_blank" rel="noopener" data-name="${esc(fs[0].name)}" title="활동보고서 원본">${icon("doc", 14)}<span>${fs.length}</span></a>` : "";
+  }
   /* 보고서 → 예약 이름 */
   const bookLabel = (r, noSt) => [dot(r.date) + " " + wday(r.date), r.ref || "", r.agent || "", noSt ? "" : stOf(est(r)).label].filter(Boolean).join(" · ");
   /* 보고서로 예약 만들기(대장에 없던 건) — 수량은 ULD 칸에서 셈 */
@@ -271,6 +277,14 @@
       at: new Date().toISOString(), who: me() };
   }
   const canLink = () => SeMIS.canEdit() && (SeMIS.mayWrite ? SeMIS.mayWrite("secCases", true) : true);
+  /* 활동보고서 등록 창 = 보안 처리 대장 기록 창(유형 특별보안검색). 예약에서 열면 그 예약 내용을 채우고 저장할 때 그 예약에 잇는다 */
+  const canAddRep = () => canLink() && !!(window.SemisCases && SemisCases.add);
+  function addReport(r) {
+    if (!canAddRep()) return;
+    const uld = r ? [Number(r.rap) ? "RAP " + r.rap : "", Number(r.rkn) ? "RKN " + r.rkn : ""].filter(Boolean).join(", ") : "";
+    SemisCases.add(r ? { type: "special", date: r.date, ref: r.ref || "", flight: r.flight || "", pcs: Number(r.loose) ? String(r.loose) : "", uld,
+      agent: r.agent || "", shipper: r.shipper || "", region: r.region || "", dep: r.dep || "", arr: r.arr || "", sp: r.id } : { type: "special" });
+  }
   function setLink(cid, bid) {
     const c = caseOf(cid);
     if (!c) return false;
@@ -399,11 +413,14 @@
 
   if (window.SemisDocs) SemisDocs.define(MOD, [
     { id: "rule", label: "처리기준 · 규정" }, { id: "form", label: "신청 양식" }, { id: "report", label: "공문 · 보고" }, { id: "misc", label: "기타" }
-  ]);
+  ], { tab: "docs" });
 
   /* ── 목록 ── */
   let yearF = null, monF = "", stF = "", q = "";
-  const years = () => Array.from(new Set(list().map(r => String(r.date || "").slice(0, 4)).filter(y => /^\d{4}$/.test(y)))).sort().reverse();
+  const yearsOf = (rs) => rs.map(r => String(r.date || "").slice(0, 4)).filter(y => /^\d{4}$/.test(y));
+  const bookYears = () => Array.from(new Set(yearsOf(list()))).sort().reverse();
+  /* 연도 고르기는 검색 대장 · 활동보고서 탭이 함께 쓴다 — 활동보고서만 있는 해도 고를 수 있게 합친다 */
+  const years = () => Array.from(new Set(yearsOf(list()).concat(yearsOf(reports())))).sort().reverse();
   function ensureYear() {
     const ys = years(), ty = todayISO().slice(0, 4);
     if (yearF === null) yearF = ys.indexOf(ty) >= 0 ? ty : (ys[0] || "");
@@ -451,7 +468,7 @@
           <td class="mono">${tm.dep || tm.arr ? esc((tm.dep || "?") + " – " + (tm.arr || "?")) : "-"}</td>
           <td class="mono">${esc(dur(mins(tm)) || "-")}</td>
           <td>${ui.chip(s.label, s.tone)}${late ? ` ${ui.chip("지남", "amber")}` : ""}${dups.has(r.id) ? ` ${ui.chip("중복 의심", "red")}` : ""}</td>
-          <td>${docsCell(e)}</td>
+          <td class="sp-dc">${docsCell(e)}${origLink(e)}</td>
           <td>${r.note ? esc(r.note) : '<span class="cell-sub">-</span>'}</td></tr>`;
         }).join("")}</tbody></table></div>`
         : ui.empty(q || stF || monF ? "조건에 맞는 내역이 없습니다." : "등록된 내역이 없습니다.")}</div>`;
@@ -532,12 +549,14 @@
       <div class="form-row"><label>활동보고서</label>${why ? `<p class="sp-why">${esc(why)}</p>` : ""}
         ${e.cs.length ? `<ul class="sp-rls">${e.cs.map(c => repLine(c, can, "")).join("")}</ul>`
           : near.length ? `<p class="cell-sub">연결되지 않은 보고서 중 이 예약과 맞을 만한 것</p><ul class="sp-rls">${near.map(x => repLine(x.c, can, r.id)).join("")}</ul>`
-          : '<p class="cell-sub">아직 없음 — 접수 카운터에 활동보고서를 올리면 이 예약에 이어집니다.</p>'}</div>
+          : '<p class="cell-sub">아직 없음 — 접수 카운터에 활동보고서를 올리면 이 예약에 이어집니다.</p>'}
+        ${!e.cs.length && s.id !== "cancel" && canAddRep() ? '<button type="button" class="link-btn" data-act="radd">활동보고서 등록</button>' : ""}</div>
       <div class="modal-actions">${canW ? '<button type="button" class="link-btn" data-act="edit">수정</button><span class="spacer" style="flex:1"></span>' : ""}
         <button type="button" class="btn btn-ghost" data-act="cancel">닫기</button>${canW && s.id === "plan" ? '<button type="button" class="btn btn-primary" data-act="done">완료 입력</button>' : ""}</div>`, { wide: true });
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     const ed = $("#modal-box [data-act=edit]"); if (ed) ed.onclick = () => form(id);
     const d = $("#modal-box [data-act=done]"); if (d) d.onclick = () => form(id, { status: "done" });
+    const ra = $("#modal-box [data-act=radd]"); if (ra) ra.onclick = () => addReport(r);
     $$("#modal-box [data-sp-link]").forEach(b => b.onclick = () => {
       if (!setLink(b.dataset.spLink, b.dataset.spTo)) return;
       const evs = syncSchedule(b.dataset.spTo);
@@ -857,7 +876,7 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
   /* 기간 고르기 → 엑셀 · PDF 보고서 */
   function outForm() {
     const ty = todayISO().slice(0, 4);
-    const yOpts = Array.from(new Set(years().concat([ty]))).sort().reverse();
+    const yOpts = Array.from(new Set(bookYears().concat([ty]))).sort().reverse();
     const st = { kind: monF && yearF ? "m" : yearF ? "y" : "m", y: yearF || ty, m: monF || todayISO().slice(5, 7), qn: 0, from: (yearF || ty) + "-01-01", to: todayISO() };
     st.qn = Math.ceil(Number(st.m) / 3);
     const ySel = () => `<div class="form-row"><label for="sp-py">연도</label><select id="sp-py">${yOpts.map(y => `<option value="${y}"${y === st.y ? " selected" : ""}>${y}년</option>`).join("")}</select></div>`;
@@ -903,9 +922,49 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
       up: all.filter(r => est(r) === "plan" && String(r.date || "") >= t).length,
       part: all.filter(r => est(r) === "part").length };
   }
+  /* 보기 탭 — 검색 대장 · 활동보고서 · 문서. 고른 탭만 그린다(인쇄 = 지금 보는 탭) */
+  const VIEWS = [["book", "검색 대장"], ["rep", "활동보고서"], ["docs", "문서"]];
+  const CASES = "sec-cases";
+  let viewTab = "book", rq = "", rF = "";
+  const repOn = () => !!window.SemisSpRep;
+  const docN = () => (window.SemisDocs ? SemisDocs.list(MOD).length + SemisDocs.list(CASES, "special").length : 0);
+  function viewTabsHTML() {
+    const n = { book: list().length, rep: reports().length, docs: docN() };
+    return `<div class="eq-tabs sp-views" role="tablist" aria-label="${esc(TITLE)} 보기">${VIEWS.filter(([k]) => k !== "rep" || repOn()).map(([k, lb]) =>
+      `<button type="button" role="tab" class="eq-tab" id="sp-vt-${k}" data-spv="${k}" aria-controls="sp-pane" aria-selected="${k === viewTab}" tabindex="${k === viewTab ? 0 : -1}"><span>${lb}</span><b class="mono">${n[k]}</b></button>`).join("")}</div>`;
+  }
+  const repOpts = () => ({ year: yearF || "", years: years(), q: rq, f: rF, canAdd: canAddRep() });
+  function paneHTML() {
+    const body = viewTab === "rep" ? `<section class="card" id="sp-rcard">${SemisSpRep.tableHTML(repOpts())}</section>`
+      : viewTab === "docs" ? (window.SemisDocs ? SemisDocs.card(MOD, { also: [[CASES, ["special"]]] }) : "")
+      : `<section class="card" id="sp-card">${tableHTML()}</section>`;
+    return `<div id="sp-pane" role="tabpanel" aria-labelledby="sp-vt-${viewTab}">${body}</div>`;
+  }
   function wire(root) {
-    $$("[data-sp]", root).forEach(el => el.onclick = () => view(el.dataset.sp));
+    $$("[data-sp]", root).forEach(el => el.onclick = (ev) => { if (ev.target && ev.target.closest && ev.target.closest("a")) return; view(el.dataset.sp); });
     $$("[data-spc]", root).forEach(el => el.onclick = () => linkForm(el.dataset.spc));
+    $$("[data-spr]", root).forEach(el => el.onclick = (ev) => { if (ev.target && ev.target.closest && ev.target.closest("a")) return; if (window.SemisCases) SemisCases.view(el.dataset.spr); });
+    const tabs = $$("[data-spv]", root);
+    const pickView = (k, focus) => { if (k === viewTab) return; viewTab = k; SeMIS.renderView(); if (focus) { const b = $("#sp-vt-" + k); if (b) b.focus(); } };
+    tabs.forEach((b, i) => {
+      b.onclick = () => pickView(b.dataset.spv);
+      b.onkeydown = (ev) => {
+        const j = ev.key === "ArrowRight" ? i + 1 : ev.key === "ArrowLeft" ? i - 1 : ev.key === "Home" ? 0 : ev.key === "End" ? tabs.length - 1 : -1;
+        if (j < 0 || !tabs.length) return;
+        ev.preventDefault();
+        pickView(tabs[(j + tabs.length) % tabs.length].dataset.spv, true);
+      };
+    });
+    $$("[data-sprf]", root).forEach(b => b.onclick = () => { rF = b.dataset.sprf; SeMIS.renderView(); });
+    const ra = $("#sp-radd", root); if (ra) ra.onclick = () => addReport(null);
+    const ri = $("#sp-rq", root);
+    if (ri) ri.oninput = () => {
+      const v = ui.searchValue(ri.value);
+      if (v === rq) return;
+      rq = v;
+      const host = ri.closest(".card");
+      if (host) { ui.repaintKeep(host, SemisSpRep.tableHTML(repOpts()), ri); wire(host); }
+    };
     ui.wireTabs(root, "spt", (k) => { todoTab = k; });
     $$("[data-spy]", root).forEach(b => b.onclick = () => { yearF = b.dataset.spy; monF = ""; SeMIS.renderView(); });
     $$("[data-spm]", root).forEach(b => b.onclick = () => { monF = monF === b.dataset.spm ? "" : b.dataset.spm; SeMIS.renderView(); });
@@ -921,6 +980,7 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
   }
   function render(root) {
     ensureYear();
+    if (!VIEWS.some(([k]) => k === viewTab) || (viewTab === "rep" && !repOn())) viewTab = "book";
     const canW = SeMIS.canEdit();
     const s = stats();
     root.innerHTML = ui.head({ title: TITLE, actions: (canW ? `<button type="button" class="btn btn-primary btn-sm" id="sp-add">${icon("plus", 16)}<span>예약 등록</span></button>` : "")
@@ -932,8 +992,7 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
         { label: "평균 소요 (" + s.y + ")", value: s.yr.avg == null ? "-" : dur(s.yr.avg), sub: s.yr.minN ? s.yr.minN + "건 기준" : "" }
       ])
       + todoHTML()
-      + `<section class="card" id="sp-card">${tableHTML()}</section>`
-      + (window.SemisDocs ? SemisDocs.card(MOD) : "");
+      + viewTabsHTML() + paneHTML();
     const ad = $("#sp-add", root); if (ad) ad.onclick = () => form("");
     const ot = $("#sp-out", root); if (ot) ot.onclick = outForm;
     wire(root);
@@ -945,10 +1004,13 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
     id: MOD, group: TITLE, ico: "etd", module: MOD,
     items: () => list().map(r => ({ title: r.ref || TITLE, sub: [dot(r.date), stOf(est(r)).label, r.agent, r.shipper].filter(Boolean).join(" · "),
       text: [r.ref, r.flight, r.agent, r.shipper, r.region, r.note], route: MOD,
-      pick: () => { q = ""; stF = ""; yearF = String(r.date || "").slice(0, 4); monF = ""; }, focus: SeMIS.seekSel("data-sp", r.id) }))
+      pick: () => { viewTab = "book"; q = ""; stF = ""; yearF = String(r.date || "").slice(0, 4); monF = ""; }, focus: SeMIS.seekSel("data-sp", r.id) }))
   });
   window.SemisDeep = window.SemisDeep || {};
-  window.SemisDeep[MOD] = () => { stF = ""; monF = ""; q = ""; yearF = null; };
+  window.SemisDeep[MOD] = (sub) => { stF = ""; monF = ""; q = ""; rq = ""; rF = ""; yearF = null; viewTab = sub === "rep" || sub === "docs" ? sub : "book"; };
+  /* 수검 증빙(6.3 · 6.3.1) — 판정은 활동보고서 기록이 있는 보안 처리 대장 쪽 기준 그대로 */
+  window.SemisEvidence = window.SemisEvidence || {};
+  window.SemisEvidence[MOD] = (mid) => (window.SemisCases ? SemisCases.evidence(mid) : { ok: false, text: "" });
   window.SemisSpBook = {
     STATUS, hm, mawb, flt, mins, dur, agg, qty, shipKey, sameCargo, dupIds, period: periodOf, rowsIn: inPeriod, monthsIn, sheets: bookSheets, xlsx: xlsxBytes, parts: bookParts, reportHTML, stats,
     DOCS, awbOk, agentKey, agentName, uldOf, linkScore, est, fromCase, docsOf, missText, linkForm, view, schedOf, syncSchedule, schedSync, schedDrop, linkedSched,
@@ -966,6 +1028,16 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
     eff(bid) { const r = list().find(x => x.id === bid); return r ? effOf(r) : null; },
     label(bid, noSt) { const r = list().find(x => x.id === bid); return r ? bookLabel(r, noSt) : ""; },
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
-    setState(o) { o = o || {}; ["yearF", "monF", "stF", "q"].forEach(k => { if (o[k] !== undefined) { if (k === "yearF") yearF = o[k]; else if (k === "monF") monF = o[k]; else if (k === "stF") stF = o[k]; else q = o[k]; } }); }
+    setState(o) {
+      o = o || {};
+      if (o.yearF !== undefined) yearF = o.yearF;
+      if (o.monF !== undefined) monF = o.monF;
+      if (o.stF !== undefined) stF = o.stF;
+      if (o.q !== undefined) q = o.q;
+      if (o.view !== undefined) viewTab = o.view;
+      if (o.rq !== undefined) rq = o.rq;
+      if (o.rF !== undefined) rF = o.rF;
+    },
+    addReport
   };
 })();

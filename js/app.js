@@ -3,7 +3,7 @@
 
 const SeMIS = (() => {
 
-  const VERSION = "1.125.0";
+  const VERSION = "1.126.0";
   const APP_NAME = "H:drive";
   const APP_ALIAS = "ARGOS (Air-cargo Risk & Guard Operations System)";
   /* 데이터 캐시는 탭 sessionStorage 에만(탭 닫기·로그아웃 시 소멸). 화면 설정(LS_UI)만 localStorage */
@@ -248,10 +248,11 @@ const SeMIS = (() => {
       m("sec-dash", "화물보안 대시보드", "📊", "sec-dash", "mgr", "hub-sec"),
       m("scr-status", "보안검색 현황", "🔎", "scr-status", "mgr", "hub-sec"),
       m("us-rescreen", "미주행 재보안검색", "📈", "us-rescreen", "admin", "hub-sec"),
-      m("sp-book", "특별보안검색", "🧪", "sp-book", "mgr", "hub-sec"),
+      b("bd-sp", "특별보안검색 관리", "hub-sec"),
+      m("sp-book", "특별보안검색", "🧪", "sp-book", "mgr", "bd-sp", { tab: "예약 · 활동보고서" }),
+      m("kc-ra", "상용화주 · RA", "🏷️", "kc-ra", "hq", "bd-sp", { tab: "상용화주 · RA" }),
       m("scr-equip", "검색장비 관리", "🔧", "scr-equip", "mgr", "hub-sec"),
       m("sec-cases", "보안 처리 대장", "🗃️", "sec-cases", "mgr", "hub-sec"),
-      m("kc-ra", "상용화주 · RA", "🏷️", "kc-ra", "hq", "hub-sec"),
       m("partners", "협력사 · 보안요원", "🤝", "partners", "mgr", "hub-sec"),
       p("access", "보안구역 출입 관리", "🪪", "access", "mgr", "hub-sec",
         "화물터미널 보호구역 출입증·차량 출입·임시 출입 현황과 만료 도래 알림을 관리합니다."),
@@ -366,6 +367,29 @@ const SeMIS = (() => {
     seed.filter(s => s.type === "board").forEach((s, i) => {
       if (DATA.menus.some(m => m.id === s.id)) return;
       DATA.menus.push(Object.assign({}, s, { parent: hub.id, seq: Math.round(((Number(hub.seq) || 0) + (i + 1) * 0.01) * 1e4) / 1e4 }));
+    });
+  }
+
+  /* 특별보안검색 관리 묶음 — 운영 메뉴에 한 번(대시보드 메뉴 sv). 특별보안검색 자리에 묶음을 두고 특별보안검색 · 상용화주 · RA 를 탭으로.
+     특별보안검색이 허브 바로 아래에 있을 때만(운영자가 이미 다른 묶음에 넣었으면 그 구성대로) */
+  function bundleSpecial(dash) {
+    if (!dash || dash.sv) return;
+    dash.sv = 1;
+    const seed = defaultMenus();
+    const sb = seed.find(s => s.id === "bd-sp");
+    const find = (mod) => DATA.menus.find(m => m.type === "module" && m.module === mod);
+    const sp = find("sp-book");
+    if (!sb || !sp || DATA.menus.some(m => m.id === sb.id)) return;
+    const hub = DATA.menus.find(m => m.id === sp.parent && m.type === "group");
+    if (!hub) return;
+    const bd = Object.assign({}, sb, { parent: hub.id, seq: Number(sp.seq) || 0 });
+    DATA.menus.push(bd);
+    [sp, find("kc-ra")].forEach((m, k) => {
+      if (!m || (m !== sp && m.parent !== hub.id)) return;
+      const s = seed.find(x => x.type === "module" && x.module === m.module);
+      m.parent = bd.id;
+      m.seq = Math.round((bd.seq + (k + 1) * 1e-4) * 1e6) / 1e6;
+      if (s && s.tab && !m.tab) m.tab = s.tab;
     });
   }
 
@@ -499,6 +523,7 @@ const SeMIS = (() => {
     const dash = DATA.menus.find(m => m.type === "module" && m.module === "dashboard");
     migrateMenus(dash);
     addBoardMenus(dash);
+    bundleSpecial(dash);
     // 탭 묶음 소속이 풀린 메뉴(옛 화면이 저장한 경우 등)는 시드 자리로
     const seedAll = defaultMenus();
     DATA.menus.forEach(m => {

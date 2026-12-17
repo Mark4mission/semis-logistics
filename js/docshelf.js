@@ -275,11 +275,14 @@
       return `<div class="dk-grp"><div class="dk-gh"><h4>${esc(labelOf(mod, g))}</h4><span class="dk-n mono">${n}</span></div>${shelf(mod, g, { canEdit: canW, emptyText: "문서 없음", ts })}</div>`;
     }).join("")}</div>`;
   }
+  /* opts.also = [[화면, [묶음 id…]]] — 다른 화면 문서함의 묶음을 같은 카드에 이어 보인다(문서가 속한 화면은 그대로) */
   function card(mod, opts) {
     opts = opts || {};
     const canW = opts.canEdit === undefined ? SeMIS.canEdit() : !!opts.canEdit;
-    const body = groupsHTML(mod, Object.assign({}, opts, { noAdd: true }));
-    return `<section class="card dk-card" data-dk-card="${esc(mod)}"><div class="card-title">${icon("folder", 18)}<span>${esc(opts.title || "관련 문서")}</span>${canW ? `<span class="spacer"></span>${addBtn(mod, "")}` : ""}</div><div class="dk-cbody" data-dk-body="${esc(mod)}">${body}</div></section>`;
+    const also = (opts.also || []).filter(([m, only]) => list(m).some(d => only.indexOf(d.grp || "") >= 0))
+      .map(([m, only]) => `<div class="dk-cbody dk-also" data-dk-also="${esc(m)}">${groupsHTML(m, { only, noAdd: true, canEdit: canW })}</div>`).join("");
+    const body = also && !list(mod).length ? "" : groupsHTML(mod, Object.assign({}, opts, { noAdd: true }));
+    return `<section class="card dk-card" data-dk-card="${esc(mod)}"><div class="card-title">${icon("folder", 18)}<span>${esc(opts.title || "관련 문서")}</span>${canW ? `<span class="spacer"></span>${addBtn(mod, "")}` : ""}</div><div class="dk-cbody" data-dk-body="${esc(mod)}">${body}</div>${also}</section>`;
   }
   /* 화면 검색칸이 바뀌었을 때 카드 본문만 다시 그린다(검색칸은 카드 밖이라 그대로) */
   function refresh(scope, mod, opts) {

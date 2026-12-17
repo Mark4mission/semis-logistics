@@ -98,7 +98,7 @@
     "3.5": ["partners:vendor"],
     "4.1": ["inspection"], "4.2": ["inspection", "inspection:docs"], "4.3": ["inspection"],
     "5.1": ["sec-dash", "reg-sec"], "5.2": ["sec-dash", "scr-equip:docs", "partners:staff"], "5.3": ["inspection"], "5.4": ["inspection"],
-    "6.1": ["reg-sec"], "6.1.1": ["reg-sec"], "6.2": ["scr-status", "reg-sec"], "6.3": ["sec-cases", "reg-sec"], "6.3.1": ["sec-cases"],
+    "6.1": ["reg-sec"], "6.1.1": ["reg-sec"], "6.2": ["scr-status", "reg-sec"], "6.3": ["sp-book:rep", "reg-sec"], "6.3.1": ["sp-book:rep"],
     "6.4": ["sec-cases"], "6.5": ["kc-ra", "contracts"], "6.5.1": ["kc-ra"], "6.6": ["sec-cases", "reg-sec"], "6.7": ["scr-status", "partners:edu"],
     "6.8": ["scr-status"], "6.9": ["reg-sec"], "6.10": ["sec-cases"], "6.11": ["reg-sec"],
     "7.1": ["reg-sec"], "7.2": ["inspection"], "7.3": ["reg-sec"], "7.3.1": ["reg-sec"], "7.4": ["reg-sec"], "7.5": ["reg-sec", "sec-dash"], "7.6": ["inspection"],
@@ -118,7 +118,7 @@
     dashboard: "보안등급 이력", audit: "수검 지적 관리", inspection: "보안 기록부",
     partners: "협력사 · 보안요원", "sec-cases": "보안 처리 대장", "kc-ra": "상용화주 · RA", contracts: "계약 · 협약", dissem: "보안 전파교육",
     "partners:staff": "보안요원 현황", "partners:edu": "보안요원 교육 이력", "partners:vendor": "협력사 점검 · 증빙",
-    "inspection:docs": "보안 기록부 · 보고서", "scr-equip:docs": "검색장비 인증서 · 절차"
+    "inspection:docs": "보안 기록부 · 보고서", "scr-equip:docs": "검색장비 인증서 · 절차", "sp-book:rep": "특별보안검색 활동보고서"
   };
   /* 'route:tab' — 화면 + 그 화면의 탭 */
   const baseOf = (r) => String(r || "").split(":")[0];

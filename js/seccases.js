@@ -1,4 +1,5 @@
-/* 보안 처리 대장 — 특별보안검색 · DIP 면제 · 의심화물 · MCL · ASM · ACAS RFS/DNL · 보안사고 등 처리 사례 기록.
+/* 보안 처리 대장 — DIP 면제 · 의심화물 · MCL · ASM · ACAS RFS/DNL · 보안사고 등 처리 사례 기록.
+   특별보안검색 활동보고서도 같은 자료(type "special")에 담지만 화면은 특별보안검색 관리(js/spbook.js · js/sprep.js)가 맡는다 — 이 화면의 표 · 지표에는 넣지 않는다.
    SeMIS.data.secCases = [{ id, type, date, ref(MAWB), flight, pcs, uld, agent, shipper, region, start, end, by, result, note, files[], chk, at, who,
      특별보안검색만: dep, arr(ICN 터미널 출발 · 도착), docs{ rpt, res, exp }(구성 서류 — 없으면 아직 확인 전), sp(특별보안검색 예약 id | "none" — 없으면 자동 연결) }]
    — 운송장 · 업체는 공용 DB 에만 */
@@ -39,8 +40,12 @@
     { id: "proc", label: "처리 절차" }, { id: "misc", label: "기타" }
   ]);
 
+  /* 이 화면의 대장 = 특별보안검색을 뺀 처리 기록 */
+  const SP = "special";
+  const ledger = () => list().filter(c => c.type !== SP);
+  const LTYPES = TYPES.filter(t => t.id !== SP);
   let typeF = "", yearF = "", q = "";
-  const years = () => Array.from(new Set(list().map(c => String(c.date || "").slice(0, 4)).filter(y => /^\d{4}$/.test(y)))).sort().reverse();
+  const years = () => Array.from(new Set(ledger().map(c => String(c.date || "").slice(0, 4)).filter(y => /^\d{4}$/.test(y)))).sort().reverse();
   /* 같은 처리 기록 — 같은 유형에서 MAWB(숫자만)가 둘 다 있으면 그것만, 한쪽이라도 없으면 일자 · 편명(빗금 앞) · 대리점(Mark 기준) */
   const mawbKey = (v) => { const d = String(v || "").replace(/\D/g, ""); return d.length >= 8 ? d : ""; };
   const fltKey = (v) => String(v || "").split("/")[0].replace(/\s+/g, "").toUpperCase();
@@ -57,22 +62,33 @@
   }
   const hay = (c) => [c.ref, mawbKey(c.ref), c.flight, c.agent, c.shipper, c.region, c.by, c.result, c.note, typeOf(c.type).label].join(" ").toLowerCase();
   function rows() {
-    return list().filter(c => (!typeF || c.type === typeF) && (!yearF || String(c.date || "").slice(0, 4) === yearF) && (!q || hay(c).indexOf(q.toLowerCase()) >= 0))
+    return ledger().filter(c => (!typeF || c.type === typeF) && (!yearF || String(c.date || "").slice(0, 4) === yearF) && (!q || hay(c).indexOf(q.toLowerCase()) >= 0))
       .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.start || "").localeCompare(String(a.start || "")));
   }
   const pcsTxt = (c) => [c.pcs ? c.pcs + " PCS" : "", c.uld ? (/^\d+$/.test(String(c.uld)) ? "ULD " + c.uld : c.uld) : ""].filter(Boolean).join(" · ") || "-";
   const timeTxt = (c) => (c.start || c.end ? `${c.start || "?"}–${c.end || "?"}` : "-");
 
+  /* 특별보안검색 관리 화면이 열려 있고 볼 수 있을 때만 그쪽으로 잇는다 */
+  const spGo = () => {
+    const mn = SeMIS.menuForModule ? SeMIS.menuForModule("sp-book") : null;
+    return !!(mn && SeMIS.hasModule && SeMIS.hasModule("sp-book") && (SeMIS.navVisible ? SeMIS.navVisible(mn) : true));
+  };
+  function goSpecial(sub, bid) {
+    if (window.SemisDeep && typeof SemisDeep["sp-book"] === "function") SemisDeep["sp-book"](sub || "");
+    if (SeMIS.currentRoute && SeMIS.currentRoute() === "sp-book") SeMIS.renderView(); else SeMIS.navigate("sp-book");
+    if (window.SemisSpBook && bid) setTimeout(() => SemisSpBook.view(bid), 0);
+  }
   function tableHTML() {
     const rs = rows();
     const dups = dupIds();
     const y = yearF || "";
     const ys = years();
     const counts = {};
-    list().filter(c => !y || String(c.date || "").slice(0, 4) === y).forEach(c => { counts[c.type] = (counts[c.type] || 0) + 1; });
+    ledger().filter(c => !y || String(c.date || "").slice(0, 4) === y).forEach(c => { counts[c.type] = (counts[c.type] || 0) + 1; });
+    const spN = list().filter(c => c.type === SP && (!y || String(c.date || "").slice(0, 4) === y)).length;
     return `<div class="toolbar">${ui.search("sx-q", "운송장 · 편명 · 대리점 · 화주 검색", q)}
         ${ys.length > 1 ? `<div class="seg" role="group" aria-label="연도">${[["", "전체"]].concat(ys.map(v => [v, v])).map(([v, lb]) => `<button type="button" class="seg-btn" data-scy="${esc(v)}" aria-pressed="${v === yearF}">${esc(lb)}</button>`).join("")}</div>` : ""}</div>
-      <div class="sx-types" role="group" aria-label="유형">${TYPES.map(t => `<button type="button" class="sx-type${typeF === t.id ? " on" : ""}" data-sct="${esc(t.id)}" aria-pressed="${typeF === t.id}"><span>${esc(t.label)}</span><b class="mono">${counts[t.id] || 0}</b></button>`).join("")}</div>
+      <div class="sx-types" role="group" aria-label="유형">${LTYPES.map(t => `<button type="button" class="sx-type${typeF === t.id ? " on" : ""}" data-sct="${esc(t.id)}" aria-pressed="${typeF === t.id}"><span>${esc(t.label)}</span><b class="mono">${counts[t.id] || 0}</b></button>`).join("")}${spGo() ? `<button type="button" class="sx-type sx-go" data-scgo="rep"><span>특별보안검색 활동보고서</span><b class="mono">${spN}</b>${icon("chevron", 14)}</button>` : ""}</div>
       <div id="sx-list">${rs.length ? `<div class="table-wrap"><table class="tbl sx-tbl">
         <thead><tr><th>일자</th><th>유형</th><th>운송장</th><th>편명</th><th>수량</th><th>대리점 · 화주</th><th>작업 시간</th><th>처리 · 비고</th><th>보고서</th></tr></thead>
         <tbody>${rs.map(c => { const t = typeOf(c.type); const f = (c.files || [])[0]; return `<tr data-sc="${esc(c.id)}" class="is-click">
@@ -108,7 +124,9 @@
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     const e = $("#modal-box [data-act=edit]"); if (e) e.onclick = () => form(id);
     const g = $("#modal-box [data-act=spgo]");
-    if (g) g.onclick = () => { const bid = g.dataset.bid; closeModal(); SeMIS.navigate("sp-book"); if (window.SemisSpBook && bid) setTimeout(() => SemisSpBook.view(bid), 0); };
+    if (g) g.onclick = () => { const bid = g.dataset.bid; closeModal(); goSpecial("", bid); };
+    const rl = $("#modal-box [data-act=relink]");
+    if (rl) rl.onclick = () => SB().linkForm(id);
   }
   function spView(c) {
     const B = SB();
@@ -116,10 +134,12 @@
     const d = B.docsOf(c), ln = B.linkOf(c.id);
     const marks = d ? B.DOCS.map(([k, lb]) => `<span class="sp-dm${d[k] ? " ok" : ""}">${icon(d[k] ? "check" : "x", 13)}<span>${esc(lb)}</span></span>`).join("") : '<span class="cell-sub">미확인</span>';
     const tm = c.dep || c.arr ? (c.dep || "?") + " – " + (c.arr || "?") : "";
+    const canL = SeMIS.canEdit() && (SeMIS.mayWrite ? SeMIS.mayWrite("secCases", true) : true) && !!B.linkForm;
     return `${tm ? `<div class="form-row"><label>ICN 터미널 출발 – 도착</label><span class="mono">${esc(tm)}</span></div>` : ""}
       <div class="form-row"><label>구성 서류</label><span class="sp-dms">${marks}</span></div>
       <div class="form-row"><label>특별보안검색 예약</label>${ln ? `<span>${esc(B.label(ln.bid))} ${ln.auto ? ui.chip("자동 연결", "gray") : ""}</span>
-        <button type="button" class="link-btn" data-act="spgo" data-bid="${esc(ln.bid)}">특별보안검색에서 보기</button>` : `<span class="cell-sub">${c.sp === "none" ? "연결하지 않음" : "연결된 예약 없음"}</span>`}</div>`;
+        <button type="button" class="link-btn" data-act="spgo" data-bid="${esc(ln.bid)}">예약 보기</button>` : `<span class="cell-sub">${c.sp === "none" ? "연결하지 않음" : "연결된 예약 없음"}</span>`}
+        ${canL ? '<button type="button" class="link-btn" data-act="relink">연결 바꾸기</button>' : ""}</div>`;
   }
   async function uploadInto(files, fl, done, onAdd) {
     if (!window.SemisSync || !SemisSync.uploadFile) { toast("오프라인에서는 올릴 수 없습니다.", true); return; }
@@ -134,10 +154,10 @@
   function form(id, preset) {
     if (!SeMIS.canEdit()) return;
     const c = id ? list().find(x => x.id === id) : null;
-    const v = Object.assign({ type: typeF || "special", date: todayISO(), ref: "", flight: "", pcs: "", uld: "", agent: "", shipper: "", region: "", start: "", end: "", by: "", result: "", note: "", chk: "" }, preset || {}, c || {});
+    const v = Object.assign({ type: typeF || LTYPES[0].id, date: todayISO(), ref: "", flight: "", pcs: "", uld: "", agent: "", shipper: "", region: "", start: "", end: "", by: "", result: "", note: "", chk: "" }, preset || {}, c || {});
     const files = (v.files || []).map(f => Object.assign({}, f));
     const f = (k, lb, ph, type) => `<div class="form-row"><label for="sf-${k}">${lb}</label><input id="sf-${k}" ${type ? `type="${type}"` : 'maxlength="120" autocomplete="off"'} value="${esc(v[k])}"${ph ? ` placeholder="${esc(ph)}"` : ""}></div>`;
-    openModal(`<h3>${c ? "기록 수정" : "기록 추가"}</h3>
+    openModal(`<h3>${v.type === SP ? "활동보고서 " + (c ? "수정" : "등록") : c ? "기록 수정" : "기록 추가"}</h3>
       <div class="form-grid"><div class="form-row"><label for="sf-type">유형</label><select id="sf-type">${TYPES.map(t => `<option value="${t.id}" ${v.type === t.id ? "selected" : ""}>${esc(t.label)}</option>`).join("")}</select></div>${f("date", "일자", "", "date")}</div>
       <div class="form-grid">${f("ref", "운송장(MAWB)", "예: 994-XXXXXXXX")}${f("flight", "편명", "예: KJ182/24FEB")}</div>
       <div class="form-grid">${f("pcs", "수량(PCS)")}${f("uld", "ULD")}</div>
@@ -234,7 +254,7 @@
     if (!B) return "";
     const ck = (k, lb) => `<label class="dk-ck"><input type="checkbox" id="sf-d-${k}"><span>${esc(lb)}</span></label>`;
     const ln = c ? B.linkOf(c.id) : null;
-    const cur = v.sp === "none" ? "none" : v.sp && ln && !ln.auto ? v.sp : "";
+    const cur = v.sp === "none" ? "none" : v.sp && (!c || (ln && !ln.auto)) ? v.sp : "";
     const sg = B.suggest(Object.assign({}, v));
     if (cur && cur !== "none" && !sg.some(x => x.id === cur)) sg.unshift({ id: cur, label: B.label(cur) });
     const o = (val, lb) => `<option value="${esc(val)}"${val === cur ? " selected" : ""}>${esc(lb)}</option>`;
@@ -247,16 +267,17 @@
 
   function stats() {
     const t = todayISO(), y = t.slice(0, 4), ym = t.slice(0, 7);
-    const all = list();
+    const all = ledger();
     return { all: all.length, year: all.filter(c => String(c.date || "").slice(0, 4) === y).length,
-      special: all.filter(c => c.type === "special" && String(c.date || "").slice(0, 4) === y).length,
+      special: list().filter(c => c.type === SP && String(c.date || "").slice(0, 4) === y).length,
       month: all.filter(c => String(c.date || "").slice(0, 7) === ym).length,
-      nofile: all.filter(c => !(c.files || []).length).length, y };
+      nofile: all.filter(c => !(c.files || []).length).length, chk: all.filter(c => norm(c.chk)).length, y };
   }
   function wire(root) {
     $$("[data-sc]", root).forEach(el => el.onclick = (ev) => { if (ev.target.closest("a")) return; view(el.dataset.sc); });
     $$("[data-sct]", root).forEach(b => b.onclick = () => { typeF = typeF === b.dataset.sct ? "" : b.dataset.sct; SeMIS.renderView(); });
     $$("[data-scy]", root).forEach(b => b.onclick = () => { yearF = b.dataset.scy; SeMIS.renderView(); });
+    $$("[data-scgo]", root).forEach(b => b.onclick = () => goSpecial(b.dataset.scgo));
     const qi = $("#sx-q", root);
     if (qi) qi.oninput = () => {
       const v = ui.searchValue(qi.value);
@@ -272,9 +293,9 @@
     root.innerHTML = ui.head({ title: TITLE, actions: canW ? `<button type="button" class="btn btn-primary btn-sm" id="sx-add">${icon("plus", 16)}<span>기록 추가</span></button>` : "" })
       + ui.stats([
         { label: t.y + "년 처리", value: t.year, sub: "전체 " + t.all },
-        { label: "특별보안검색 (" + t.y + ")", value: t.special },
         { label: "이번 달", value: t.month },
-        { label: "보고서 없음", value: t.nofile, tone: t.nofile ? "warn" : "ok" }
+        { label: "보고서 없음", value: t.nofile, tone: t.nofile ? "warn" : "ok" },
+        { label: "확인 필요", value: t.chk, tone: t.chk ? "warn" : "ok" }
       ])
       + `<section class="card" id="sx-card">${tableHTML()}</section>`
       + (window.SemisDocs ? SemisDocs.card(MOD) : "");
@@ -286,7 +307,7 @@
   SeMIS.registerModule(MOD, { title: TITLE, navBadge() { return ""; }, render });
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "scan", module: MOD,
-    items: () => list().map(c => ({ title: (c.ref || typeOf(c.type).label), sub: [typeOf(c.type).label, dot(c.date), c.flight, c.shipper].filter(Boolean).join(" · "),
+    items: () => ledger().map(c => ({ title: (c.ref || typeOf(c.type).label), sub: [typeOf(c.type).label, dot(c.date), c.flight, c.shipper].filter(Boolean).join(" · "),
       text: [c.ref, c.flight, c.agent, c.shipper, c.note], route: MOD, pick: () => { q = ""; typeF = ""; yearF = ""; }, focus: SeMIS.seekSel("data-sc", c.id) }))
   });
 
@@ -296,7 +317,7 @@
     if (!ts.length) return { ok: list().length > 0, text: "처리 기록 " + list().length + "건" };
     const rs = list().filter(c => ts.indexOf(c.type) >= 0);
     const recent = rs.filter(c => isISO(c.date) && dayDiff(c.date, todayISO()) <= 365);
-    const docs = window.SemisDocs ? SemisDocs.list(MOD).filter(d => ts.indexOf(d.grp) >= 0 || d.grp === "proc") : [];
+    const docs = window.SemisDocs ? SemisDocs.list(MOD).filter(d => ts.indexOf(d.grp) >= 0 || d.grp === "proc").concat(ts.indexOf(SP) >= 0 ? SemisDocs.list("sp-book") : []) : [];
     if (!rs.length) return docs.length ? { ok: true, text: "처리 사례 없음 · 절차 문서 " + docs.length + "건" } : { ok: false, text: "처리 사례 없음" };
     const withFile = recent.filter(c => (c.files || []).length).length;
     return { ok: recent.length > 0 && (mid !== "6.3.1" || withFile === recent.length), text: `1년 ${recent.length}건 · 보고서 ${withFile}/${recent.length}` };
@@ -304,6 +325,6 @@
   window.SemisEvidence = window.SemisEvidence || {};
   window.SemisEvidence[MOD] = evidence;
   window.SemisDeep = window.SemisDeep || {};
-  window.SemisDeep[MOD] = (sub) => { typeF = TYPES.some(t => t.id === sub) ? sub : ""; yearF = ""; q = ""; };
-  window.SemisCases = { TYPES, stats, evidence, sameCase, dupIds, view, edit: (id) => form(id), setToday(t) { fixedToday = isISO(t) ? t : ""; }, setState(o) { o = o || {}; if (o.typeF !== undefined) typeF = o.typeF; if (o.yearF !== undefined) yearF = o.yearF; if (o.q !== undefined) q = o.q; } };
+  window.SemisDeep[MOD] = (sub) => { typeF = LTYPES.some(t => t.id === sub) ? sub : ""; yearF = ""; q = ""; };
+  window.SemisCases = { TYPES, stats, evidence, sameCase, dupIds, view, edit: (id) => form(id), add: (preset) => form("", preset), setToday(t) { fixedToday = isISO(t) ? t : ""; }, setState(o) { o = o || {}; if (o.typeF !== undefined) typeF = o.typeF; if (o.yearF !== undefined) yearF = o.yearF; if (o.q !== undefined) q = o.q; } };
 })();
