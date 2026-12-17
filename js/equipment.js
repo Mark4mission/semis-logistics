@@ -1,4 +1,6 @@
 /* 검색장비 관리(라우트 scr-equip) — 장비 대장(DATA.equipment) + CARES 상태 · 고장 · 점검(읽기 전용, S/N 매칭). 탭: 장비 대장 · 고장·수리 이력 · 가동 분석.
+   장비 대장 이관(2026-12): CARES 에 대장이 생기면(SemisCares.moved().ledger) 이 화면의 대장은 등록 · 수정을 닫고 CARES 운용 장비 · 대수만 보여 준다.
+   DATA.equipment 는 지우지 않는다(이관 전 자료 — 관리자가 [CARES 이관 파일]로 내보낸다).
    DATA.equipment = [{ id, type, name, serial, location, vendor, installed, mfgDate, lifeYears, replaceDue(비면 도입일 + 내용연수), price, cert, status, logs[{id,date,kind,text,by}], note }]
    구입가(price)는 대외비(canConfid) — hq 이상만 보이고 입력. */
 "use strict";
@@ -24,6 +26,22 @@
   const ETD_TARGET = 0.9;
 
   const list = () => (Array.isArray(D().equipment) ? D().equipment : []);
+  /* 장비 대장 원본이 CARES 로 옮겨졌는지 */
+  const moved = () => !!C().moved().ledger;
+  const canWrite = () => SeMIS.canEdit() && !moved();
+  /* CARES 이관 파일(관리자) — 장비 대장 + 보안요원 명부를 한 파일로. 구입가는 넣지 않는다 */
+  function exportFile() {
+    if (!SeMIS.isAdmin()) return;
+    const doc = C().exportDoc(D());
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 1)], { type: "application/json" }));
+    a.download = "hdrive-cares-" + todayISO() + ".json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast("장비 " + doc.equipment.length + "대 · 요원 " + doc.partners.staff.length + "명을 파일로 내보냈습니다.");
+  }
+  const exportBtn = () => (SeMIS.isAdmin() && !(C().moved().ledger && C().moved().staff)
+    ? `<button type="button" class="btn btn-ghost btn-sm ph-rare" data-cares-export>${icon("down", 16)}<span>CARES 이관 파일</span></button>` : "");
   const kindOfLedger = (x) => C().kindOf(x && x.type);
 
   /* ── 내용연수 ── */
@@ -167,6 +185,40 @@
     </section>`;
   }
 
+  /* 이관 후 장비 대장 — 대수는 CARES 공개 집계, 줄은 CARES 운용 장비(X-ray · ETD). 상세 대장은 CARES 에서 */
+  function movedHTML() {
+    const K = C(), m = K.moved().stats || {}, bt = m.byType || {};
+    const us = K.units().filter(u => {
+      if (kindF !== "all" && u.kind !== kindF) return false;
+      const q = query.toLowerCase();
+      return !q || [u.label, u.model, u.serial, u.location].some(v => String(v || "").toLowerCase().indexOf(q) >= 0);
+    });
+    const broken = K.units().filter(u => u.active || u.state === "bad").length;
+    const rows = us.map(u => `<tr data-cares-only="${esc(u.id)}" tabindex="0">
+        <td class="c-name"><button type="button" class="tbl-open" data-cares-open="${esc(u.id)}">${esc(u.label)}</button>
+          <div class="cell-sub">${esc(u.location || "")}</div></td>
+        <td class="mono cell-sn c-sn">${esc(u.serial || "-")}</td>
+        <td class="c-rep">${repairsOf(u.id).length ? `<span class="cell-n mono"><span class="m-only">고장 </span>${repairsOf(u.id).length}건</span>` : '<span class="cell-sub">-</span>'}</td>
+        <td class="c-st">${ui.chip(K.stateLabel(u), K.stateTone(u))}</td></tr>`).join("");
+    return ui.stats([
+      { label: "운용 장비", value: m.total || 0, sub: m.disposed ? "폐기 " + m.disposed + " 별도" : "폐기 제외" },
+      { label: "X-ray · ETD", value: (bt["X-RAY"] || 0) + " · " + (bt.ETD || 0) },
+      { label: "문형 · 휴대용 탐지기", value: (bt.WTMD || 0) + " · " + (bt.HHMD || 0) },
+      { label: "교체 도래", value: m.due || 0, sub: m.expired ? "기한 경과 " + m.expired : "1년 이내", tone: m.due ? "warn" : "muted" },
+      { label: "고장 · 수리 중", value: K.has("live") ? broken : "-", sub: "CARES 상태", tone: broken ? "bad" : "ok" }
+    ]) + `<section class="card">
+      <div class="toolbar">
+        ${ui.search("eq-q", "장비명 · S/N · 배치 검색", query)}
+        ${segHTML("kind", [["all", "전체"], ["xray", "X-ray"], ["etd", "ETD"]], kindF === "xray" || kindF === "etd" ? kindF : "all")}
+        <a class="btn btn-primary btn-sm" href="${esc(K.LEDGER_URL)}" target="_blank" rel="noopener" style="margin-left:auto">${icon("external", 16)}<span>CARES 장비 대장</span></a>
+      </div>
+      ${rows ? `<div class="table-wrap"><table class="tbl eq-tbl">
+        <thead><tr><th>장비명<span class="th-hint"> · 배치</span></th><th>S/N</th><th>고장 이력</th><th>상태</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>`
+      : ui.empty(K.state.err ? "CARES에 연결하지 못했습니다." : query || kindF !== "all" ? "조건에 맞는 장비가 없습니다." : "CARES 운용 장비를 불러오는 중입니다.")}
+    </section>`;
+  }
+
   /* 장비 상세 (전 권한) */
   function eqDetail(id) {
     const x = list().find(e => e.id === id);
@@ -205,7 +257,7 @@
         `<div class="ins-row"><span class="mono">${esc(l.date || "-")}</span>${ui.chip(l.kind || "기타", LOG_TONE[l.kind] || "gray")}<span class="ins-rm">${esc(l.text || "")}</span>${l.by ? `<span class="ins-who">${esc(l.by)}</span>` : ""}</div>`).join("")}</div></div>` : ""}
       <div class="modal-actions">
         <a class="btn btn-ghost" href="${esc(C().CARES_URL)}" target="_blank" rel="noopener" style="margin-right:auto">${icon("external", 16)}<span>CARES</span></a>
-        ${SeMIS.canEdit() ? '<button type="button" class="btn btn-ghost" id="eqd-edit">수정</button>' : ""}
+        ${canWrite() ? '<button type="button" class="btn btn-ghost" id="eqd-edit">수정</button>' : ""}
         <button type="button" class="btn btn-primary" id="eqd-close">닫기</button>
       </div>`, { wide: true });
     $("#eqd-close").onclick = closeModal;
@@ -217,7 +269,7 @@
     if (!u) return;
     const reps = repairsOf(u.id);
     openModal(`
-      <h3 class="eqd-title">${esc(u.label)} ${ui.chip(C().stateLabel(u), C().stateTone(u))} <span class="badge badge-amber">대장 미등록</span></h3>
+      <h3 class="eqd-title">${esc(u.label)} ${ui.chip(C().stateLabel(u), C().stateTone(u))}${moved() ? "" : ' <span class="badge badge-amber">대장 미등록</span>'}</h3>
       <dl class="eqd-grid">
         <div><dt>유형</dt><dd>${esc(C().KIND_LABEL[u.kind] || "-")}</dd></div>
         <div><dt>S/N</dt><dd class="mono">${esc(u.serial || "-")}</dd></div>
@@ -226,7 +278,8 @@
       <div class="eqd-sec"><h4>고장 · 수리 <span class="mono">${reps.length}</span></h4>
         ${reps.length ? `<div class="flt-list">${reps.slice(0, 8).map(r => repairRow(r)).join("")}</div>` : '<p class="eqd-none">고장 기록이 없습니다.</p>'}</div>
       <div class="modal-actions">
-        ${SeMIS.canEdit() ? '<button type="button" class="btn btn-ghost" id="eqd-reg" style="margin-right:auto">대장에 등록</button>' : ""}
+        ${canWrite() ? '<button type="button" class="btn btn-ghost" id="eqd-reg" style="margin-right:auto">대장에 등록</button>'
+          : moved() ? `<a class="btn btn-ghost" href="${esc(C().LEDGER_URL)}" target="_blank" rel="noopener" style="margin-right:auto">${icon("external", 16)}<span>CARES 장비 대장</span></a>` : ""}
         <button type="button" class="btn btn-primary" id="eqd-close">닫기</button></div>`, { wide: true });
     $("#eqd-close").onclick = closeModal;
     if ($("#eqd-reg")) $("#eqd-reg").onclick = () => eqForm(null, {
@@ -236,7 +289,7 @@
 
   /* 장비 등록·수정 (hq 이상) */
   function eqForm(id, preset) {
-    if (!SeMIS.canEdit()) return;
+    if (!canWrite()) return;
     const x = id ? list().find(e => e.id === id) : null;
     const v = Object.assign({ type: TYPES[0], status: "정상", location: "인천 화물터미널 B동" }, preset || {}, x || {});
     let logs = x ? (x.logs || []).map(l => Object.assign({}, l)) : [];
@@ -519,7 +572,7 @@
     if (tab !== "list" && !C().has("repairs")) return s.err
       ? `<section class="card">${ui.empty("CARES에 연결하지 못했습니다. (" + s.err + ")", '<button type="button" class="btn btn-ghost btn-sm" data-eq-retry>다시 시도</button>')}</section>`
       : `<div class="scr-wait" role="status"><span class="cfe-spin" aria-hidden="true"></span>CARES에서 고장·점검 기록을 불러오는 중입니다.</div>`;
-    return tab === "repairs" ? repairsHTML() : tab === "analysis" ? analysisHTML() : ledgerHTML();
+    return tab === "repairs" ? repairsHTML() : tab === "analysis" ? analysisHTML() : moved() ? movedHTML() : ledgerHTML();
   }
   function wire(root) {
     const box = $("#eq-body", root) || root;
@@ -588,22 +641,26 @@
   (window.SemisDeep = window.SemisDeep || {})[MOD] = (sub) => { if (TABS.some(x => x[0] === sub)) tab = sub; };
   function render(root) {
     const s = C().state;
-    const canWrite = SeMIS.canEdit();
+    const mv = moved();
     root.innerHTML = ui.head({
       title: TITLE,
       meta: "X-ray · ETD · WTMD · HHMD",
       actions: `<span class="scr-meta" id="eq-meta">${esc(syncText(s))}</span>
         <button type="button" class="btn btn-ghost btn-sm ph-rare" id="eq-refresh" title="CARES 자료 새로고침">${icon("refresh", 16)}<span>새로고침</span></button>
-        ${canWrite ? `<button type="button" class="btn btn-primary" id="eq-add">${icon("plus", 17)}<span>장비 등록</span></button>` : ""}`
+        ${exportBtn()}
+        ${canWrite() ? `<button type="button" class="btn btn-primary" id="eq-add">${icon("plus", 17)}<span>장비 등록</span></button>` : ""}`
     }) + `<div class="eq-tabs" role="tablist" aria-label="검색장비 화면">${TABS.map(([id, lb]) =>
         `<button type="button" role="tab" class="eq-tab" data-etab="${id}" aria-selected="${tab === id}">${esc(lb)}</button>`).join("")}</div>
       <div id="eq-body">${tabBody()}</div>`;
     $$("[data-etab]", root).forEach(b => b.onclick = () => { tab = b.dataset.etab; SeMIS.renderView(); });
     $("#eq-refresh", root).onclick = () => refresh(true);
     if ($("#eq-add", root)) $("#eq-add", root).onclick = () => eqForm(null);
+    const ex = $("[data-cares-export]", root); if (ex) ex.onclick = exportFile;
     wire(root);
     const v = s.ver;
     C().load().then(st2 => { if (st2.ver !== v) paint(); });
+    /* 이관 여부가 바뀌면 머리말 단추까지 다시 그린다 */
+    C().load({ parts: ["moved"] }).then(() => { if (moved() !== mv && document.getElementById("eq-body")) SeMIS.renderView(); });
   }
   /* 허브 패널 메뉴 배지(진행 중 고장 수) — CARES를 새로 읽어 값이 바뀌었을 때만 메뉴를 다시 그린다 */
   const activeCount = () => C().state.repairs.filter(r => C().repairStatus(r) !== "resolved").length;
@@ -623,9 +680,13 @@
 
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "scan", module: MOD,
-    items: () => list().map(x => ({ title: x.name, sub: [x.type, x.serial, x.vendor].filter(Boolean).join(" · "),
-      text: [x.name, x.type, x.serial, x.vendor, x.location, x.cert, x.note], route: MOD,
-      pick: () => { tab = "list"; query = ""; kindF = "all"; stF = "all"; }, focus: SeMIS.seekSel("data-eq", x.id) }))
+    items: () => (moved()
+      ? C().units().map(u => ({ title: u.label, sub: [C().KIND_LABEL[u.kind], u.serial].filter(Boolean).join(" · "),
+        text: [u.label, u.model, u.serial, u.location], route: MOD,
+        pick: () => { tab = "list"; query = ""; kindF = "all"; stF = "all"; }, focus: SeMIS.seekSel("data-cares-only", u.id) }))
+      : list().map(x => ({ title: x.name, sub: [x.type, x.serial, x.vendor].filter(Boolean).join(" · "),
+        text: [x.name, x.type, x.serial, x.vendor, x.location, x.cert, x.note], route: MOD,
+        pick: () => { tab = "list"; query = ""; kindF = "all"; stF = "all"; }, focus: SeMIS.seekSel("data-eq", x.id) })))
   });
 
   window.SemisEquip = {
@@ -635,10 +696,10 @@
     openUnit(caresId) {
       const u = C().unitById(caresId);
       if (!u) return;
-      const x = list().find(e => C().normSN(e.serial) === C().normSN(u.serial));
+      const x = moved() ? null : list().find(e => C().normSN(e.serial) === C().normSN(u.serial));
       if (x) eqDetail(x.id); else caresOnlyDetail(u.id);
     },
     openRepair(id) { repairDetail(id); },
-    detail: eqDetail, form: eqForm
+    detail: eqDetail, form: eqForm, moved, exportFile
   };
 })();

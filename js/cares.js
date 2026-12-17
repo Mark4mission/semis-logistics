@@ -1,5 +1,5 @@
 /* CARES 연동 계층 — CARES(Firebase/Firestore) 보안검색장비 데이터를 REST로 읽기만 한다(쓰기 없음). 화물 보안 허브 · 대시보드 공용.
-   공개 컬렉션만: equipments · repairLogs · inspectionLogs · sensorLogs · sensorThresholds · hazStats(월 집계).
+   공개 컬렉션만: equipments · repairLogs · inspectionLogs · sensorLogs · sensorThresholds · hazStats(월 집계) · pubStats(장비 대장 대수 · 이관 표시).
    deployLogs · locationStates · 원본 hazFinds 는 비공개라 읽지 않음. 웹 키는 공용 DB(semis_logi_store "caresCfg")에서 받는다. */
 "use strict";
 
@@ -9,6 +9,7 @@
   const CARES_URL = "https://airzeta-security-system.web.app";
   const KEY_CACHE = "semisl:caresKey";
   const ENV_CACHE = "semisl:caresEnv";   // 환경센서 24시간 기록(측정값만, 이 브라우저에만)
+  const MOVED_CACHE = "semisl:caresMoved";   // 장비 대장 · 보안요원 이관 여부(마지막으로 확인한 값, 이 브라우저에만)
   const ENV_HOURS = 24;
   const ENV_PAGE = 1600;
   const TTL_MS = 60000;
@@ -92,11 +93,12 @@
   /* 상태 · 캐시 — Firestore 문서 읽기를 줄이려고 묶음별로 따로 갱신. 같은 묶음 동시 요청은 한 번만 보낸다.
      live 60초(장비 · 센서 최신값 · 오늘 점검) · repairs 10분(고장·수리 투영 · 임계치) · history 15분(12주 점검 · 정기점검)
      env 5분(환경센서 24시간, 화물보안 대시보드만) · haz 10분(위해물품 월 집계) */
-  const st = { ts: 0, ver: 0, err: null, loading: false, parts: { live: 0, repairs: 0, history: 0, env: 0, haz: 0 },
-    equips: [], repairs: [], inspections: [], todayIns: [], periodic: [], sensors: {}, thresholds: {}, env: [], haz: [], errs: {} };
-  const TTL = { live: TTL_MS, repairs: 10 * 60000, history: 15 * 60000, env: 5 * 60000, haz: 10 * 60000 };
-  const ALL_PARTS = ["live", "repairs", "history"];   // env · haz 는 따로 요청할 때만(load({ parts: ["env"] }))
-  const KNOWN_PARTS = ALL_PARTS.concat(["env", "haz"]);
+  const st = { ts: 0, ver: 0, err: null, loading: false, parts: { live: 0, repairs: 0, history: 0, env: 0, haz: 0, moved: 0 },
+    equips: [], repairs: [], inspections: [], todayIns: [], periodic: [], sensors: {}, thresholds: {}, env: [], haz: [], errs: {},
+    moved: readMoved() };
+  const TTL = { live: TTL_MS, repairs: 10 * 60000, history: 15 * 60000, env: 5 * 60000, haz: 10 * 60000, moved: 10 * 60000 };
+  const ALL_PARTS = ["live", "repairs", "history"];   // env · haz · moved 는 따로 요청할 때만(load({ parts: ["env"] }))
+  const KNOWN_PARTS = ALL_PARTS.concat(["env", "haz", "moved"]);
   const inflight = {};
   const listeners = [];
   const why = (r) => r.status === "rejected" ? ((r.reason && r.reason.message) || "실패") : null;
@@ -104,6 +106,61 @@
   const inspQuery = (since, lim) => fsQuery({ select: sel(INSP_FIELDS), from: [{ collectionId: "inspectionLogs" }],
     where: { fieldFilter: { field: { fieldPath: "inspectedAtMs" }, op: "GREATER_THAN_OR_EQUAL", value: { integerValue: String(since) } } },
     orderBy: [{ field: { fieldPath: "inspectedAtMs" }, direction: "DESCENDING" }], limit: lim });
+
+  /* ── CARES 이관(2026-12) — 장비 대장 · 보안요원 명부의 원본이 CARES 로 옮겨졌는지 ──
+     pubStats/ledger = { total, disposed, due, expired, byType{X-RAY,ETD,WTMD,HHMD}, updatedAt } — 대수만(이름 · 제조번호 없음)
+     pubStats/staff  = { moved: true, updatedAt } — 이관 표시만(인원 수 · 이름 없음)
+     CARES 규칙 배포 전에는 403 이 오므로 http() 를 쓰지 않는다(연동 키를 버리지 않게). 실패하면 마지막으로 확인한 값을 그대로 쓴다. */
+  const n0 = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.trunc(Number(v)) : 0);
+  function cleanMoved(v) {
+    const l = v && v.ledger && typeof v.ledger === "object" ? v.ledger : null, bt = (l && l.byType) || {};
+    return { ledger: l ? { total: n0(l.total), disposed: n0(l.disposed), due: n0(l.due), expired: n0(l.expired),
+      byType: { "X-RAY": n0(bt["X-RAY"]), ETD: n0(bt.ETD), WTMD: n0(bt.WTMD), HHMD: n0(bt.HHMD) }, updatedAt: n0(l.updatedAt) } : null,
+      staff: !!(v && v.staff === true) };
+  }
+  function readMoved() {
+    try { return cleanMoved(JSON.parse(localStorage.getItem(MOVED_CACHE) || "null")); } catch (e) { return cleanMoved(null); }
+  }
+  async function fetchMoved() {
+    try {
+      const fx = F();
+      if (!fx) throw new Error("오프라인");
+      const res = await fx(FS_DOCS + "/pubStats?pageSize=10&key=" + encodeURIComponent(await getKey()));
+      if (!res.ok) throw new Error("CARES 응답 " + res.status);
+      const docs = (((await res.json()) || {}).documents || []).map(parseDoc);
+      const led = docs.find(d => d.id === "ledger"), stf = docs.find(d => d.id === "staff");
+      st.moved = cleanMoved({ ledger: led && typeof led.total === "number" ? led : null, staff: !!(stf && stf.moved === true) });
+      st.errs.moved = null;
+      try { localStorage.setItem(MOVED_CACHE, JSON.stringify(st.moved)); } catch (e) { /* 무시 */ }
+    } catch (e) { st.errs.moved = (e && e.message) || "연동 실패"; }
+  }
+  const moved = () => ({ ledger: !!st.moved.ledger, staff: !!st.moved.staff, stats: st.moved.ledger });
+
+  /* CARES 이관 파일 — 장비 대장 + 보안검색 · 항공경비 위탁업체(프로에스콤) 요원 명부 · 교육 이력 · 변동 사항.
+     CARES '장비 대장 · 보안요원 › H:drive 자료 가져오기'가 읽는다(kind · v). 구입가(대외비)는 넣지 않는다. */
+  function exportDoc(data, nowISO) {
+    const d = data || {};
+    const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+    const A = (x) => (Array.isArray(x) ? x : []);
+    const equipment = A(d.equipment).filter(x => isObj(x) && x.id).map(x => {
+      const o = {};
+      ["id", "type", "name", "serial", "location", "vendor", "installed", "mfgDate", "lifeYears", "replaceDue", "cert", "status", "note"]
+        .forEach(k => { if (x[k] != null) o[k] = x[k]; });
+      o.logs = A(x.logs).filter(isObj).map(l => ({ date: l.date || "", kind: l.kind || "", text: l.text || "" }));
+      return o;
+    });
+    const pv = isObj(d.partners) ? d.partners : {};
+    const vids = A(pv.vendors).filter(v => isObj(v) && (/프로에스콤/.test(String(v.name || "")) || /보안검색|경비/.test(String(v.kind || "")))).map(v => v.id);
+    const staff = A(pv.staff).filter(s => isObj(s) && s.id && (!vids.length || !s.vid || vids.indexOf(s.vid) >= 0)).map(s => {
+      const o = {};
+      ["id", "name", "job", "unit", "team", "pos", "sup", "init", "ojt", "cert", "regs", "note", "chk", "left", "no"]
+        .forEach(k => { if (s[k] != null) o[k] = s[k]; });
+      return o;
+    });
+    const tr = isObj(pv.trainees) ? pv.trainees : {};
+    return { kind: "hdrive-cares-export", v: 1, exportedAt: nowISO || new Date().toISOString(), equipment,
+      partners: { asOf: pv.asOf || "", src: pv.src || "", staff, moves: A(pv.moves), trainees: { guard: A(tr.guard), screen: A(tr.screen) } } };
+  }
 
   async function fetchPart(p) {
     try {
@@ -134,6 +191,8 @@
         st.errs.repairs = why(res[0]);
       } else if (p === "env") {
         await fetchEnv();
+      } else if (p === "moved") {
+        await fetchMoved();
       } else if (p === "haz") {
         try { st.haz = (await fsList("hazStats", 60)).filter(d => /^\d{4}-\d{2}$/.test(d.id)).sort((a, b) => a.id.localeCompare(b.id)); st.errs.haz = null; }
         catch (e) { st.errs.haz = (e && e.message) || "연동 실패"; }
@@ -156,7 +215,8 @@
     }
     st.parts[p] = Date.now();
     /* 실패한 묶음은 유효기간을 기다리지 않고 30초 뒤 다시 읽는다 */
-    const failed = p === "live" ? st.err : p === "repairs" ? st.errs.repairs : p === "history" ? st.errs.inspections : p === "haz" ? st.errs.haz : st.errs.env;
+    const failed = p === "live" ? st.err : p === "repairs" ? st.errs.repairs : p === "history" ? st.errs.inspections : p === "haz" ? st.errs.haz
+      : p === "moved" ? st.errs.moved : st.errs.env;
     if (failed) st.parts[p] = Date.now() - TTL[p] + 30000;
   }
   /* 묶음을 읽었지만 실패해 쓸 자료가 없음 — 화면은 0건 대신 '불러오지 못함'을 보여야 한다 */
@@ -518,7 +578,8 @@
     inspIndex, badCount, cautionCount, yearStats, rangeStats, repairYears, downDays, spanOf,
     DEVICES, DEVICE_ORDER, METRICS, thFor, dewPoint, exceed, isOffline, sensorRows, condensation, repairPhotos, envSeries, ENV_CACHE,
     dayKey, todayKey, dayStartMs, lastDays, hm, mdk, fmtMs, fmtDur, HAZ_CATS, hazMonth, hazSeries, ymKST, HAZ_URL: CARES_URL + "/#/hazard",
-    _setFetch(fn) { fetchImpl = fn; }, _reset() { st.ts = 0; st.err = null; st.loading = false; st.parts = { live: 0, repairs: 0, history: 0, env: 0, haz: 0 }; st.errs = {};
-      st.equips = []; st.repairs = []; st.inspections = []; st.todayIns = []; st.periodic = []; st.sensors = {}; st.thresholds = {}; st.env = []; st.haz = []; apiKey = null; }
+    moved, exportDoc, MOVED_CACHE, LEDGER_URL: CARES_URL + "/#/ledger", STAFF_URL: CARES_URL + "/#/staff",
+    _setFetch(fn) { fetchImpl = fn; }, _reset() { st.ts = 0; st.err = null; st.loading = false; st.parts = { live: 0, repairs: 0, history: 0, env: 0, haz: 0, moved: 0 }; st.errs = {};
+      st.equips = []; st.repairs = []; st.inspections = []; st.todayIns = []; st.periodic = []; st.sensors = {}; st.thresholds = {}; st.env = []; st.haz = []; st.moved = readMoved(); apiKey = null; }
   };
 })();
