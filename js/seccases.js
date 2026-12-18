@@ -36,7 +36,7 @@
   const typeOf = (id) => TYPES.find(t => t.id === id) || { id, label: id || "기타", tone: "gray", mids: [] };
 
   if (window.SemisDocs) SemisDocs.define(MOD, [
-    { id: "special", label: "특별보안검색 기준 · 양식" }, { id: "report", label: "처리 보고서" }, { id: "incident", label: "보안사고 · 준사고" },
+    { id: "report", label: "처리 보고서" }, { id: "incident", label: "보안사고 · 준사고" },
     { id: "proc", label: "처리 절차" }, { id: "misc", label: "기타" }
   ]);
 

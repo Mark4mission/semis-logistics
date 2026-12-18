@@ -20,7 +20,7 @@
     "us-rescreen":  { view: 3, own: ["usRescreen"] },
     "scr-equip":    { view: 2, own: ["equipment", "docs"], ref: ["caresCfg"], files: { docs: "own", "docs-ssi": "own" } },
     "sec-cases":    { view: 2, own: ["secCases"], files: { cases: "own" } },
-    "sp-book":      { view: 2, own: ["spBook", "docs"], files: { docs: "own", "docs-ssi": "own" } },
+    "sp-book":      { view: 2, own: ["spBook", "docs"], ref: ["secCases"], files: { docs: "own", "docs-ssi": "own", cases: "ref" } },
     "safe-check":   { view: 3, own: ["safetyChecks"], files: { safety: "own" } },
     weekly:         { view: 3, own: ["weeklyReports"], ref: ["schedules", "tasks", "taskCfg", "roster", "seclog", "seclogCfg", "learn", "safetyChecks", "minutes", "minuteFolders", "audits"],
                       files: { weekly: "own", schedules: "ref", safety: "ref" } },
