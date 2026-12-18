@@ -7838,8 +7838,6 @@ html.skc-cmp-open { overflow: hidden; }
 .sx-type.sx-go b { color: var(--primary-dark); }
 .sx-type.sx-go .ico { flex: none; opacity: .7; }
 @media (hover: hover) and (pointer: fine) { .sx-type.sx-go:hover { border-style: solid; border-color: var(--primary); background: var(--primary-soft); } }
-.dk-also { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hair); }
-.dk-cbody:empty + .dk-also { margin-top: 0; padding-top: 0; border-top: 0; }
 #kc-stats .card-title .seg { margin-right: 4px; }
 #kc-stats .kc-stat tr.is-click { cursor: pointer; }
 @media (hover: hover) and (pointer: fine) { #kc-stats .kc-stat tr.is-click:hover td { background: var(--surface-2); } }

@@ -11759,7 +11759,7 @@ function makeServer(opts = {}) {
       const e = lkEnv(); const B = e.w.SemisSpBook, C = e.w.SemisCases, D = e.S.data;
       C.setToday("2026-12-09");
       const FX = (n) => ({ name: n, size: 10, url: "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/public/semis-logi-files/docs/x_" + n });
-      D.docs = [{ id: "dx1", mod: "sec-cases", grp: "special", title: "특별검색 기준 문서", date: "2026-03-01", files: [FX("a.pdf")] },
+      D.docs = [{ id: "dx1", mod: "sp-book", grp: "rule", title: "특별검색 기준 문서", date: "2026-03-01", files: [FX("a.pdf")] },
                 { id: "dx2", mod: "sec-cases", grp: "proc", title: "다른 묶음 문서", date: "2026-03-01", files: [FX("b.pdf")] }];
       go(e, "sp-book");
       eq(qa(e, "[data-spv]").map(b => b.dataset.spv + ":" + b.querySelector("b").textContent).join(","), "book:5,rep:4,docs:1", "탭 · 건수");
@@ -11770,7 +11770,8 @@ function makeServer(opts = {}) {
       q(e, "#sp-vt-rep").dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
       ok(q(e, '#sp-vt-docs[aria-selected="true"]') && e.w.document.activeElement === q(e, "#sp-vt-docs"), "화살표 키 → 문서 탭 · 초점");
       const dk = q(e, '[data-dk-card="sp-book"]');
-      ok(dk && dk.querySelector('[data-dk-also="sec-cases"]') && /특별검색 기준 문서/.test(dk.textContent) && !/다른 묶음 문서/.test(dk.textContent), "보안 처리 대장 문서함의 특별보안검색 묶음만 함께");
+      ok(dk && !dk.querySelector("[data-dk-also]") && /특별검색 기준 문서/.test(dk.textContent) && !/다른 묶음 문서/.test(dk.textContent), "이 화면 문서함만(보안 처리 대장 문서는 섞이지 않음)");
+      ok(!e.w.SemisDocs.groupsOf("sec-cases").some(g => g.id === "special") && e.w.SemisDocs.groupsOf("sp-book").map(g => g.id).join(",") === "rule,form,report,misc", "특별보안검색 문서 묶음은 특별보안검색 문서함에만");
       q(e, "#sp-vt-docs").dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "Home", bubbles: true }));
       ok(q(e, '#sp-vt-book[aria-selected="true"]'), "Home → 검색 대장");
       /* 예약에서 활동보고서 등록 */
@@ -15914,7 +15915,7 @@ function makeServer(opts = {}) {
       eq(SD.labelOf("scr-equip", "facility"), "시설 보안 · 출입통제");
       /* 운영 문서 · K 연결은 분류 id 로 묶여 있다 — 하나라도 빠지거나 바뀌면 문서가 날 id 묶음으로 떨어진다 */
       const KEEP = { audit: "checklist,plan,misc", "scr-equip": "cert,proc,cctv,rad,misc", "scr-status": "stats,haz,proc,misc",
-        "sec-cases": "special,report,incident,proc,misc", "kc-ra": "agree,desig,check,std,stats,misc", partners: "license,roster,inspect,edu,tsa,drug,sems,misc",
+        "sec-cases": "report,incident,proc,misc", "kc-ra": "agree,desig,check,std,stats,misc", partners: "license,roster,inspect,edu,tsa,drug,sems,misc",
         inspection: "monthly,quarterly,surprise,hazmat,hazmgr,patrol,misc", serp: "training,material,plan,misc", "reg-sec": "ssop,tsa,gov,notice,misc" };
       Object.keys(KEEP).forEach(m => KEEP[m].split(",").forEach(g => ok(SD.groupsOf(m).some(x => x.id === g), m + "/" + g + " 그대로")));
       /* 수검 대응 문서 22건(게시판형) — 기존 checklist 문서는 새 이름 탭에, 새 분류는 건수대로 */
@@ -20707,6 +20708,9 @@ function makeServer(opts = {}) {
         "10,00,00,11,10,11,10");
       const h = SCOPE.acl({ home: false, m: { audit: "r" } }, 3, ACL);
       eq(h.auditMaster.join(""), "10", "안전보안파트 계정의 열람 = 그 등급으로 읽음");
+      const sp = SCOPE.acl({ home: false, m: { "sp-book": "w" } }, 2, ACL);
+      eq([sp.spBook.join(""), sp.secCases.join(""), sp.kcra.join("")].join(","), "11,10,00", "특별보안검색만 받은 계정 = 활동보고서(보안 처리 대장 행) 읽기만");
+      eq(JSON.stringify(SCOPE.folders({ home: false, m: { "sp-book": "r" } }, 2).cases), "[2,0]", "활동보고서 원본 파일 열람");
       const menus = [{ id: "bbs-B001", type: "board", board: "B001" }, { id: "x2", type: "board", board: "B002" }];
       eq(SCOPE.boardRanks({ m: { "bbs-B001": "r" } }, menus, { id: "B001", read: "all" }).join(","), "1,-1");
       eq(SCOPE.boardRanks({ m: { x2: "w" } }, menus, { id: "B002", read: "hq" }).join(","), "3,3");

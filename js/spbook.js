@@ -924,10 +924,9 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
   }
   /* 보기 탭 — 검색 대장 · 활동보고서 · 문서. 고른 탭만 그린다(인쇄 = 지금 보는 탭) */
   const VIEWS = [["book", "검색 대장"], ["rep", "활동보고서"], ["docs", "문서"]];
-  const CASES = "sec-cases";
   let viewTab = "book", rq = "", rF = "";
   const repOn = () => !!window.SemisSpRep;
-  const docN = () => (window.SemisDocs ? SemisDocs.list(MOD).length + SemisDocs.list(CASES, "special").length : 0);
+  const docN = () => (window.SemisDocs ? SemisDocs.list(MOD).length : 0);
   function viewTabsHTML() {
     const n = { book: list().length, rep: reports().length, docs: docN() };
     return `<div class="eq-tabs sp-views" role="tablist" aria-label="${esc(TITLE)} 보기">${VIEWS.filter(([k]) => k !== "rep" || repOn()).map(([k, lb]) =>
@@ -936,7 +935,7 @@ tr.cx td{color:#8a979b}.mono{font-variant-numeric:tabular-nums}.none{color:#8a97
   const repOpts = () => ({ year: yearF || "", years: years(), q: rq, f: rF, canAdd: canAddRep() });
   function paneHTML() {
     const body = viewTab === "rep" ? `<section class="card" id="sp-rcard">${SemisSpRep.tableHTML(repOpts())}</section>`
-      : viewTab === "docs" ? (window.SemisDocs ? SemisDocs.card(MOD, { also: [[CASES, ["special"]]] }) : "")
+      : viewTab === "docs" ? (window.SemisDocs ? SemisDocs.card(MOD) : "")
       : `<section class="card" id="sp-card">${tableHTML()}</section>`;
     return `<div id="sp-pane" role="tabpanel" aria-labelledby="sp-vt-${viewTab}">${body}</div>`;
   }
