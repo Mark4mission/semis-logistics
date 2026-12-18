@@ -981,7 +981,7 @@
     });
     return true;
   }
-  /* 마감 때 적어 두는 것 — 실린 항목(그림 켬/끔)만 남기고 후보는 덜어 낸다(자료가 해마다 쌓이지 않게) */
+  /* 마감 때 적어 두는 것 — 고정 자료는 실린 항목(그림 켬/끔)만 남기고 자동 후보는 덜어 낸다(자료가 해마다 쌓이지 않게) */
   function sealWeek(wk, file) {
     const rep = report(wk);
     const keep = {}, slim = {};
@@ -997,10 +997,7 @@
       if (Object.keys(pm).length) r.fix.pm = pm;
       r.keep = keep; r.done = new Date().toISOString(); delete r.open;
       if (file) r.file = file;
-      /* 실리지 않은 항목의 고친 값은 지운다 */
-      COLS.forEach(cc => { const col = colOwn(r, cc.id); if (!col) return;
-        if (isObj(col.ov)) Object.keys(col.ov).forEach(k => { if (!keep[cc.id][k]) delete col.ov[k]; });
-        if (Array.isArray(col.add)) col.add = col.add.filter(m => m && keep[cc.id]["m:" + m.id]); });
+      /* 사람이 고친 값(ov) · 직접 넣은 항목(add)은 실리지 않았어도 지우지 않는다 — 다시 열면 그대로 쓴다 */
     });
   }
   async function storeXlsx(wk) {

@@ -13611,6 +13611,7 @@ function makeServer(opts = {}) {
       ok(r1.file && /weekly\/up1\.xlsx$/.test(r1.file.url) && r1.file.name === "주간업무보고12.06~12.12_안전보안파트.xlsx" && r1.file.size > 2000 && r1.file.at, "보관 파일 기록");
       eq(snap(), inc0, "마감 = 그때 실린 내용 그대로");
       ok(Object.keys(r1.fix.prev).length === Object.keys(r1.keep.prev).filter(k2 => !/^m:/.test(k2)).length && !Object.values(r1.fix.cur).some(b => b.facts), "실리지 않은 후보 · 보완 자료는 덜어 냄");
+      ok(r1.cur.ov["ln:c1"] && r1.cur.ov["ln:c1"].sel === 1, "사람이 고친 값은 그대로");
       lnDone = 2; D.schedules = D.schedules.filter(x => x.id !== "s4"); D.tasks = [];
       eq(snap(), inc0, "마감 뒤 자료가 바뀌어도 그대로");
       ok(!W.setItem(WK, "cur", "ln:c1", { d: "x" }) && W.addItem(WK, "cur", { c: "sec", t: "잠긴 뒤" }) === "" && snap() === inc0, "마감한 보고는 고쳐지지 않음");
