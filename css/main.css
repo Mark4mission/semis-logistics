@@ -2341,6 +2341,63 @@ html.ct-viewing { overflow: hidden; }
 .ut-ins b { font-weight: 600; }
 .ut-ins.done { color: var(--success); }
 
+/* 오늘 근무 — CARES 근무편성표(시간대 · 항공경비 근무지 · 검색요원 20분 표 · 근무자 찾기) */
+.scr-duty { container-type: inline-size; }
+.td-row[hidden] { display: none !important; }
+.scr-duty .stat-row { margin-bottom: 14px; }
+.dy-msg { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 18px 4px; font-size: .9rem; color: var(--text-2); }
+.dy-stale { color: var(--danger); font-weight: 600; }
+.dy-slots { display: flex; margin: 0 0 8px; }
+.dy-slots .seg-btn { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); }
+.dy-now { font-style: normal; font-family: var(--font, inherit); font-size: max(var(--fs-min), .7rem); font-weight: 700; padding: 0 5px; border-radius: 4px; background: var(--accent-soft); color: #92400e; line-height: 1.6; }
+.dy-note { margin: 0 0 8px; font-size: max(var(--fs-min), .82rem); color: var(--text-3); }
+.dy-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 6px; }
+@container (min-width: 860px) { .dy-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 24px; } }
+.dy-col { min-width: 0; }
+.dy-h { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px; font-size: .9rem; font-weight: 700; }
+.dy-h .mono { font-weight: 500; color: var(--text-3); font-size: max(var(--fs-min), .82rem); }
+.dy-secs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@container (max-width: 520px) { .dy-secs { grid-template-columns: minmax(0, 1fr); } }
+.dy-sec { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); }
+.dy-sec h3, .dy-mc h3 { margin: 0 0 6px; font-size: max(var(--fs-min), .82rem); font-weight: 700; color: var(--text-2); }
+.dy-posts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.dy-posts li { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: .88rem; }
+.dy-post { flex: none; min-width: 56px; font-family: var(--mono); font-size: max(var(--fs-min), .78rem); color: var(--text-3); white-space: nowrap; }
+.dy-rest { margin-top: 3px; padding-top: 5px; border-top: 1px dashed var(--border); }
+.dy-rest > span:last-child { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.dy-name { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; text-align: left; }
+@media (hover: hover) and (pointer: fine) { .dy-name:hover { color: var(--primary); text-decoration: underline; } }
+.dy-name:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 3px; }
+.dy-blank { color: var(--border-strong); }
+.dy-mcs { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.dy-mc { min-width: 0; }
+.tbl.dy-mini th, .tbl.dy-mini td { padding: 6px 8px; font-size: max(var(--fs-min), .84rem); white-space: nowrap; }
+.tbl.dy-mini td.mono { color: var(--text-3); }
+.tbl.dy-mini tr[data-now] td { background: var(--accent-soft); }
+.dy-lunch { color: var(--text-3); text-align: center; }
+.dy-find { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid #edf1f0; }
+.dy-find label { font-size: max(var(--fs-min), .84rem); font-weight: 600; color: var(--text-2); }
+.dy-find input { flex: 0 1 220px; min-width: 0; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: .9rem; background: var(--surface); }
+#dy-tl-box:not(:empty) { margin-top: 10px; }
+.dy-tl { padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); }
+.dy-tl-n { margin-right: 6px; font-size: .95rem; }
+.dy-tl ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 16px; }
+.dy-tl li { display: flex; gap: 10px; font-size: .88rem; }
+.dy-tl li .mono { flex: none; min-width: 92px; color: var(--text-3); }
+.dy-tl li.is-rest { color: var(--text-3); }
+.dy-none { margin: 0; font-size: .88rem; color: var(--text-3); }
+@media print {
+  .dy-find, #dy-tl-box:empty, .dy-now { display: none !important; }
+  .dy-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 12px; }
+  .dy-secs { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .dy-mcs { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) !important; gap: 8px; }
+  .scr-duty .table-wrap { overflow: visible !important; }
+  .tbl.dy-mini th, .tbl.dy-mini td { padding: 3px 5px; }
+  .dy-sec, .dy-mc, .dy-tl, .dy-h { break-inside: avoid; }
+  .dy-h { break-after: avoid; }
+  .tbl.dy-mini tr[data-now] td { background: none; }
+}
+
 /* 일일점검 이행 — 장비 × 날짜 칸 */
 .heat-legend { display: inline-flex; gap: 12px; font-size: max(var(--fs-min), .8rem); font-weight: 500; color: var(--text-2); }
 .heat-legend span { display: inline-flex; align-items: center; gap: 5px; }
