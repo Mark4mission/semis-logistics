@@ -779,7 +779,7 @@
       /* 이어짐 — 전주 칸에서는 빼고(금주 칸에 실림), 금주 칸에서는 꼭 넣기처럼(중요도 낮음 · 근태는 제외).
          지난 보고에서 계획했던 일은 전주 칸에도 (진행)으로 남긴다 — 계획한 일이 어떻게 됐는지 빠짐없이 보이게 */
       if (it.carry && v.c === "prev") {
-        if (it.plan && it.sel !== -1) { if (!it.dOwn) { it.d = briefD(it.d); it.brief = true; } if (it.img == null) it.figOn = false; }
+        if ((it.plan || it.sel === 1) && it.sel !== -1) { if (!it.dOwn) { it.d = briefD(it.d); it.brief = true; } if (it.img == null) it.figOn = false; }
         else { it.out = "금주로 이어짐"; it.forced = false; }
       }
       else if (it.carry && v.c === "cur" && !it.out && it.score >= MIN_SCORE) it.forced = true;
@@ -1799,15 +1799,43 @@
     if (b && (b.docs.length || b.pics.some(p => p && !p.cap)) && !b.sum.some(x => /^공문:/.test(x))) return "att";
     return "";
   }
+  /* + 꼭 넣기 · − 빼기 — 본문(넣은 항목)과 '보고서에 넣지 않은 항목' 표 공통. off = 넣지 않은 항목 표.
+     본문: + = 꼭 넣기 켜고 끄기(직접 넣은 항목은 늘 넣으므로 켜진 채 고정) · − = 보고서에서 빼기.
+     표: + = 보고서에 넣기(꼭 넣기) · − = 빼 두기(자동으로 다시 넣지 않음) 켜고 끄기 */
+  function incBtns(c, it, off) {
+    const k = esc(c + "|" + it.key), man = !it.auto;
+    const pOn = !off && (it.sel === 1 || man), pFix = !off && man, mOn = !!off && it.sel === -1;
+    const pT = off ? "보고서에 넣기(꼭 넣기)" : pFix ? "직접 넣은 항목 — 늘 넣습니다" : pOn ? "꼭 넣기 풀기(자동 선별)" : "꼭 넣기";
+    const mT = off ? (mOn ? "빼 두기 풀기(자동 선별)" : "빼 두기 — 자동으로 다시 넣지 않음") : "보고서에서 빼기";
+    const b = (a, on, t, ic, fix) => `<button type="button" class="wk-ib wk-ib-${a}${on ? " is-on" : ""}" data-wkact="${a}" data-wkk="${k}" aria-pressed="${on}"${fix ? ' aria-disabled="true"' : ""} aria-label="${esc(t)}" data-hint="${esc(t)}">${icon(ic, 13)}</button>`;
+    return `<span class="wk-inc">${b("p", pOn, pT, "plus", pFix)}${b("m", mOn, mT, "minus", false)}</span>`;
+  }
+  /* +/− 누름 — 바꾼 뒤 되돌리기(보고서 기록 통째로) */
+  function incAct(btn) {
+    if (btn.getAttribute("aria-disabled") === "true" || !canW(wk)) return;
+    const k = btn.dataset.wkk, i = k.indexOf("|"), c = k.slice(0, i), key = k.slice(i + 1), off = !!btn.closest("#wk-off");
+    const w = wk, it = findItem(report(w)[c], key);
+    if (!it) return;
+    const sel = it.sel === 1 || it.sel === -1 ? it.sel : 0;
+    const p = btn.dataset.wkact === "p";
+    const next = p ? (off ? (it.auto ? 1 : 0) : sel === 1 ? 0 : 1) : (off ? (sel === -1 ? 0 : -1) : -1);
+    if (next === sel && !(p && off)) return;
+    const all = isObj(D()[KEY]) ? D()[KEY] : null, before = all && isObj(all[w]) ? clone(all[w]) : null;
+    if (!setItem(w, c, key, { sel: next })) return;
+    const msg = p ? (off ? "보고서에 넣었습니다." : next === 1 ? "꼭 넣기로 정했습니다." : "꼭 넣기를 풀었습니다.")
+      : off ? (next === -1 ? "빼 두었습니다." : "빼 두기를 풀었습니다.") : "보고서에서 뺐습니다.";
+    toast(msg, false, { label: "되돌리기", run: () => { const a = D()[KEY]; if (before) a[w] = before; else Reflect.deleteProperty(a, w); SeMIS.save(); SeMIS.renderView(); } });
+    SeMIS.renderView();
+  }
   function itemHTML(it, i, c, canW) {
     const attrs = canW ? ` role="button" tabindex="0" data-wki="${esc(c + "|" + it.key)}"` : ` data-wki="${esc(c + "|" + it.key)}"`;
     /* 고칠 수 있으면 모든 항목(왼쪽 · 오른쪽 칸 같게), 길거나 AI 만 읽을 첨부가 있으면 강조 */
     const need = canW ? aiNeed(it) : "";
     const ai = canW ? `<button type="button" class="wk-aiq${need ? " wk-aiq-l" : ""}" data-wkai="${esc(c + "|" + it.key)}" data-hint="${need === "long" ? "내용이 깁니다 — 이 항목만 AI로 핵심만 줄이기" : need === "att" ? "첨부 공문 · 그림을 AI가 읽고 요약하기" : "이 항목만 AI로 다듬기"}" aria-label="이 항목만 AI로 다듬기">AI</button>` : "";
-    const pin = it.sel === 1 ? `<span class="wk-pin" data-hint="꼭 넣은 항목">${icon("pin", 13)}<span class="sr-only">꼭 넣음</span></span>` : "";
-    const plan = c === "prev" && it.plan ? `<span class="wk-plan" data-hint="지난 보고의 금주 계획에 있던 항목${it.brief ? " — 금주로 이어져 전주 칸에는 짧게 싣습니다" : ""}">계획</span>` : "";
+    /* 꼭 넣기 · 빼기 = 제목 오른쪽 + · − (열람만이면 꼭 넣은 표시만) */
+    const pin = canW ? incBtns(c, it, false) : it.sel === 1 ? `<span class="wk-pin" data-hint="꼭 넣은 항목">${icon("pin", 13)}<span class="sr-only">꼭 넣음</span></span>` : "";
     const src = it.auto ? `<span class="wk-src" data-hint="${esc((it.ed ? "가져와 고친 항목 · " : "가져온 항목 · ") + (it.base.when || ""))}">${icon(it.base.src === "task" ? "check" : "calendar", 14)}</span>` : "";
-    return `<div class="wk-it${canW ? " can" : ""}"${attrs}><div class="wk-t"><span class="wk-n">${i + 1}.</span><span class="wk-tt">${esc(clean(it.t))}${stSpan(it, "wk-")}</span>${plan}${ai}${pin}${src}</div>`
+    return `<div class="wk-it${canW ? " can" : ""}"${attrs}><div class="wk-t"><span class="wk-n">${i + 1}.</span><span class="wk-tt">${esc(clean(it.t))}${stSpan(it, "wk-")}</span>${ai}${pin}${src}</div>`
       + detailLines(it.d).map(l => (l ? `<div class="wk-ln wk-${indCls(l)}">${esc(l.trim())}</div>` : '<div class="wk-ln wk-gap"></div>')).join("") + figsHTML(it, "wk-", false) + "</div>";
   }
   function secCellHTML(v, sid, canW) {
@@ -1856,7 +1884,7 @@
         <div class="sx-types" role="group" aria-label="사유">${chip("why", "", "모든 사유", rows.length)}${whys.map(x => chip("why", x.id, x.label, cnt("why", x.id))).join("")}</div></div>
       <div class="table-wrap"><table class="tbl wk-otbl"><thead><tr><th>분야</th><th>칸</th><th>일시</th><th>항목</th><th>사유</th></tr></thead><tbody>
       ${rows.map(r => { const ct = OFF_CAT.find(x => x.id === r.cat), it = r.it;
-        return `<tr data-wki="${esc(r.c.id + "|" + it.key)}" data-wkcat="${r.cat}" data-wkwhy="${r.why}" class="wk-or wk-oc-${ct.tone}${canW ? " wk-orow" : ""}"${offHit(r) ? "" : " hidden"}><td><span class="wk-ocat">${esc(ct.label)}</span></td><td>${esc(r.c.short)}</td><td>${esc(it.base ? it.base.when : "")}</td><td data-role="title">${esc(clean(it.t))}</td><td><span class="wk-owhy">${esc(it.out || "")}</span></td></tr>`; }).join("")}
+        return `<tr data-wki="${esc(r.c.id + "|" + it.key)}" data-wkcat="${r.cat}" data-wkwhy="${r.why}" class="wk-or wk-oc-${ct.tone}${canW ? " wk-orow" : ""}"${offHit(r) ? "" : " hidden"}><td><span class="wk-ocat">${esc(ct.label)}</span></td><td>${esc(r.c.short)}</td><td>${esc(it.base ? it.base.when : "")}</td><td data-role="title">${canW ? `<span class="wk-otl"><span>${esc(clean(it.t))}</span>${incBtns(r.c.id, it, true)}</span>` : esc(clean(it.t))}</td><td><span class="wk-owhy">${esc(it.out || "")}</span></td></tr>`; }).join("")}
       </tbody></table><p class="wk-onone cell-sub"${shown ? " hidden" : ""}>조건에 맞는 항목이 없습니다.</p></div></section>`;
   }
   function wireOff(root, rep) {
@@ -2028,8 +2056,12 @@
       b.onclick = (e) => { e.stopPropagation(); const i = b.dataset.wkai.indexOf("|"); polishOne(b.dataset.wkai.slice(0, i), b.dataset.wkai.slice(i + 1)); };
       b.onkeydown = (e) => e.stopPropagation();
     });
+    $$("[data-wkact]", root).forEach(b => {
+      b.onclick = (e) => { e.stopPropagation(); incAct(b); };
+      b.onkeydown = (e) => e.stopPropagation();
+    });
     $$(".wk-it[data-wki], .wk-orow[data-wki]", root).forEach(el => {
-      el.onclick = (e) => { if (e.target.closest("a, [data-wkai]")) return; open(el); };
+      el.onclick = (e) => { if (e.target.closest("a, [data-wkai], [data-wkact]")) return; open(el); };
       if (el.classList.contains("wk-it")) el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(el); } };
     });
   }

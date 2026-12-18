@@ -7712,14 +7712,13 @@ html.skc-cmp-open { overflow: hidden; }
 .wk-fg img { display: block; height: 120px; width: auto; max-width: 190px; object-fit: cover; border: 1px solid var(--line); border-radius: 3px; background: var(--surface-2); }
 .wk-fg figcaption { color: var(--text-3); font-size: max(var(--fs-min), .78rem); line-height: 1.2; }
 .wk-fv svg { display: block; width: auto; height: auto; max-width: 100%; }
-/* 보고 주기(v1.130) — 보고서/자료실 전환 · 기준일 · 단계 표시 · 계획 이관 표시 · 자료실(게시판형 목록) */
+/* 보고 주기(v1.130) — 보고서/자료실 전환 · 기준일 · 단계 표시 · 자료실(게시판형 목록) */
 .wk-scr { flex: none; }
 .wk-basis { color: var(--text-2); font-size: max(var(--fs-min), .86rem); white-space: nowrap; }
 .wk-basis b { color: var(--text); font-variant-numeric: tabular-nums; }
 .wk-stg { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border: 1px solid var(--tag-line); border-radius: 999px; background: var(--tag); color: var(--text-2); font-size: max(var(--fs-min), .82rem); font-weight: 600; white-space: nowrap; }
 .wk-stg-fix { border-color: #b9cdf5; background: #eef4ff; color: #1d4fb8; }
 .wk-stg-done { border-color: var(--border-strong); background: var(--surface-2); color: var(--text); }
-.wk-plan { flex: none; align-self: center; margin-left: 6px; padding: 0 6px; border: 1px solid #b9cdf5; border-radius: 3px; background: #eef4ff; color: #1d4fb8; font-size: max(var(--fs-min), .72rem); font-weight: 700; line-height: 1.5; white-space: nowrap; }
 .wk-st-post { color: #c2410c; } .wk-st-cancel { color: #4b5563; }
 .wk-shelf { padding-top: 4px; }
 .wk-stbl col.c-st { width: 108px; }
@@ -7742,7 +7741,20 @@ html.skc-cmp-open { overflow: hidden; }
 .wk-form .wk-fseg { flex-wrap: wrap; }
 .wk-aib { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
 .wk-aiq { flex: none; align-self: center; display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 20px; padding: 0 6px; margin-left: auto; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-2); font-size: 11px; font-weight: 700; letter-spacing: .02em; line-height: 1; cursor: pointer; }
-.wk-aiq + .wk-pin, .wk-aiq + .wk-src { margin-left: 6px; }
+.wk-aiq + .wk-pin, .wk-aiq + .wk-src, .wk-aiq + .wk-inc { margin-left: 6px; }
+/* 꼭 넣기 + · 빼기 − (v1.131) */
+.wk-inc { flex: none; align-self: center; display: inline-flex; gap: 3px; margin-left: auto; }
+.wk-inc + .wk-src { margin-left: 4px; }
+.wk-ib { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text-3); cursor: pointer; }
+.wk-ib .ico { width: 13px; height: 13px; }
+@media (hover: hover) and (pointer: fine) { .wk-ib:not([aria-disabled="true"]):hover { border-color: var(--primary); color: var(--primary); } .wk-ib-m:not(.is-on):hover { border-color: #d99a9a; color: #b91c1c; } }
+.wk-ib:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.wk-ib-p.is-on { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.wk-ib-m.is-on { border-color: #e3b3b3; background: #fff4f4; color: #b91c1c; }
+.wk-ib[aria-disabled="true"] { cursor: default; opacity: .7; }
+.wk-otl { display: flex; align-items: center; gap: 8px; }
+.wk-otl > span:first-child { min-width: 0; }
+.wk-otl .wk-inc { margin-left: auto; }
 .wk-aiq-l { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
 @media (hover: hover) and (pointer: fine) { .wk-aiq:hover { background: var(--surface-2); } }
 .wk-aiq:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
@@ -7785,11 +7797,12 @@ html.skc-cmp-open { overflow: hidden; }
   .wk-ai-b { grid-template-columns: minmax(0, 1fr); }
   .wk-fg img { height: 96px; max-width: 140px; }
   .wk-aiq { height: 28px; min-width: 36px; }
+  .wk-ib { width: 30px; height: 28px; }
   .wk-vzf { grid-template-columns: 1fr; }
   .wk-vzpv { width: 100%; }
 }
 @media print {
-  .wk-bar, .wk-mseg, .wk-src, .wk-plan { display: none !important; }
+  .wk-bar, .wk-mseg, .wk-src, .wk-inc { display: none !important; }
   .wk-row { grid-template-columns: 1fr 1fr !important; }
   .wk-c[data-col] { display: block !important; }
   .wk-it { break-inside: avoid; }
