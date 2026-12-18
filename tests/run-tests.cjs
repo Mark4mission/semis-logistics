@@ -19039,6 +19039,79 @@ function makeServer(opts = {}) {
       z.dom.window.close();
     });
 
+    await ta("LN47 명단 외 제외(v1.128.0): 시스템 관리자 ⋯ '교육 대상에서 제외' = 서버 무효(void) → 대상 · 완료율 · 기록부에서 빠짐 · '제외' 보기 · 제외 취소(restore) · hq 는 단추 없음", async () => {
+      const rows = ROWS().concat([{ rid: "lr5", cid: "lc1", pid: "", name: "최외부", org: "AAP", part: "", emp: "", gender: "", manual: true, state: "start", start: "2026-11-12 13:00", at: "", secs: 0, sign: false }]);
+      const { e, L } = lnEnv("admin", { rows });
+      const calls = [];
+      e.w.SemisSync.rpc = async (name, args) => {
+        if (name === "semis_logi_learn_stats") return { ok: true, rows: rows.map(r => Object.assign({}, r)) };
+        if (name === "semis_logi_learn_signs") return { ok: true, signs: { lr1: PNG, lr3: PNG, lr4: PNG } };
+        if (name !== "semis_logi_learn_admin") return { ok: false, error: "test" };
+        eq(lsigBad(name, args), "", "서버 인자");
+        const p = args.p, r = rows.find(x => x.rid === p.rid);
+        calls.push(p.act + ":" + p.rid);
+        if (!r) return { ok: false, error: "none" };
+        if (p.act === "void") r.state = "void"; else if (p.act === "restore") r.state = r.sign && r.at ? "ok" : "start"; else return { ok: false, error: "act" };
+        return { ok: true };
+      };
+      ok(/v_act = 'void'/.test(LSQL) && /v_act = 'restore'/.test(LSQL), "서버 원본에 무효 · 되살리기");
+      const c = e.S.data.learn.courses[0];
+      let g = L.prog(c);
+      eq(g.n, 7); eq(g.manual, 2); eq(g.pct, 43);
+      eq(g.out.length, 0, "무효 기록이 있어도 진행 현황에 남는 사람(대상 나다라)은 제외 목록에 없음");
+      L.setState({ view: "detail", sel: "lc1" }); go(e, "learn");
+      const statTx = () => qa(e, ".stat-row .stat").map(x => x.textContent.replace(/\s+/g, " ").trim()).join(" | ");
+      ok(/명단 외 2/.test(statTx()) && !/제외/.test(statTx()), "상태 띠 — " + statTx());
+      ok(!q(e, '[data-lndf="out"]'), "제외한 사람이 없으면 '제외' 보기 없음");
+      const menu = (key) => { q(e, `[data-lnm="${key}"]`).click(); return qa(e, "#modal-box [data-mk]").map(b => b.dataset.mk).join(","); };
+      eq(menu("r:lr5"), "link,out", "명단 외 · 진행 중");
+      eq(q(e, '#modal-box [data-mk="out"]').textContent.trim(), "교육 대상에서 제외");
+      e.S.closeModal();
+      eq(menu("r:lr3"), "void,link,out", "명단 외 · 완료"); e.S.closeModal();
+      ok(menu("p:p1").split(",").indexOf("out") < 0, "명단 사람에는 없음"); e.S.closeModal();
+      // 제외 — 확인 창 → 서버 무효 → 다시 받아 그림
+      menu("r:lr5"); q(e, '#modal-box [data-mk="out"]').click();
+      ok(/최외부/.test(q(e, "#modal-box").textContent) && /완료율/.test(q(e, "#modal-box").textContent), "확인 창 " + q(e, "#modal-box").textContent);
+      q(e, "#modal-box [data-act=ok]").click(); await tick(40);
+      eq(calls.join(","), "void:lr5");
+      g = L.prog(c);
+      eq(g.n, 6); eq(g.manual, 1); eq(g.pct, 50); eq(g.start, 1); eq(g.out.map(m => m.name + ":" + m.st).join(","), "최외부:out");
+      ok(!q(e, '[data-lnm="r:lr5"]') && qa(e, ".ln-mem tbody tr").length === 6, "진행 현황에서 빠짐");
+      ok(/대상\s*6명\s*명단 외 1 · 제외 1/.test(statTx()), "상태 띠 — " + statTx());
+      ok(!L.sheetData(c).some(x => x.mem.some(m => m.name === "최외부")) && !/최외부/.test(L.recordHTML(c, {}, null)), "기록부에 없음");
+      // '제외' 보기 — 제외한 사람만 · 집계에는 없음
+      const ob = q(e, '[data-lndf="out"]');
+      ok(ob && /제외 1/.test(ob.textContent), "'제외 1' 보기");
+      ob.click();
+      eq(qa(e, ".ln-mem tbody tr").length, 1);
+      ok(/최외부/.test(q(e, ".ln-mem tbody tr").textContent) && /명단 외/.test(q(e, ".ln-mem tbody tr").textContent) && q(e, ".ln-mem tbody tr").children[3].textContent.trim() === "제외", "제외 줄 " + q(e, ".ln-mem tbody tr").textContent);
+      eq(menu("r:lr5"), "in", "제외 줄 ⋯ = 제외 취소"); eq(q(e, '#modal-box [data-mk="in"]').textContent.trim(), "제외 취소");
+      e.S.closeModal();
+      // 이수까지 마친 명단 외 사람도 제외 — 서명 기록이 기록부에서 빠진다는 안내
+      q(e, '[data-lndf="all"]').click();
+      menu("r:lr3"); q(e, '#modal-box [data-mk="out"]').click();
+      ok(/이수 기록/.test(q(e, "#modal-box").textContent), "이수자 안내");
+      q(e, "#modal-box [data-act=ok]").click(); await tick(40);
+      g = L.prog(c);
+      eq(g.n, 5); eq(g.ok, 2); eq(g.manual, 0); eq(g.out.length, 2);
+      // hq — 제외 보기는 보이지만 제외 · 취소 단추는 없음
+      loginAs(e, "hq"); L.setState({ dfilt: "out" }); e.S.renderView();
+      ok(q(e, '[data-lndf="out"][aria-pressed="true"]') && qa(e, ".ln-mem tbody tr").length === 2, "hq 도 제외 보기");
+      ok(!q(e, ".ln-mem [data-lnm]"), "hq 는 제외 줄 ⋯ 없음");
+      rows.find(r => r.rid === "lr5").state = "start"; L._setRows(rows.map(r => Object.assign({}, r))); L.setState({ dfilt: "all" }); e.S.renderView();
+      eq(menu("r:lr5"), "link", "hq 는 '교육 대상에서 제외' 없음"); e.S.closeModal();
+      rows.find(r => r.rid === "lr5").state = "void"; L._setRows(rows.map(r => Object.assign({}, r)));
+      // 제외 취소 — 이수했던 사람은 완료로, 아니면 진행 중으로
+      loginAs(e, "admin"); L.setState({ dfilt: "out" }); e.S.renderView();
+      menu("r:lr3"); q(e, '#modal-box [data-mk="in"]').click(); await tick(40);
+      menu("r:lr5"); q(e, '#modal-box [data-mk="in"]').click(); await tick(40);
+      eq(calls.join(","), "void:lr5,void:lr3,restore:lr3,restore:lr5");
+      g = L.prog(c);
+      eq(g.n, 7); eq(g.ok, 3); eq(g.manual, 2); eq(g.out.length, 0);
+      ok(!q(e, '[data-lndf="out"]') && q(e, '[data-lndf="all"][aria-pressed="true"]') && qa(e, ".ln-mem tbody tr").length === 7, "제외가 없어지면 전체 보기로");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
     await ta("LN32 학습 화면(v1.93): 문서 자료 — PDF 는 열어 보기 · 내려받기(download= 원래 이름) · 그 밖 형식은 내려받기만 · 주소 받기 전에는 막힘 · 3시간 지나 누르면 새 주소로 · 보던 동영상 주소는 그대로", async () => {
       const ITEMS = [{ i: 0, type: "doc", name: "11월 보안교육 자료.pdf" }, { i: 1, type: "doc", name: "점검표 양식(2026).hwpx" }, { i: 2, type: "video", name: "v.mp4", dur: 40 }];
       const PDFN = "11월 보안교육 자료.pdf", HWPN = "점검표 양식(2026).hwpx";

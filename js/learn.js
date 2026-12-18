@@ -121,7 +121,12 @@
     const gl = Array.from(by.values()).sort((a, b) => (b.self - a.self) || a.g.localeCompare(b.g, "ko"));
     gl.forEach(g => { g.n = g.mem.length; g.ok = g.mem.filter(m => m.st === "ok").length; g.pct = g.n ? Math.round(g.ok / g.n * 100) : 0; });
     const ok = mem.filter(m => m.st === "ok").length;
-    return { mem, groups: gl, n: mem.length, ok, start: mem.filter(m => m.st === "start").length, manual: mem.filter(m => m.manual).length,
+    /* 제외(v1.128) — 무효(void) 기록 가운데 진행 현황에 남지 않는 사람(명단 외 · 대상 밖). 집계 · 기록부에는 없고 '제외' 보기에서만(제외 취소) */
+    const shown = new Set(mem.map(m => m.pid).filter(Boolean));
+    const out = (S.rows || []).filter(r => r.cid === c.id && r.state === "void" && !(r.pid && shown.has(r.pid)))
+      .map(r => ({ key: "r:" + r.rid, pid: "", name: r.name, org: r.org, part: r.part, emp: r.emp, gender: r.gender || "", title: "",
+        group: groupOf(r), tgt: false, manual: !!r.manual, row: r, note: "", st: "out" }));
+    return { mem, out, groups: gl, n: mem.length, ok, start: mem.filter(m => m.st === "start").length, manual: mem.filter(m => m.manual).length,
       pct: mem.length ? Math.round(ok / mem.length * 100) : 0, loaded: !!S.rows };
   }
   function statusOf(c, t) {
@@ -208,27 +213,29 @@
   }
 
   /* ═════════ 상세 ═════════ */
-  const ST_LB = { ok: ["완료", "green"], start: ["진행 중", "blue"], excused: ["사유", "amber"], todo: ["미완료", "gray"] };
+  const ST_LB = { ok: ["완료", "green"], start: ["진행 중", "blue"], excused: ["사유", "amber"], todo: ["미완료", "gray"], out: ["제외", "gray"] };
+  /* 명단 외 제외 · 제외 취소 — 시스템 관리자만(서버 무효 · 되살리기는 hq 이상 그대로) */
+  const canOut = () => canW() && !!SeMIS.isAdmin();
   function memRows(c, g) {
     const qq = dq.toLowerCase();
-    return g.mem.filter(m => (dfilt === "all" || (dfilt === "ok" && m.st === "ok") || (dfilt === "todo" && m.st !== "ok") || (dfilt === "man" && (m.manual || !m.tgt)))
+    return (dfilt === "out" ? g.out : g.mem).filter(m => (dfilt === "all" || dfilt === "out" || (dfilt === "ok" && m.st === "ok") || (dfilt === "todo" && m.st !== "ok") || (dfilt === "man" && (m.manual || !m.tgt)))
       && (!dgrp || m.group === dgrp) && (!qq || [m.name, m.org, m.part, m.emp].join(" ").toLowerCase().indexOf(qq) >= 0))
       .sort((a, b) => (a.st === "ok") - (b.st === "ok") || a.group.localeCompare(b.group, "ko") || a.name.localeCompare(b.name, "ko"));
   }
   function memBody(c, g) {
     if (!g.loaded) return ui.empty(S.err ? "이수 기록을 불러오지 못했습니다." : "이수 기록을 불러오는 중입니다.");
     const rs = memRows(c, g), signs = S.signs[c.id] || {};
-    if (!rs.length) return ui.empty(g.n ? "조건에 맞는 사람이 없습니다." : "대상이 없습니다. 교육 수정에서 대상을 고르세요.");
-    const own = isOwner(c);
+    if (!rs.length) return ui.empty(g.n || dfilt === "out" ? "조건에 맞는 사람이 없습니다." : "대상이 없습니다. 교육 수정에서 대상을 고르세요.");
+    const own = isOwner(c), adm = canOut();
     return `<div class="table-wrap"><table class="tbl ln-mem"><thead><tr><th>이름</th><th>소속</th><th>사번</th><th>상태</th>${own ? "<th>연락처</th>" : ""}<th>완료 일시</th><th>서명</th>${canW() ? "<th></th>" : ""}</tr></thead><tbody>
       ${rs.map(m => { const lb = ST_LB[m.st], r = m.row;
         return `<tr><td data-role="title"><b>${esc(m.name)}</b>${m.manual ? ` ${ui.chip("명단 외", "orange")}` : !m.tgt ? ` ${ui.chip("대상 외", "purple")}` : ""}</td>
           <td>${esc(unitOf(m))}${m.org !== SELF && m.org !== m.group ? "" : ""}</td><td class="mono">${esc(m.emp || "-")}</td>
           <td>${ui.chip(lb[0], lb[1])}${m.note ? ` <span class="ln-dim">${esc(m.note)}</span>` : ""}</td>
           ${own ? `<td class="ln-tel">${telCell(m)}</td>` : ""}
-          <td class="mono">${esc(r && r.at ? r.at.slice(2).replace(/-/g, ".") : r && r.state === "start" ? "시작 " + String(r.start || "").slice(5).replace(/-/g, ".") : "")}</td>
+          <td class="mono">${esc(r && r.at ? r.at.slice(2).replace(/-/g, ".") : r && (r.state === "start" || m.st === "out") ? "시작 " + String(r.start || "").slice(5).replace(/-/g, ".") : "")}</td>
           <td>${r && r.state === "ok" && signs[r.rid] ? `<img class="ln-sg" src="${esc(signs[r.rid])}" alt="${esc(m.name)} 서명">` : ""}</td>
-          ${canW() ? `<td class="td-act"><button type="button" class="mt-btn" data-lnm="${esc(m.key)}" title="${esc(m.name)} 관리" aria-label="${esc(m.name)} 관리">${icon("more", 16)}</button></td>` : ""}</tr>`; }).join("")}
+          ${canW() ? `<td class="td-act">${m.st !== "out" || adm ? `<button type="button" class="mt-btn" data-lnm="${esc(m.key)}" title="${esc(m.name)} 관리" aria-label="${esc(m.name)} 관리">${icon("more", 16)}</button>` : ""}</td>` : ""}</tr>`; }).join("")}
     </tbody></table></div>`;
   }
   /* 완료한 사람은 비움 · 번호가 없으면 '-' */
@@ -255,6 +262,7 @@
     const c = cur();
     if (!c) { view = "list"; listView(root); return; }
     const t = todayISO(), s = statusOf(c, t), g = prog(c);
+    if (dfilt === "out" && !g.out.length) dfilt = "all";
     const dv = c.dissem && window.SemisDissem && arrOf(D().dissem && D().dissem.events).find(e => e && e.id === c.dissem);
     const rare = (id, ic, lb) => `<button type="button" class="btn btn-ghost ph-rare" data-lnx="${id}">${icon(ic, 16)}<span>${lb}</span></button>`;
     root.innerHTML = ui.head({ title: c.title || "(제목 없음)", meta: [c.kind ? c.kind + " 교육" : "", span(c.start, c.end)].filter(Boolean).join(" · "),
@@ -268,14 +276,14 @@
         + `<button type="button" class="btn btn-ghost btn-sm no-print" data-print-btn="1" id="ln-print">${icon("print", 17)}<span>인쇄</span></button>` })
       + ui.stats([
         { label: "상태", value: s.label, sub: s.k === "live" && isISO(c.end) ? "마감 " + dot(c.end).slice(5) : "" },
-        { label: "대상", value: g.loaded ? g.n + "명" : "-", sub: g.loaded && g.manual ? "명단 외 " + g.manual : "" },
+        { label: "대상", value: g.loaded ? g.n + "명" : "-", sub: g.loaded ? [g.manual ? "명단 외 " + g.manual : "", g.out.length ? "제외 " + g.out.length : ""].filter(Boolean).join(" · ") : "" },
         { label: "완료", value: g.loaded ? g.ok + "명" : "-", sub: g.loaded && g.start ? "진행 중 " + g.start : "", tone: g.loaded ? (g.ok === g.n && g.n ? "ok" : "") : "" },
         { label: "완료율", value: g.loaded ? g.pct + "%" : "-", tone: g.loaded && g.n ? (g.pct >= 90 ? "ok" : "warn") : "" }
       ])
       + `<section class="card" id="ln-prog"><h2 class="card-title"><span class="ct-t">진행 현황</span></h2>
           ${ui.tabs("lnd", [["mem", "대상자"], ["grp", "파트 · 소속별"]], dtab)}
           ${ui.pane("lnd", "mem", dtab, `<div class="toolbar">${ui.search("ln-dq", "이름 · 사번 검색", dq)}
-              <div class="seg" role="group" aria-label="상태">${[["all", "전체"], ["ok", "완료"], ["todo", "미완료"], ["man", "명단 · 대상 외"]].map(([k, lb]) => `<button type="button" class="seg-btn" data-lndf="${k}" aria-pressed="${dfilt === k}">${lb}</button>`).join("")}</div>
+              <div class="seg" role="group" aria-label="상태">${[["all", "전체"], ["ok", "완료"], ["todo", "미완료"], ["man", "명단 · 대상 외"]].concat(g.out.length ? [["out", "제외 " + g.out.length]] : []).map(([k, lb]) => `<button type="button" class="seg-btn" data-lndf="${k}" aria-pressed="${dfilt === k}">${lb}</button>`).join("")}</div>
               <label class="ck-f"><span class="m-hide">파트</span><select id="ln-dgrp" aria-label="파트 · 소속"><option value="">전체</option>${g.groups.map(x => `<option ${x.g === dgrp ? "selected" : ""}>${esc(x.g)}</option>`).join("")}</select></label></div>
             <div id="ln-mem-b">${memBody(c, g)}</div>`)}
           ${ui.pane("lnd", "grp", dtab, grpBody(g))}
@@ -311,15 +319,17 @@
     $$("[data-lnm]", root).forEach(b => b.onclick = () => memMenu(c, b.dataset.lnm));
   }
   function memMenu(c, key) {
-    const m = prog(c).mem.find(x => x.key === key);
+    const g = prog(c), m = g.mem.concat(g.out).find(x => x.key === key);
     if (!m || !canW()) return;
-    const r = m.row;
+    const r = m.row, off = m.st === "out";
     const opts = [];
-    if (m.pid && m.st !== "ok") opts.push(["note", m.note ? "미실시 사유 고치기" : "미실시 사유 적기"]);
+    if (off) { if (canOut()) opts.push(["in", "제외 취소"]); }
+    else if (m.pid && m.st !== "ok") opts.push(["note", m.note ? "미실시 사유 고치기" : "미실시 사유 적기"]);
     if (m.pid && m.tgt) opts.push(["drop", "교육 대상에서 빼기"]);
     if (m.pid && !m.tgt && people().some(p => p.id === m.pid && !p.left)) opts.push(["back", "교육 대상으로 되돌리기"]);
-    if (r && r.state === "ok") opts.push(["void", "이수 무효(다시 받기)"]);
-    if (r && !m.pid) opts.push(["link", "명단 사람과 연결"]);
+    if (!off && r && r.state === "ok") opts.push(["void", "이수 무효(다시 받기)"]);
+    if (!off && r && !m.pid) opts.push(["link", "명단 사람과 연결"]);
+    if (!off && r && !m.pid && canOut()) opts.push(["out", "교육 대상에서 제외"]);
     if (!opts.length) { toast("할 수 있는 작업이 없습니다."); return; }
     openModal(`<h3>${esc(m.name)} <small class="ln-dim">${esc(unitOf(m))}</small></h3>
       <div class="ln-acts">${opts.map(([k, lb]) => `<button type="button" class="btn btn-ghost" data-mk="${k}">${esc(lb)}</button>`).join("")}</div>
@@ -330,6 +340,8 @@
       if (k === "note") return noteForm(c, m);
       if (k === "void") return confirmModal(m.name + "님의 이수를 무효로 할까요? 다시 학습 · 서명해야 완료됩니다.", () => adminAct({ act: "void", rid: r.rid }));
       if (k === "link") return linkPerson(c, m);
+      if (k === "out") return confirmModal(m.name + "님을 이 교육 대상에서 제외할까요? 대상 · 완료율 · 기록부에서 빠집니다." + (m.st === "ok" ? " 이수 기록 · 서명도 기록부에 나오지 않습니다." : ""), () => adminAct({ act: "void", rid: r.rid }));
+      if (k === "in") return adminAct({ act: "restore", rid: r.rid });
       if (k === "drop") return confirmModal(m.name + "님을 이 교육 대상에서 뺄까요?" + (m.st === "ok" ? " 이수 기록은 남고 '대상 외'로 보입니다." : ""), () => setTarget(c, m.pid, false));
       if (k === "back") return setTarget(c, m.pid, true);
     });
