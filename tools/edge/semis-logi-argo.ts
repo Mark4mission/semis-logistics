@@ -54,7 +54,7 @@ const COLLECTIONS: [string, number, string][] = [
   ["dissem", 2, "보안 전파교육"],
   ["partners", 2, "협력사 · 보안요원"],
   ["seclog", 2, "보안 기록부 기록"],
-  ["weekly", 3, "주간업무보고 — 주(일~토)마다 전주 실시(prev) · 금주 계획(cur) 칸에 보고서에 넣은 항목(key · 분류 · 제목 · 상태 · 세부 줄)과 넣지 않은 항목(left_out · 사유). 이번 주 · 지난주 · 다음 주는 저장 전 초안도"],
+  ["weekly", 3, "주간업무보고 — 보고서마다(id = 금주 칸 주의 일요일) 전주 실시(prev · prev_week) · 금주 계획(cur · week) 칸에 넣은 항목(key · 분류 · 제목 · 상태 · 세부 줄 · planned = 지난 보고 계획에 있던 항목)과 넣지 않은 항목(left_out · 사유). current = 지금 쓰는 보고(이번 주가 전주), basis 기준일(금) · report_date 보고일(수) · stage 작성 중 / 기준일 고정 / 보고 끝 · file 보관한 엑셀"],
   ["contracts", 3, "계약 · 협약"],
   ["kcra", 3, "상용화주 · RA"]
 ];
@@ -163,10 +163,10 @@ function toolList(rank: number): Tool[] {
         docs: { type: "object", description: "첨부에 실제로 든 문서만 true", properties: { report: { type: "boolean" }, result: { type: "boolean" }, export: { type: "boolean" } } },
         booking: S("예약 id(후보에서) · new = 예약 대장에 새로 등록 · none = 잇지 않음 · 비우면 자동"), file: S("첨부 id(원본 보관)") }, required: ["date"] } },
     { name: "weekly_item", min: 3,
-      description: "주간업무보고(안전보안파트 임원 보고) 항목을 추가하거나 고친다 — 화면이 실행 전에 확인 카드를 띄운다. 고칠 항목은 먼저 argos_records(weekly)로 key 를 확인한다. key 를 비우면 직접 넣는 새 항목(sec · title 필요). lines = 세부 줄(줄바꿈 구분, '□ (일시): …' '□ (내용): …' 개조식). status = 제목 끝 괄호(auto 자동). include: pin 꼭 넣기 · hide 보고서에서 빼기 · auto 중요도로 자동 선별(칸마다 5개 · A4 한 장). remove true = 직접 넣은 항목 삭제.",
-      input_schema: { type: "object", properties: { week: DATE("그 주의 아무 날(기본 오늘)"), col: { type: "string", enum: ["prev", "cur"], description: "prev 전주 실시 · cur 금주 계획" },
+      description: "주간업무보고(안전보안파트 임원 보고) 항목을 추가하거나 고친다 — 화면이 실행 전에 확인 카드를 띄운다. 고칠 항목은 먼저 argos_records(weekly)로 key 를 확인한다. key 를 비우면 직접 넣는 새 항목(sec · title 필요). lines = 세부 줄(줄바꿈 구분, '□ (일시): …' '□ (내용): …' 개조식). status = 제목 끝 괄호(auto 자동). include: pin 꼭 넣기 · hide 보고서에서 빼기 · auto 중요도로 자동 선별(칸마다 5개 · A4 한 장). remove true = 직접 넣은 항목 삭제. week 를 비우면 지금 쓰는 보고(이번 주 = 전주 실시, 다음 주 = 금주 계획). 마감한 보고(stage 보고 끝)는 고칠 수 없다.",
+      input_schema: { type: "object", properties: { week: DATE("보고서 id(argos_records weekly) 또는 금주 계획 주의 아무 날 — 비우면 지금 쓰는 보고"), col: { type: "string", enum: ["prev", "cur"], description: "prev 전주 실시 · cur 금주 계획" },
         key: S("항목 key(argos_records weekly)"), sec: { type: "string", enum: ["sec", "saf", "etc"], description: "보안 · 안전 · 기타" }, title: S("제목(상태 괄호 없이)"),
-        lines: S("세부 줄(줄바꿈 구분)"), status: { type: "string", enum: ["auto", "done", "prog", "plan", "res", "late", "hold", "none"], description: "완료 · 진행 · 예정 · 결과 · 지연 · 보류 · 표시 안 함" },
+        lines: S("세부 줄(줄바꿈 구분)"), status: { type: "string", enum: ["auto", "done", "prog", "plan", "res", "late", "hold", "post", "cancel", "none"], description: "완료 · 진행 · 예정 · 결과 · 지연 · 보류 · 연기 · 취소 · 표시 안 함" },
         include: { type: "string", enum: ["auto", "pin", "hide"] }, remove: { type: "boolean" } }, required: ["col"] } },
     { name: "audit_findings_add", min: 3,
       description: "수검에 지적사항을 추가한다(화면이 실행 전에 확인 카드를 띄운다). 기존 수검은 audit_id(argos_catalog 의 audits), 없으면 new_audit 로 새 수검. type: car 시정조치 · rec 개선권고 · onsite 현장시정 · obs 관찰사항. 조치 기한은 일정에 연동된다.",

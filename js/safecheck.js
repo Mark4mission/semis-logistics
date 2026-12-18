@@ -276,7 +276,7 @@
     rows.forEach(r => srcOf(r).forEach(f => { const k = f.h || f.url; if (!seen.has(k)) { seen.add(k); out.push(f); } }));
     return out.sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
   }
-  /* ── 다른 화면에 실린 곳 — 일정관리(그 점검일 · 개선 완료일에 자동 표시) · 주간업무보고(점검 주 · 완료 주 다음 주 보고의 '전주 실시') ── */
+  /* ── 다른 화면에 실린 곳 — 일정관리(그 점검일 · 개선 완료일에 자동 표시) · 주간업무보고(점검 주 · 완료 주가 '전주 실시'인 보고 = 그다음 주 수요일 보고) ── */
   const modOk = (m) => { const mn = SeMIS.menuForModule && SeMIS.menuForModule(m); return !!(mn && SeMIS.navVisible && SeMIS.navVisible(mn) && SeMIS.hasModule && SeMIS.hasModule(m)); };
   const W = () => window.SemisWeekly;
   let wkMemo = {};
@@ -302,17 +302,19 @@
     };
     push(date, "지적");
     rows.map(doneDate).filter(isISO).sort().forEach(d => push(d, "개선 완료"));
-    const tw = W().weekOf(todayISO());
+    /* 지금 쓰는 보고(이번 주가 전주인 보고)까지는 실린 상태를 보이고, 그 뒤 보고만 '예정' */
+    const tw = W().nowWeek ? W().nowWeek() : W().weekOf(todayISO());
     return out.map(x => Object.assign(x, { fut: x.w > tw, st: x.w > tw ? null : wkState(x.w) }));
   }
   function linksHTML(date, rows) {
     const cal = modOk("schedule") && window.SemisCalendar ? `<button type="button" class="skc-lk" data-skccal="${esc(date)}" data-hint="일정관리 ${esc(dot(date))}에 '[안전점검] 지적 ${rows.length}건'으로 자동 표시됩니다 — 눌러 열기">${icon("calendar", 14)}<span>일정</span></button>` : "";
     const wks = wkLinks(date, rows).map(x => {
-      const lb = "주간보고 " + dot(x.w) + "주";
-      const st = x.fut ? { c: "is-fut", t: "예정", h: "그 주 보고서의 '전주 실시'에 자동으로 실립니다" }
+      const due = W().dueOf ? W().dueOf(x.w) : x.w;
+      const lb = "주간보고 " + dot(due) + " 보고";
+      const st = x.fut ? { c: "is-fut", t: "예정", h: "그 보고서의 '전주 실시'에 자동으로 실립니다" }
         : x.st && x.st.inc ? { c: "is-ok", t: "반영", h: "보고서에 실렸습니다" }
         : { c: "is-off", t: "빠짐", h: x.st && x.st.out ? "보고서에 넣지 않음 — " + x.st.out + " (주간업무보고 아래 목록에서 넣을 수 있음)" : "보고서에서 찾지 못했습니다" };
-      return `<button type="button" class="skc-lk ${st.c}" data-skcwk="${esc(x.w)}" data-hint="${esc("주간업무보고 " + dot(x.w) + " 주 · " + x.what.join(" · ") + " — " + st.h)}">${icon("doc", 14)}<span>${esc(lb)}</span><b>${esc(st.t)}</b></button>`;
+      return `<button type="button" class="skc-lk ${st.c}" data-skcwk="${esc(x.w)}" data-hint="${esc("주간업무보고 " + dot(due) + " 보고 · " + x.what.join(" · ") + " — " + st.h)}">${icon("doc", 14)}<span>${esc(lb)}</span><b>${esc(st.t)}</b></button>`;
     }).join("");
     return cal || wks ? `<span class="skc-glk">${cal}${wks}</span>` : "";
   }

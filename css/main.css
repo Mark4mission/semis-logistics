@@ -7712,6 +7712,29 @@ html.skc-cmp-open { overflow: hidden; }
 .wk-fg img { display: block; height: 120px; width: auto; max-width: 190px; object-fit: cover; border: 1px solid var(--line); border-radius: 3px; background: var(--surface-2); }
 .wk-fg figcaption { color: var(--text-3); font-size: max(var(--fs-min), .78rem); line-height: 1.2; }
 .wk-fv svg { display: block; width: auto; height: auto; max-width: 100%; }
+/* 보고 주기(v1.130) — 보고서/자료실 전환 · 기준일 · 단계 표시 · 계획 이관 표시 · 자료실(게시판형 목록) */
+.wk-scr { flex: none; }
+.wk-basis { color: var(--text-2); font-size: max(var(--fs-min), .86rem); white-space: nowrap; }
+.wk-basis b { color: var(--text); font-variant-numeric: tabular-nums; }
+.wk-stg { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border: 1px solid var(--tag-line); border-radius: 999px; background: var(--tag); color: var(--text-2); font-size: max(var(--fs-min), .82rem); font-weight: 600; white-space: nowrap; }
+.wk-stg-fix { border-color: #b9cdf5; background: #eef4ff; color: #1d4fb8; }
+.wk-stg-done { border-color: var(--border-strong); background: var(--surface-2); color: var(--text); }
+.wk-plan { flex: none; align-self: center; margin-left: 6px; padding: 0 6px; border: 1px solid #b9cdf5; border-radius: 3px; background: #eef4ff; color: #1d4fb8; font-size: max(var(--fs-min), .72rem); font-weight: 700; line-height: 1.5; white-space: nowrap; }
+.wk-st-post { color: #c2410c; } .wk-st-cancel { color: #4b5563; }
+.wk-shelf { padding-top: 4px; }
+.wk-stbl col.c-st { width: 108px; }
+.wk-stbl col.c-file { width: 30%; }
+.wk-stbl col.c-at { width: 104px; }
+.wk-stbl td.wk-sd { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wk-stbl tr.is-now td { background: var(--primary-soft); }
+.wk-stbl .bb-tw { gap: 10px; }
+.wk-sf { border: 0; background: none; padding: 0; cursor: pointer; text-align: left; font: inherit; font-size: .86rem; }
+.wk-sb { flex: none; }
+.wk-smi { cursor: pointer; }
+.wk-smf { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wk-smf .cell-sub { flex: none; margin: 0; }
+.wk-vzsp input[type="date"] { width: 148px; }
+.form-row .wk-vzsp input[type="number"] { width: 72px; }
 .wk-over { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border: 1px solid #f0b4b4; border-radius: 999px; background: #fff4f4; color: #9b1c1c; font-size: max(var(--fs-min), .82rem); font-weight: 600; }
 .form-grid.wk-g2b { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
 .wk-incw { display: block; margin-top: 4px; color: var(--text-3); font-size: max(var(--fs-min), .8rem); }
@@ -7766,7 +7789,7 @@ html.skc-cmp-open { overflow: hidden; }
   .wk-vzpv { width: 100%; }
 }
 @media print {
-  .wk-bar, .wk-mseg, .wk-src { display: none !important; }
+  .wk-bar, .wk-mseg, .wk-src, .wk-plan { display: none !important; }
   .wk-row { grid-template-columns: 1fr 1fr !important; }
   .wk-c[data-col] { display: block !important; }
   .wk-it { break-inside: avoid; }
