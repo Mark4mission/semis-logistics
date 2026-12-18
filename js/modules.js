@@ -211,6 +211,9 @@
     if (cardVis("screen") && window.SemisScreen && SemisScreen.todayEnv && menuOk("scr-status")) {
       rows.push(todayRow({ go: "scr-status", id: "td-scr", icon: "scan", color: "teal", title: "검색 환경", sub: "불러오는 중", val: '<b class="mono">·</b>' }));
     }
+    if (cardVis("screen") && window.SemisScreen && SemisScreen.dutyRowOk && menuOk("scr-status") && SemisScreen.dutyRowOk()) {
+      rows.push(todayRow({ go: "scr-status", id: "td-duty", icon: "users", color: "blue", title: "오늘 근무", sub: "불러오는 중", val: '<b class="mono">·</b>' }));
+    }
     if (cardVis("usr") && menuOk("sec-dash") && window.SemisUsr) {
       let u = null;
       try { u = SemisUsr.todayData(); } catch (e) { u = null; }
@@ -391,7 +394,7 @@
       if (tdAud && tdAud.dataset.aid && window.SemisAudit && SemisAudit.open) tdAud.onclick = () => SemisAudit.open(tdAud.dataset.aid);
       const tdUsr = $("#td-usr");   // 화물보안 대시보드의 미주행 재보안검색 탭으로
       if (tdUsr) tdUsr.onclick = () => { if (window.SemisSecDash && SemisSecDash.setTab) SemisSecDash.setTab("usr"); SeMIS.navigate("sec-dash"); };
-      if (window.SemisScreen && ($("#dash-scr") || $("#td-scr"))) SemisScreen.mountDash();
+      if (window.SemisScreen && ($("#dash-scr") || $("#td-scr") || $("#td-duty"))) SemisScreen.mountDash();
       if (window.SemisLearn && $("#td-ln")) SemisLearn.mountToday();
       if (window.SemisSerp && $("#dash-serp")) SemisSerp.mountDash();
       if (window.SemisThreat && $("#dash-threat")) SemisThreat.mountDash();

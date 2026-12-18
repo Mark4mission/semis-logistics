@@ -1,12 +1,14 @@
 /* CARES 연동 계층 — CARES(Firebase/Firestore) 보안검색장비 데이터를 REST로 읽기만 한다(쓰기 없음). 화물 보안 허브 · 대시보드 공용.
    공개 컬렉션만: equipments · repairLogs · inspectionLogs · sensorLogs · sensorThresholds · hazStats(월 집계) · pubStats(장비 대장 대수 · 이관 표시).
-   deployLogs · locationStates · 원본 hazFinds 는 비공개라 읽지 않음. 웹 키는 공용 DB(semis_logi_store "caresCfg")에서 받는다. */
+   deployLogs · locationStates · 원본 hazFinds 는 비공개라 읽지 않음. 웹 키는 공용 DB(semis_logi_store "caresCfg")에서 받는다.
+   근무편성표(이름 포함)는 공개 읽기가 아니라 CARES 서버 함수 dutyFeed 로만 받는다 — H:drive 로그인 세션을 함수가 H:drive DB 에 물어 확인(내부 직원만). */
 "use strict";
 
 (() => {
   const PROJECT = "airzeta-security-system";
   const FS_DOCS = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents";
   const CARES_URL = "https://airzeta-security-system.web.app";
+  const DUTY_FN = "https://asia-northeast3-" + PROJECT + ".cloudfunctions.net/dutyFeed";   // CARES 근무편성표 — 오늘(KST)만
   const KEY_CACHE = "semisl:caresKey";
   const ENV_CACHE = "semisl:caresEnv";   // 환경센서 24시간 기록(측정값만, 이 브라우저에만)
   const MOVED_CACHE = "semisl:caresMoved";   // 장비 대장 · 보안요원 이관 여부(마지막으로 확인한 값, 이 브라우저에만)
@@ -93,12 +95,12 @@
   /* 상태 · 캐시 — Firestore 문서 읽기를 줄이려고 묶음별로 따로 갱신. 같은 묶음 동시 요청은 한 번만 보낸다.
      live 60초(장비 · 센서 최신값 · 오늘 점검) · repairs 10분(고장·수리 투영 · 임계치) · history 15분(12주 점검 · 정기점검)
      env 5분(환경센서 24시간, 화물보안 대시보드만) · haz 10분(위해물품 월 집계) */
-  const st = { ts: 0, ver: 0, err: null, loading: false, parts: { live: 0, repairs: 0, history: 0, env: 0, haz: 0, moved: 0 },
+  const st = { ts: 0, ver: 0, err: null, loading: false, parts: { live: 0, repairs: 0, history: 0, env: 0, haz: 0, moved: 0, duty: 0 },
     equips: [], repairs: [], inspections: [], todayIns: [], periodic: [], sensors: {}, thresholds: {}, env: [], haz: [], errs: {},
-    moved: readMoved() };
-  const TTL = { live: TTL_MS, repairs: 10 * 60000, history: 15 * 60000, env: 5 * 60000, haz: 10 * 60000, moved: 10 * 60000 };
-  const ALL_PARTS = ["live", "repairs", "history"];   // env · haz · moved 는 따로 요청할 때만(load({ parts: ["env"] }))
-  const KNOWN_PARTS = ALL_PARTS.concat(["env", "haz", "moved"]);
+    moved: readMoved(), duty: null, dutyCode: "" };
+  const TTL = { live: TTL_MS, repairs: 10 * 60000, history: 15 * 60000, env: 5 * 60000, haz: 10 * 60000, moved: 10 * 60000, duty: 5 * 60000 };
+  const ALL_PARTS = ["live", "repairs", "history"];   // env · haz · moved · duty 는 따로 요청할 때만(load({ parts: ["env"] }))
+  const KNOWN_PARTS = ALL_PARTS.concat(["env", "haz", "moved", "duty"]);
   const inflight = {};
   const listeners = [];
   const why = (r) => r.status === "rejected" ? ((r.reason && r.reason.message) || "실패") : null;
@@ -135,6 +137,142 @@
     } catch (e) { st.errs.moved = (e && e.message) || "연동 실패"; }
   }
   const moved = () => ({ ledger: !!st.moved.ledger, staff: !!st.moved.staff, stats: st.moved.ledger });
+
+  /* ── 근무편성표(2026-12) — 오늘 근무 ──
+     CARES 서버 함수 dutyFeed 가 이 탭의 로그인 세션(x-semis-token)을 H:drive DB 에 물어 확인하고 오늘(KST) 편성표를 준다(이름 포함).
+     내부 직원 계정만 — 협력업체 · 서명 · 범위 계정은 함수가 403(role). 받은 자료는 메모리에만(브라우저 저장소에 남기지 않음).
+     실패해도 다른 CARES 묶음과 연동 키에는 영향이 없다. 화면 계산(지금 근무 · 근무자 찾기)은 CARES 화면과 같은 방식 — 시험 DU02. */
+  const DUTY_ERR = { auth: "H:drive 로그인을 확인하지 못했습니다", role: "이 계정은 볼 수 없습니다", hdrive: "로그인 확인 서버가 응답하지 않습니다",
+    busy: "요청이 많습니다 — 잠시 뒤 다시", cares: "CARES 응답 오류", origin: "허용되지 않은 주소" };
+  const DUTY_QUIET = ["login", "role"];   // 다시 물어도 같은 답 — 30초 재시도 안 함
+  async function fetchDuty() {
+    const A = window.SemisSync && SemisSync.auth;
+    const tok = A && A.token ? A.token() : "";
+    const me = A && A.session ? A.session() : null;
+    if (!tok || !me || me.kind !== "user") { st.duty = null; st.dutyCode = "login"; st.errs.duty = "로그인 필요"; return; }
+    let code = "";
+    try {
+      const fx = F();
+      if (!fx) throw new Error("오프라인");
+      const res = await fx(DUTY_FN, { method: "POST", headers: { "Content-Type": "application/json", "x-semis-token": tok, apikey: SemisSync.ANON }, body: "{}" });
+      let d = null;
+      try { d = await res.json(); } catch (e) { d = null; }
+      if (!res.ok || !d || d.ok !== true) {
+        code = (d && typeof d.error === "string" && DUTY_ERR[d.error]) ? d.error : "http";
+        if (code === "auth" && A.check) { try { A.check(); } catch (e) { /* 세션 확인은 동기화 쪽이 처리 */ } }
+        throw new Error(DUTY_ERR[code] || ("CARES 응답 " + res.status));
+      }
+      st.duty = cleanDuty(d);
+      st.dutyCode = "";
+      st.errs.duty = null;
+    } catch (e) {
+      st.dutyCode = code || "net";
+      if (code === "role") st.duty = null;
+      st.errs.duty = code ? ((e && e.message) || "연동 실패") : "CARES에 연결하지 못했습니다";
+    }
+  }
+  const dStr = (v, n) => (typeof v === "string" || typeof v === "number" ? String(v) : "").replace(/\s+/g, " ").trim().slice(0, n || 20);
+  const dArr = (v) => (Array.isArray(v) ? v : []);
+  const HM_RE = /^\d{2}:\d{2}$/;
+  /* 받은 자료 정리 — 모양이 틀린 칸은 버리거나 빈 칸으로(화면이 깨지지 않게) */
+  function cleanDuty(d) {
+    const cnt = (c) => { const o = c && typeof c === "object" ? c : {}; const out = {}; ["sum", "b", "bg", "bs", "c", "cg", "cs"].forEach(k => { out[k] = dStr(o[k], 12) || "-"; }); return out; };
+    const g = d.guard || {}, sc = d.screen || {}, ld = d.lead || {};
+    const slots = dArr(g.slots).map(x => dStr(x, 5)).filter(x => HM_RE.test(x)).slice(0, 24);
+    const rows = dArr(sc.rows).slice(0, 60).map(x => ({ from: dStr(x && x.from, 5), to: dStr(x && x.to, 5), lunch: !!(x && x.lunch) }))
+      .filter(x => HM_RE.test(x.from) && HM_RE.test(x.to));
+    return {
+      date: /^\d{4}-\d{2}-\d{2}$/.test(String(d.date)) ? String(d.date) : todayKey(),
+      has: d.has === true,
+      crew: ["A", "B", "C"].indexOf(d.crew) >= 0 ? d.crew : "",
+      updatedAt: Number(d.updatedAt) > 0 ? Number(d.updatedAt) : 0,
+      counts: d.counts && typeof d.counts === "object" ? { day: cnt(d.counts.day), night: cnt(d.counts.night), off: cnt(d.counts.off) } : null,
+      absent: { n: n0(d.absent && d.absent.n), text: dStr(d.absent && d.absent.text, 80) },
+      lead: { sup: dArr(ld.sup).map(x => dStr(x, 60)).filter(Boolean).slice(0, 10), patrol: dStr(ld.patrol, 40), sub: dStr(ld.sub, 40), ts: dStr(ld.ts, 40),
+        pass: dStr(ld.pass, 40), ot: dStr(ld.ot, 200), etd3: dArr(ld.etd3).slice(0, 4).map(e => ({ name: dStr(e && e.name, 40), time: dStr(e && e.time, 20) })).filter(e => e.name) },
+      guard: { slots, end: HM_RE.test(String(g.end)) ? String(g.end) : "",
+        sections: dArr(g.sections).slice(0, 10).map(sec => ({ label: dStr(sec && sec.label),
+          rows: dArr(sec && sec.rows).slice(0, 40).map(r => ({ label: dStr(r && r.label), rest: !!(r && r.rest),
+            names: slots.map((_, i) => { const v = dArr(r && r.names)[i]; return v === null ? null : dStr(v); }) })) })) },
+      screen: { rows, blocks: dArr(sc.blocks).slice(0, 30).map(b => dArr(b).map(Number).filter(i => Number.isInteger(i) && i >= 0 && i < rows.length)),
+        lastNote: dStr(sc.lastNote),
+        machines: dArr(sc.machines).slice(0, 8).map(m => ({ label: dStr(m && m.label),
+          roles: dArr(m && m.roles).slice(0, 8).map(ro => ({ label: dStr(ro && ro.label), names: rows.map((_, i) => dStr(dArr(ro && ro.names)[i])) })),
+          rest: dArr(m && m.rest).slice(0, 30).map(x => dStr(x)) })) }
+    };
+  }
+  const hmMin = (t) => { const a = String(t).split(":"); return Number(a[0]) * 60 + Number(a[1]); };
+  const inHM = (t, from, to) => hmMin(t) >= hmMin(from) && hmMin(t) < hmMin(to);
+  const slotEnd = (v, s) => (s + 1 < v.guard.slots.length ? v.guard.slots[s + 1] : v.guard.end);
+  /* 지금 시각(HH:MM)의 항공경비 시간대 · 검색요원 줄 — 근무 시간 밖이면 -1 */
+  const dutySlotAt = (v, t) => (v ? v.guard.slots.findIndex((s, i) => inHM(t, s, slotEnd(v, i))) : -1);
+  const dutyRowAt = (v, t) => (v ? v.screen.rows.findIndex(x => inHM(t, x.from, x.to)) : -1);
+  /* 그 시간대 항공경비 — 구역마다 초소(이름) · 휴게. 쓰지 않는 초소(null)는 뺀다 */
+  function dutyGuardAt(v, s) {
+    if (!v || s < 0 || s >= v.guard.slots.length) return [];
+    return v.guard.sections.map(sec => {
+      const rows = sec.rows.filter(r => r.names[s] !== null);
+      return { label: sec.label, posts: rows.filter(r => !r.rest).map(r => ({ label: r.label, name: r.names[s] || "" })),
+        rest: rows.filter(r => r.rest).map(r => r.names[s] || "").filter(Boolean) };
+    });
+  }
+  /* 그 줄(20분) 검색요원 — 호기마다 역할(이름) · 휴게. 점심 줄은 [] */
+  function dutyScreenAt(v, i) {
+    if (!v || i < 0 || i >= v.screen.rows.length || v.screen.rows[i].lunch) return [];
+    const b = v.screen.blocks.findIndex(bl => bl.indexOf(i) >= 0);
+    return v.screen.machines.map(m => ({ label: m.label, roles: m.roles.map(ro => ({ label: ro.label, name: ro.names[i] || "" })), rest: b >= 0 ? m.rest[b] || "" : "" }));
+  }
+  const splitNm = (t) => String(t == null ? "" : t).split(/[,·\n/]+/).map(x => dStr(x, 200)).filter(Boolean);
+  const noOT = (x) => dStr(x, 200).replace(/^OT\s*:\s*/i, "");
+  /* 한 사람의 하루 — 시간대별 위치(이어지는 같은 위치는 한 줄로) · 맡은 일 */
+  function dutyTimeline(v, name) {
+    const who = dStr(name, 200), out = { guard: [], screen: [], roles: [] };
+    if (!v || !who) return out;
+    const push = (list, e) => { const last = list[list.length - 1]; if (last && last.to === e.from && last.what === e.what) last.to = e.to; else list.push(e); };
+    v.guard.slots.forEach((from, s) => {
+      for (const sec of v.guard.sections) {
+        const row = sec.rows.find(r => r.names[s] !== null && dStr(r.names[s], 200) === who);
+        if (row) { push(out.guard, Object.assign({ from, to: slotEnd(v, s), what: row.rest ? "휴게" : sec.label + " " + row.label }, row.rest ? { rest: true } : {})); return; }
+      }
+    });
+    const S = v.screen;
+    S.rows.forEach((x, i) => {
+      if (x.lunch) return;
+      const b = S.blocks.findIndex(bl => bl.indexOf(i) >= 0);
+      for (const m of S.machines) {
+        const role = m.roles.find(ro => dStr(ro.names[i], 200) === who);
+        if (role) { push(out.screen, { from: x.from, to: x.to, what: m.label + " " + role.label }); return; }
+        if (b >= 0 && dStr(m.rest[b], 200) === who) {
+          const last = b === S.blocks.length - 1 && S.lastNote;
+          push(out.screen, { from: x.from, to: x.to, what: last ? m.label + " " + S.lastNote : "휴게", rest: !last });
+          return;
+        }
+      }
+    });
+    const ld = v.lead;
+    if (ld.sup.indexOf(who) >= 0) out.roles.push("감독자");
+    if (noOT(ld.patrol) === who) out.roles.push("상황/순찰 반장");
+    if (dStr(ld.sub, 200) === who) out.roles.push("상황/순찰 조장");
+    if (dStr(ld.ts, 200) === who) out.roles.push("T/S");
+    ld.etd3.forEach(e => { if (dStr(e.name, 200) === who) out.roles.push("ETD3 " + e.time); });
+    if (dStr(ld.pass, 200) === who) out.roles.push("통과");
+    if (splitNm(ld.ot).indexOf(who) >= 0) out.roles.push("O/T");
+    return out;
+  }
+  /* 편성표에 나오는 사람(나온 차례) — 근무자 찾기 목록 */
+  function dutyNames(v) {
+    if (!v) return [];
+    const seen = {}, out = [];
+    const add = (n) => { const x = dStr(n, 200); if (x && !seen[x]) { seen[x] = 1; out.push(x); } };
+    v.guard.sections.forEach(sec => sec.rows.forEach(r => r.names.forEach(n => { if (n) add(n); })));
+    v.screen.machines.forEach(m => { m.roles.forEach(ro => ro.names.forEach(add)); m.rest.forEach(add); });
+    v.lead.sup.forEach(add);
+    [v.lead.patrol, v.lead.sub, v.lead.ts].concat(v.lead.etd3.map(e => e.name), [v.lead.pass]).map(noOT).forEach(add);
+    splitNm(v.lead.ot).forEach(add);
+    return out;
+  }
+  const duty = () => ({ data: st.duty, err: st.errs.duty || null, code: st.dutyCode || "", loading: !!inflight.duty, at: st.parts.duty || 0,
+    hidden: DUTY_QUIET.indexOf(st.dutyCode) >= 0 });
 
   /* CARES 이관 파일 — 장비 대장 + 보안검색 · 항공경비 위탁업체(프로에스콤) 요원 명부 · 교육 이력 · 변동 사항.
      CARES '장비 대장 · 보안요원 › H:drive 자료 가져오기'가 읽는다(kind · v). 구입가(대외비)는 넣지 않는다. */
@@ -193,6 +331,8 @@
         await fetchEnv();
       } else if (p === "moved") {
         await fetchMoved();
+      } else if (p === "duty") {
+        await fetchDuty();
       } else if (p === "haz") {
         try { st.haz = (await fsList("hazStats", 60)).filter(d => /^\d{4}-\d{2}$/.test(d.id)).sort((a, b) => a.id.localeCompare(b.id)); st.errs.haz = null; }
         catch (e) { st.errs.haz = (e && e.message) || "연동 실패"; }
@@ -216,7 +356,7 @@
     st.parts[p] = Date.now();
     /* 실패한 묶음은 유효기간을 기다리지 않고 30초 뒤 다시 읽는다 */
     const failed = p === "live" ? st.err : p === "repairs" ? st.errs.repairs : p === "history" ? st.errs.inspections : p === "haz" ? st.errs.haz
-      : p === "moved" ? st.errs.moved : st.errs.env;
+      : p === "moved" ? st.errs.moved : p === "duty" ? (DUTY_QUIET.indexOf(st.dutyCode) < 0 && st.errs.duty) : st.errs.env;
     if (failed) st.parts[p] = Date.now() - TTL[p] + 30000;
   }
   /* 묶음을 읽었지만 실패해 쓸 자료가 없음 — 화면은 0건 대신 '불러오지 못함'을 보여야 한다 */
@@ -225,9 +365,10 @@
     if (p === "history") return !!st.errs.inspections && !st.inspections.length;
     if (p === "env") return !!st.errs.env && !st.env.length;
     if (p === "haz") return !!st.errs.haz && !st.haz.length;
+    if (p === "duty") return !!st.errs.duty && !st.duty;
     return !!st.err && !st.equips.length;
   }
-  const stale = (p) => !st.parts[p] || Date.now() - st.parts[p] >= TTL[p];
+  const stale = (p) => !st.parts[p] || Date.now() - st.parts[p] >= TTL[p] || (p === "duty" && st.dutyCode === "login");   // 로그인 전에 물었던 것은 로그인 뒤 바로 다시
   /* load()            세 묶음 모두(유효기간 안이면 그대로)
      load(true)        세 묶음 모두 새로
      load({ parts, force })  parts: 필요한 묶음, force: true | 새로 읽을 묶음 배열 */
@@ -579,7 +720,9 @@
     DEVICES, DEVICE_ORDER, METRICS, thFor, dewPoint, exceed, isOffline, sensorRows, condensation, repairPhotos, envSeries, ENV_CACHE,
     dayKey, todayKey, dayStartMs, lastDays, hm, mdk, fmtMs, fmtDur, HAZ_CATS, hazMonth, hazSeries, ymKST, HAZ_URL: CARES_URL + "/#/hazard",
     moved, exportDoc, MOVED_CACHE, LEDGER_URL: CARES_URL + "/#/ledger", STAFF_URL: CARES_URL + "/#/staff",
-    _setFetch(fn) { fetchImpl = fn; }, _reset() { st.ts = 0; st.err = null; st.loading = false; st.parts = { live: 0, repairs: 0, history: 0, env: 0, haz: 0, moved: 0 }; st.errs = {};
-      st.equips = []; st.repairs = []; st.inspections = []; st.todayIns = []; st.periodic = []; st.sensors = {}; st.thresholds = {}; st.env = []; st.haz = []; st.moved = readMoved(); apiKey = null; }
+    duty, dutySlotAt, dutyRowAt, dutyGuardAt, dutyScreenAt, dutyTimeline, dutyNames, DUTY_FN, DUTY_URL: CARES_URL + "/#/duty",
+    _setFetch(fn) { fetchImpl = fn; }, _reset() { st.ts = 0; st.err = null; st.loading = false; st.parts = { live: 0, repairs: 0, history: 0, env: 0, haz: 0, moved: 0, duty: 0 }; st.errs = {};
+      st.equips = []; st.repairs = []; st.inspections = []; st.todayIns = []; st.periodic = []; st.sensors = {}; st.thresholds = {}; st.env = []; st.haz = []; st.moved = readMoved(); apiKey = null;
+      st.duty = null; st.dutyCode = ""; }
   };
 })();

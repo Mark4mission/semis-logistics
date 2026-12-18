@@ -1,4 +1,4 @@
-/* 보안검색 현황(라우트 scr-status) — CARES 실시간 읽기 전용. 요약 띠 · 확인할 일 · 검색 라인 배치 · 검색 환경 · 최근 고장 · 점검 기록 · 일일점검 이행.
+/* 보안검색 현황(라우트 scr-status) — CARES 실시간 읽기 전용. 요약 띠 · 확인할 일 · 오늘 근무 · 검색 라인 배치 · 검색 환경 · 최근 고장 · 점검 기록 · 일일점검 이행.
    대시보드 띠도 여기서 만든다: 메인은 검색 환경(dashHTML), 화물보안 대시보드는 검색 라인 · 오늘 점검 · 장비 고장(opsHTML). */
 "use strict";
 
@@ -141,6 +141,126 @@
         }).join("")}</tbody></table></div>`
         : ui.empty(logTab === "issue" ? "최근 " + LOG_DAYS + "일 동안 불량 · 주의 기록이 없습니다." : "오늘 점검 기록이 없습니다.")}
     </section>`;
+  }
+
+  /* ── 오늘 근무 (CARES 근무편성표, 2026-12) ──
+     CARES 서버 함수가 이 탭의 로그인을 확인하고 오늘 편성표를 준다(내부 직원만 · 이름 포함). 장비 · 점검 묶음과 따로 읽고,
+     못 읽어도 이 칸만 '연결 안 됨'. 볼 수 없는 계정(협력업체 · 범위 계정)이면 칸을 그리지 않는다.
+     시간대를 누르면 그 시간 배치, 이름을 누르거나 근무자 찾기에 넣으면 그 사람의 하루. */
+  let dutyPick = null;   // 고른 항공경비 시간대(null = 지금)
+  let dutyWho = "";
+  const nowHM = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(11, 16);
+  const hm1 = (t) => String(t || "").replace(/^0(\d)/, "$1");
+  const mdw = (iso) => { const d = new Date(iso + "T00:00:00Z"); return (d.getUTCMonth() + 1) + "." + d.getUTCDate() + " (" + WEEK[d.getUTCDay()] + ")"; };
+  const mins = (t) => { const a = String(t).split(":"); return Number(a[0]) * 60 + Number(a[1]); };
+  function dutyHead(meta) {
+    return `<h2 class="card-title">오늘 근무<span class="dc-meta">${meta}</span><span class="spacer"></span>
+      <a class="link-btn" href="${esc(C().DUTY_URL)}" target="_blank" rel="noopener">CARES 근무편성표</a></h2>`;
+  }
+  function dutyWhoHTML(v) {
+    if (!dutyWho) return "";
+    const K = C(), tl = K.dutyTimeline(v, dutyWho);
+    const list = tl.guard.concat(tl.screen).sort((a, b) => mins(a.from) - mins(b.from));
+    if (!list.length && !tl.roles.length) return `<p class="dy-none">${esc(dutyWho)} — 오늘 편성표에 없습니다.</p>`;
+    return `<div class="dy-tl"><b class="dy-tl-n">${esc(dutyWho)}</b>${tl.roles.map(r => ui.chip(r, "blue")).join(" ")}
+      ${list.length ? `<ul>${list.map(e => `<li${e.rest ? ' class="is-rest"' : ""}><span class="mono">${esc(hm1(e.from))}~${esc(hm1(e.to))}</span><span>${esc(e.what)}</span></li>`).join("")}</ul>` : ""}</div>`;
+  }
+  function dutyBody(v) {
+    const K = C(), t = nowHM();
+    const slots = v.guard.slots;
+    const slotNow = K.dutySlotAt(v, t), rowNow = K.dutyRowAt(v, t);
+    const slot = dutyPick != null && dutyPick < slots.length ? dutyPick : slotNow >= 0 ? slotNow : (slots.length && mins(t) >= mins(slots[slots.length - 1]) ? slots.length - 1 : 0);
+    const from = slots[slot] || "", to = slot + 1 < slots.length ? slots[slot + 1] : v.guard.end;
+    const c = v.counts, ld = v.lead;
+    const stats = ui.stats([
+      { label: "주간 인원", value: c ? c.day.sum : "-", sub: c ? "B터미널 " + c.day.b + " · C터미널 " + c.day.c : "" },
+      { label: "야간", value: c ? c.night.sum : "-" },
+      { label: "휴무", value: c ? c.off.sum : "-" },
+      { label: "결원", value: v.absent.n || v.absent.text ? v.absent.n + "명" : "없음", sub: v.absent.text, tone: v.absent.n ? "warn" : "" },
+      { label: "감독자", value: ld.sup.length ? ld.sup.length + "명" : "-", sub: ld.sup.join(" · ") },
+      { label: "상황 · 순찰 반장", value: ld.patrol || "-", sub: ld.sub ? "조장 " + ld.sub : "" }
+    ]);
+    const name = (n) => n ? `<button type="button" class="dy-name" data-duty-who="${esc(n)}">${esc(n)}</button>` : '<span class="dy-blank">—</span>';
+    const guard = K.dutyGuardAt(v, slot).map(sec => `<div class="dy-sec"><h3>${esc(sec.label)}</h3><ul class="dy-posts">
+        ${sec.posts.map(p => `<li><span class="dy-post">${esc(p.label)}</span>${name(p.name)}</li>`).join("")}
+        ${sec.rest.length ? `<li class="dy-rest"><span class="dy-post">휴게</span><span>${sec.rest.map(name).join(" ")}</span></li>` : ""}</ul></div>`).join("");
+    const rows = v.screen.rows.map((x, i) => Object.assign({ i }, x)).filter(x => mins(x.from) < mins(to) && mins(x.to) > mins(from));
+    const screen = v.screen.machines.map((m, mi) => `<div class="dy-mc"><h3>${esc(m.label)}</h3><div class="table-wrap"><table class="tbl dy-mini">
+        <thead><tr><th>시간</th>${m.roles.map(ro => `<th>${esc(ro.label)}</th>`).join("")}<th>휴게</th></tr></thead>
+        <tbody>${rows.map(x => {
+          const now = x.i === rowNow && slot === slotNow;
+          if (x.lunch) return `<tr${now ? ' data-now="true"' : ""}><td class="mono">${esc(hm1(x.from))}</td><td colspan="${m.roles.length + 1}" class="dy-lunch">점심 휴게</td></tr>`;
+          const at = K.dutyScreenAt(v, x.i)[mi] || { roles: [], rest: "" };
+          return `<tr${now ? ' data-now="true"' : ""}><td class="mono">${esc(hm1(x.from))}</td>${at.roles.map(r => `<td>${name(r.name)}</td>`).join("")}<td>${name(at.rest)}</td></tr>`;
+        }).join("")}</tbody></table></div></div>`).join("");
+    const names = K.dutyNames(v);
+    return `${stats}
+      <div class="seg dy-slots" role="group" aria-label="시간대">${slots.map((s, k) => `<button type="button" class="seg-btn" data-duty-slot="${k}" aria-pressed="${k === slot}">${esc(hm1(s))}${k === slotNow ? '<i class="dy-now">지금</i>' : ""}</button>`).join("")}</div>
+      ${slotNow < 0 ? `<p class="dy-note">지금은 주간 근무 시간(${esc(hm1(slots[0] || ""))}~${esc(hm1(v.guard.end))})이 아닙니다.</p>` : ""}
+      <div class="dy-grid">
+        <div class="dy-col"><h3 class="dy-h">항공경비 <span class="mono">${esc(hm1(from))}~${esc(hm1(to))}</span></h3><div class="dy-secs">${guard}</div></div>
+        <div class="dy-col"><h3 class="dy-h">검색요원 <span class="mono">${esc(hm1(from))}~${esc(hm1(to))}</span></h3><div class="dy-mcs">${screen}</div></div>
+      </div>
+      <div class="dy-find"><label for="dy-who">근무자 찾기</label><input id="dy-who" type="search" list="dy-names" autocomplete="off" placeholder="이름" value="${esc(dutyWho)}">
+        <datalist id="dy-names">${names.map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist></div>
+      <div id="dy-tl-box">${dutyWhoHTML(v)}</div>`;
+  }
+  function dutyHTML() {
+    const K = C();
+    if (!K.duty) return "";
+    const d = K.duty();
+    if (d.hidden) return "";
+    const wrap = (meta, body) => `<section class="card scr-duty" id="scr-duty" aria-label="오늘 근무">${dutyHead(meta)}${body}</section>`;
+    if (!d.data) {
+      if (d.err && !d.loading) return wrap("CARES 연결 안 됨", `<p class="dy-msg">${esc(d.err)}<button type="button" class="link-btn" data-duty-retry>다시 시도</button></p>`);
+      return wrap("불러오는 중", `<div class="scr-wait dy-wait" role="status"><span class="cfe-spin" aria-hidden="true"></span>CARES에서 오늘 근무편성표를 불러오는 중입니다.</div>`);
+    }
+    const v = d.data;
+    const stamp = v.updatedAt ? " · " + esc(C().hm(v.updatedAt)) + " 수정" : "";
+    const meta = esc(mdw(v.date)) + (v.has ? ` · <b>${esc(v.crew ? v.crew + "반" : "반 미정")}</b>${stamp}` : "") + (d.err ? ' · <span class="dy-stale">갱신 실패</span>' : "");
+    if (!v.has) return wrap(meta, ui.empty("오늘 근무편성표가 아직 CARES에 없습니다."));
+    return wrap(meta, dutyBody(v));
+  }
+  function wireDuty(box) {
+    if (!box) return;
+    $$("[data-duty-slot]", box).forEach(b => b.onclick = () => {
+      const k = Number(b.dataset.dutySlot), d = C().duty().data;
+      dutyPick = d && k === C().dutySlotAt(d, nowHM()) ? null : k;
+      paintDuty();
+    });
+    $$("[data-duty-who]", box).forEach(b => b.onclick = () => {
+      dutyWho = b.dataset.dutyWho || "";
+      const inp = $("#dy-who", box);
+      if (inp) inp.value = dutyWho;
+      paintDutyWho();
+    });
+    const inp = $("#dy-who", box);
+    if (inp) inp.oninput = () => { dutyWho = ui.searchValue(inp.value); paintDutyWho(); };
+    const rt = $("[data-duty-retry]", box);
+    if (rt) rt.onclick = () => { C().load({ parts: ["duty"], force: true }).then(paintDuty); paintDuty(); };
+  }
+  function paintDutyWho() {
+    const box = document.getElementById("dy-tl-box"), d = C().duty().data;
+    if (box && d) box.innerHTML = dutyWhoHTML(d);
+  }
+  /* 오늘 근무 칸만 다시 — 근무자 찾기 입력 중이면 입력칸은 그대로 두고 나머지만 바꾼다(한글 조합 보호) */
+  function paintDuty() {
+    if (typeof document === "undefined" || !document) return;
+    const box = document.getElementById("scr-duty");
+    const html = dutyHTML();
+    if (box) {
+      const keep = document.activeElement && document.activeElement.id === "dy-who" ? document.activeElement : null;
+      if (!html) { box.remove(); return; }
+      const tmp = document.createElement("div");
+      tmp.innerHTML = html;
+      const next = tmp.firstElementChild;
+      if (keep && next && $("#dy-who", next)) { ui.repaintKeep(box, next.innerHTML, keep); wireDuty(box); return; }
+      box.replaceWith(next);
+      wireDuty(next);
+      return;
+    }
+    const slot = document.getElementById("scr-duty-slot");
+    if (slot && html) { slot.innerHTML = html; wireDuty(slot.firstElementChild); }
   }
 
   /* ── 검색 라인 배치 ── */
@@ -300,12 +420,13 @@
 
   /* 보안검색 실적(월별) · 관련 문서 — CARES 와 무관한 공용 DB 자료라 CARES 를 못 읽어도 보인다 */
   const extraHTML = () => (window.SemisScrStats ? SemisScrStats.cardHTML() : "") + (window.SemisDocs && SemisDocs.list(MOD).length ? SemisDocs.card(MOD) : "");
+  const dutySlot = () => `<div id="scr-duty-slot">${dutyHTML()}</div>`;
   function bodyHTML(s) {
-    if (!s.ts && !s.err) return `<div class="scr-wait" role="status"><span class="cfe-spin" aria-hidden="true"></span>CARES에서 장비·점검·센서 정보를 불러오는 중입니다.</div>` + extraHTML();
+    if (!s.ts && !s.err) return `<div class="scr-wait" role="status"><span class="cfe-spin" aria-hidden="true"></span>CARES에서 장비·점검·센서 정보를 불러오는 중입니다.</div>` + dutySlot() + extraHTML();
     if (s.err && !s.equips.length) return `<section class="card">${ui.empty("CARES에 연결하지 못했습니다. (" + s.err + ")",
-      '<button type="button" class="btn btn-ghost btn-sm" data-scr-retry>다시 시도</button>')}</section>` + extraHTML();
+      '<button type="button" class="btn btn-ghost btn-sm" data-scr-retry>다시 시도</button>')}</section>` + dutySlot() + extraHTML();
     const m = summary(s);
-    return statsHTML(m) + todoHTML(m) + laneHTML(m) + `<div class="scr-grid">${envHTML(m)}${faultsHTML(m)}</div>` + logHTML() + heatHTML(m) + extraHTML();
+    return statsHTML(m) + todoHTML(m) + dutySlot() + laneHTML(m) + `<div class="scr-grid">${envHTML(m)}${faultsHTML(m)}</div>` + logHTML() + heatHTML(m) + extraHTML();
   }
 
   /* ── 조작 연결 ── */
@@ -326,12 +447,15 @@
     if (rt) rt.onclick = () => refresh(true);
     if (window.SemisScrStats) SemisScrStats.wire($("#ss-card", root) || root.querySelector("#ss-card"));
     if (window.SemisDocs) SemisDocs.wire(root, paint);
+    wireDuty($("#scr-duty", root));
   }
   function paint() {
     const box = document.getElementById("scr-body");
     if (!box) return;
     const s = C().state;
-    box.innerHTML = bodyHTML(s);
+    const typing = document.activeElement && document.activeElement.id === "dy-who" && box.contains(document.activeElement) ? document.activeElement : null;
+    if (typing) ui.repaintKeep(box, bodyHTML(s), typing);   // 근무자 찾기 입력 중 — 입력칸은 그대로(한글 조합 보호)
+    else box.innerHTML = bodyHTML(s);
     const meta = document.getElementById("scr-meta");
     if (meta) meta.textContent = metaText(s);
     wire(box);
@@ -341,7 +465,8 @@
     if (btn) { btn.disabled = true; btn.classList.add("is-busy"); }
     const onStatus = !!document.getElementById("scr-body");
     const parts = onStatus ? undefined : DASH_PARTS;
-    await C().load(force ? { parts, force: true } : { parts });
+    await Promise.all([C().load(force ? { parts, force: true } : { parts }),
+      onStatus || document.getElementById("td-duty") ? C().load({ parts: ["duty"], force: !!force }) : null]);
     if (btn) { btn.disabled = false; btn.classList.remove("is-busy"); }
     paint(); paintDash();
   }
@@ -355,6 +480,9 @@
     timer = setInterval(() => {
       const r = route();
       if ((r !== MOD && r !== "dashboard") || (typeof document !== "undefined" && document.hidden)) return;
+      const onDuty = !C().duty().hidden && !!(document.getElementById("scr-duty-slot") || document.getElementById("td-duty"));
+      if (!document.getElementById("scr-body") && !document.getElementById("dash-scr") && !onDuty) return;
+      if (onDuty) C().load({ parts: ["duty"] }).then(() => { paintDuty(); paintTodayDuty(); });
       if (!document.getElementById("scr-body") && !document.getElementById("dash-scr")) return;
       C().load({ parts: DASH_PARTS, force: ["live"] }).then(() => { paint(); paintDash(); });
     }, 300000);
@@ -372,6 +500,8 @@
     $("#scr-refresh", root).onclick = () => refresh(true);
     const v = s.ver;
     C().load().then(st2 => { if (st2.ver !== v) paint(); });
+    dutyPick = null;
+    C().load({ parts: ["duty"] }).then(paintDuty);
     ensureTimer();
   }
 
@@ -513,6 +643,32 @@
     el.classList.toggle("tone-bad", t.tone === "bad");
     el.classList.toggle("tone-warn", t.tone === "warn");
   }
+  /* 메인 대시보드 '오늘' 줄의 오늘 근무 칸(#td-duty) — 반 · 감독자 · 주간 인원. 볼 수 없는 계정이면 숨김 */
+  function todayDuty() {
+    const d = C().duty ? C().duty() : null;
+    if (!d || d.hidden) return null;
+    if (!d.data) return d.err && !d.loading ? { sub: "CARES 연결 안 됨", val: "-" } : { sub: "불러오는 중", val: "·" };
+    const v = d.data;
+    if (!v.has) return { sub: "오늘 편성표 없음", val: "-" };
+    return { sub: (v.crew ? v.crew + "반" : "반 미정") + (v.lead.sup.length ? " · 감독자 " + v.lead.sup.join(" · ") : ""), val: v.counts ? v.counts.day.sum : "-" };
+  }
+  /* '오늘' 줄에 칸을 둘지 — 로그인(내부 계정) 탭만, 함수가 이미 거절한 계정은 빼고 */
+  function dutyRowOk() {
+    const A = window.SemisSync && SemisSync.auth, me = A && A.session ? A.session() : null;
+    const d = C() && C().duty ? C().duty() : null;
+    return !!(me && me.kind === "user" && d && !(d.hidden && d.code === "role"));
+  }
+  function paintTodayDuty() {
+    if (typeof document === "undefined" || !document) return;
+    const el = document.getElementById("td-duty");
+    if (!el) return;
+    const t = todayDuty();
+    el.hidden = !t;
+    if (!t) return;
+    const sb = el.querySelector(".td-s"), vl = el.querySelector(".td-v");
+    if (sb) sb.textContent = t.sub;
+    if (vl) vl.innerHTML = '<b class="mono" title="주간 인원">' + esc(t.val) + "</b>";
+  }
   function wireDash(box) {
     $$("[data-dgo]", box).forEach(b => b.onclick = () => {
       if (b.dataset.dgo === "scr-equip") goEquip(b.dataset.dtab || "list");
@@ -535,7 +691,8 @@
   }
   function mountDash() {
     const boxes = ["dash-scr", "sd-scr"].map(id => document.getElementById(id)).filter(Boolean);
-    const td = document.getElementById("td-scr");
+    const td = document.getElementById("td-scr"), tdd = document.getElementById("td-duty");
+    if (tdd) { paintTodayDuty(); C().load({ parts: ["duty"] }).then(paintTodayDuty); ensureTimer(); }
     if (!boxes.length && !td) return;
     if (td) paintToday();
     boxes.forEach(wireDash);
@@ -546,5 +703,6 @@
 
   SeMIS.registerModule(MOD, { title: TITLE, render });
   window.SemisScreen = { dashHTML, opsHTML, mountDash, paintDash, summary, monthBars, refresh, dashInner, metaText, todayInsp, todayEnv, paintToday, todoItems, logRows,
+    dutyHTML, paintDuty, todayDuty, paintTodayDuty, dutyRowOk, setDutyWho(n) { dutyWho = String(n || ""); }, setDutyPick(k) { dutyPick = k == null ? null : Number(k); },
     setLogTab(k) { logTab = k === "issue" ? "issue" : "today"; } };
 })();

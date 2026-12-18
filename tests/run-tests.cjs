@@ -3,7 +3,7 @@
    실행: npm test  (jsdom 필요: npm install)
    구성: [C] 코어(해시·계정·메뉴·정규화·권한·라우터·예정 모듈)
          [D] 대시보드·공지·현황판  [S] 시스템 설정  [M] 이식 모듈 스모크(일정·회의록·연락망·검색)
-         [Y] 동기화  [CF] 보고 체계도(탭·뷰어·편집)  [FP] 개정 PDF 비교  [SC] 화물 보안(CARES 연동)  [FV] 첨부 뷰어  [CR] 위기대응 담당자  [IM] 한글 입력 보호  [FL] 운항 현황  [AU] 수검 대응 센터  [V] v1.9 비주얼(일정 폼·팔레트·설명 말풍선·허브 배너·3D 히어로)  [SEC] 서버 보안(비공개 파일·살균·CSP)  [PT] 순찰일지  [SK] 자체 보안점검(수준관리지침 별표 · HWPX)  [UP] 점검 표시 · 다가오는 점검  [CM] v1.29 화면 정돈  [CN] v1.30 편집 모드 · 모바일 접기  [ED] v1.39 보안교육 이수 등록(배포용)  [TA] v1.41 점검교육 · 수검 자료  [DK] v1.47 메인 데스크  [UI] v1.48 지원 카드 · 공통 패널 · 부엉이  [AR] v1.49 아르고 AI 도우미  [DS] v1.55 문서 · 규정 검색  [OP] v1.91 이전 판 정리  [PV] v1.56–1.57 첨부 미리보기(암호 · XLS · HWP)  [FR] v1.81 운항 실시간 · 지도 제자리 갱신 · 처음 화면 · v1.82 지상 이동  [W] 릴리스 위생(버전 스탬프·문자열 잔재)
+         [Y] 동기화  [CF] 보고 체계도(탭·뷰어·편집)  [FP] 개정 PDF 비교  [SC] 화물 보안(CARES 연동)  [DU] 오늘 근무(CARES 근무편성표)  [FV] 첨부 뷰어  [CR] 위기대응 담당자  [IM] 한글 입력 보호  [FL] 운항 현황  [AU] 수검 대응 센터  [V] v1.9 비주얼(일정 폼·팔레트·설명 말풍선·허브 배너·3D 히어로)  [SEC] 서버 보안(비공개 파일·살균·CSP)  [PT] 순찰일지  [SK] 자체 보안점검(수준관리지침 별표 · HWPX)  [UP] 점검 표시 · 다가오는 점검  [CM] v1.29 화면 정돈  [CN] v1.30 편집 모드 · 모바일 접기  [ED] v1.39 보안교육 이수 등록(배포용)  [TA] v1.41 점검교육 · 수검 자료  [DK] v1.47 메인 데스크  [UI] v1.48 지원 카드 · 공통 패널 · 부엉이  [AR] v1.49 아르고 AI 도우미  [DS] v1.55 문서 · 규정 검색  [OP] v1.91 이전 판 정리  [PV] v1.56–1.57 첨부 미리보기(암호 · XLS · HWP)  [FR] v1.81 운항 실시간 · 지도 제자리 갱신 · 처음 화면 · v1.82 지상 이동  [W] 릴리스 위생(버전 스탬프·문자열 잔재)
    ═══════════════════════════════════════════════════════ */
 "use strict";
 const fs = require("fs");
@@ -4432,6 +4432,229 @@ function makeServer(opts = {}) {
       });
       }
       ok(outer.K !== undefined);
+    }
+    /* ── 오늘 근무(v1.132) — CARES 근무편성표 함수 dutyFeed 를 H:drive 로그인 세션으로 읽기. 시험 자료는 CARES 가 만든 가짜 이름 자료(tests/fixtures/duty-feed.json) ── */
+    {
+      const FX = JSON.parse(read("tests/fixtures/duty-feed.json"));
+      const TOK = "ab".repeat(32), TTLD = 5 * 60000;
+      const dcalls = [];
+      let dutyRes = () => ({ status: 200, body: FX.feed });
+      const e = makeEnv(), K = e.w.SemisCares, SN = e.w.SemisScreen;
+      e.w.print = () => {};
+      e.w.localStorage.setItem("semisl:caresKey", "test-key");
+      /* 한국 10:37 로 고정(시계는 흐름) — 항공경비 10:30 시간대 · 검색요원 10:30 줄 */
+      const realNow = e.w.Date.now.bind(e.w.Date), OFF = Date.parse("2026-12-18T01:37:00Z") - Date.now();
+      e.w.Date.now = () => realNow() + OFF;
+      const fakeD = (url, opts) => {
+        if (String(url) === K.DUTY_FN) {
+          dcalls.push({ url: String(url), opts });
+          const r = dutyRes();
+          if (r.net) return Promise.reject(new TypeError("Failed to fetch"));
+          return Promise.resolve({ ok: r.status >= 200 && r.status < 300, status: r.status,
+            json: () => r.body === undefined ? Promise.reject(new SyntaxError("bad json")) : Promise.resolve(JSON.parse(JSON.stringify(r.body))) });
+        }
+        return fake(url, opts);
+      };
+      K._setFetch(fakeD);
+      const A = e.w.SemisSync.auth, check0 = A.check;
+      let checks = 0;
+      A.check = () => { checks++; return Promise.resolve(false); };
+      const reload = () => K.load({ parts: ["duty"], force: true });
+      const pressed = () => qa(e, "#scr-duty [data-duty-slot]").filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.dataset.dutySlot).join();
+      const mm = (t2) => { const a = t2.split(":"); return Number(a[0]) * 60 + Number(a[1]); };
+      await ta("DU01 오늘 근무 읽기: CARES 함수에 H:drive 세션 토큰 · 공개 키만(POST · CARES 연동 키 없음) · 로그인 전엔 묻지 않음 · 자료는 메모리에만", async () => {
+        A.clear();
+        await reload();
+        eq(dcalls.length, 0, "로그인 전 요청 없음");
+        ok(K.duty().hidden && K.duty().code === "login", "로그인 전 = 칸 없음");
+        loginAs(e, "manager", { token: TOK });
+        await K.load({ parts: ["duty"] });
+        ok(dcalls.length >= 1, "로그인 뒤 바로 다시 물음(유효기간과 무관)");
+        const n0 = dcalls.length;
+        await reload();
+        eq(dcalls.length, n0 + 1);
+        const c = dcalls[dcalls.length - 1];
+        eq(c.url, "https://asia-northeast3-airzeta-security-system.cloudfunctions.net/dutyFeed");
+        eq(c.opts.method, "POST"); eq(c.opts.body, "{}");
+        eq(c.opts.headers["x-semis-token"], TOK); eq(c.opts.headers.apikey, e.w.SemisSync.ANON);
+        ok(!/key=|test-key/.test(c.url + JSON.stringify(c.opts.headers)), "CARES 연동 키는 보내지 않음");
+        const d = K.duty();
+        ok(!d.hidden && !d.err && !d.loading && d.data && d.data.has, "읽음");
+        eq(d.data.crew, "B"); eq(d.data.counts.day.sum, "30"); eq(d.data.lead.sup.join(), "카감,타독"); eq(d.data.date, "2026-12-18");
+        const stores = [e.w.localStorage, e.w.sessionStorage].map(s => Object.keys(s).map(k => s.getItem(k)).join("\n")).join("\n");
+        ok(stores.indexOf("타독") < 0 && stores.indexOf("ETV") < 0, "브라우저 저장소에 남기지 않음");
+        await K.load({ parts: ["duty"] }); eq(dcalls.length, n0 + 1, "5분 유효기간 안 = 다시 묻지 않음");
+      });
+      await ta("DU02 실패: 망 오류는 마지막 자료 유지 + 30초 뒤 재시도 · 세션 만료(auth)는 H:drive 세션 확인 · 거절(role)은 자료 지우고 숨김 · 재시도 안 함", async () => {
+        dutyRes = () => ({ net: true });
+        await reload();
+        let d = K.duty();
+        ok(d.data && d.data.has, "마지막 자료 유지"); eq(d.err, "CARES에 연결하지 못했습니다"); eq(d.code, "net"); ok(!d.hidden);
+        ok(e.w.Date.now() - K.state.parts.duty > TTLD - 31000, "30초 뒤 다시");
+        dutyRes = () => ({ status: 500 });
+        await reload(); d = K.duty(); eq(d.code, "http"); eq(d.err, "CARES 응답 500");
+        dutyRes = () => ({ status: 401, body: { ok: false, error: "auth" } });
+        const c0 = checks;
+        await reload(); d = K.duty();
+        eq(checks, c0 + 1, "H:drive 세션 확인"); eq(d.code, "auth"); eq(d.err, "H:drive 로그인을 확인하지 못했습니다"); ok(!d.hidden);
+        dutyRes = () => ({ status: 403, body: { ok: false, error: "role" } });
+        await reload(); d = K.duty();
+        ok(d.hidden && d.code === "role" && !d.data, "거절 = 자료 지우고 숨김");
+        ok(e.w.Date.now() - K.state.parts.duty < 5000, "거절은 30초 재시도 안 함");
+        ok(!SN.dutyRowOk(), "대시보드 칸도 뺌");
+        dutyRes = () => ({ net: true });
+        await reload(); eq(K.duty().code, "net", "거절 뒤 망 오류는 망 오류로");
+        dutyRes = () => ({ status: 418, body: { ok: false, error: "<b>x</b>" } });
+        await reload(); d = K.duty(); eq(d.code, "http"); eq(d.err, "CARES 응답 418"); ok(!d.hidden, "모르는 오류 = 연결 안 됨 표시");
+        dutyRes = () => ({ status: 200, body: FX.feed });
+        await reload(); d = K.duty(); ok(d.data && d.data.has && !d.err && d.code === "" && !d.hidden, "다시 읽음");
+      });
+      await ta("DU03 화면 계산 = CARES 화면 계산 — 시간대별 항공경비 · 20분 검색요원 · 한 사람의 하루 · 근무자 목록(기대값은 CARES 가 같은 자료로 만듦)", async () => {
+        const v = K.duty().data;
+        eq(FX.expect.guardAt.length, v.guard.slots.length);
+        FX.expect.guardAt.forEach((want, s) => eq(JSON.stringify(K.dutyGuardAt(v, s)), JSON.stringify(want), "항공경비 " + v.guard.slots[s]));
+        eq(FX.expect.screenAt.length, v.screen.rows.length);
+        FX.expect.screenAt.forEach((want, i) => eq(JSON.stringify(K.dutyScreenAt(v, i)), JSON.stringify(want), "검색요원 " + v.screen.rows[i].from));
+        Object.keys(FX.expect.timeline).forEach(n => eq(JSON.stringify(K.dutyTimeline(v, n)), JSON.stringify(FX.expect.timeline[n]), "하루 " + n));
+        eq(JSON.stringify(K.dutyNames(v)), JSON.stringify(FX.expect.names), "근무자 목록");
+        eq(K.dutySlotAt(v, "10:37"), 2); eq(K.dutyRowAt(v, "10:37"), 6);
+        eq(K.dutySlotAt(v, "08:29"), -1); eq(K.dutySlotAt(v, "18:30"), -1); eq(K.dutySlotAt(v, "18:29"), 9);
+        eq(K.dutyGuardAt(v, -1).length, 0); eq(K.dutyScreenAt(v, 99).length, 0); eq(K.dutyTimeline(v, "").roles.length, 0);
+      });
+      await ta("DU04 보안검색 현황 '오늘 근무' 칸: 날짜 · 반 · 인원 · 결원 · 감독자 · 지금 시간대 배치 · 시간대 고르기 · 이름 → 그 사람의 하루 · 근무자 찾기 · CARES 바로가기", async () => {
+        go(e, "scr-status");
+        await tick(20);
+        const card = q(e, "#scr-duty");
+        ok(card, "칸");
+        const wk = ["일", "월", "화", "수", "목", "금", "토"][new Date("2026-12-18T00:00:00Z").getUTCDay()];
+        const meta = card.querySelector(".card-title .dc-meta").textContent;
+        ok(meta.indexOf("12.18 (" + wk + ")") === 0 && /B반/.test(meta) && /수정/.test(meta), "머리: " + meta);
+        const link = card.querySelector('.card-title a[href$="#/duty"]');
+        ok(link && link.target === "_blank" && /noopener/.test(link.rel), "CARES 근무편성표 바로가기");
+        const st = qa(e, "#scr-duty .stat").map(x => x.querySelector(".stat-label").textContent + "=" + x.querySelector(".stat-value").textContent);
+        eq(st.join("|"), "주간 인원=30|야간=10|휴무=4/22|결원=3명|감독자=2명|상황 · 순찰 반장=OT:자임");
+        ok(/B터미널 19 · C터미널 9/.test(card.textContent) && /조장 차계/.test(card.textContent) && /공석1,휴가2,교육1/.test(card.textContent));
+        const btns = qa(e, "#scr-duty [data-duty-slot]");
+        eq(btns.length, 10); eq(btns[0].textContent, "8:30");
+        eq(pressed(), "2", "지금 = 10:30 시간대");
+        ok(btns[2].querySelector(".dy-now"), "지금 표시"); ok(!q(e, "#scr-duty .dy-note"), "근무 시간 안");
+        eq(qa(e, "#scr-duty .dy-h .mono").map(x => x.textContent).join(), "10:30~11:30,10:30~11:30");
+        const secs = qa(e, "#scr-duty .dy-sec"), want = K.dutyGuardAt(K.duty().data, 2);
+        eq(secs.length, 3);
+        eq(secs[0].querySelectorAll(".dy-posts li:not(.dy-rest)").length, want[0].posts.length);
+        ok(secs[2].textContent.indexOf("ETV (L-7-1)") >= 0 && secs[2].textContent.indexOf("L-6-1") < 0, "그 시간에 쓰지 않는 초소는 빼기");
+        eq(secs[0].querySelectorAll(".dy-blank").length, want[0].posts.filter(p => !p.name).length, "빈 초소 —");
+        const mcs = qa(e, "#scr-duty .dy-mc");
+        eq(mcs.length, 3);
+        eq(mcs[0].querySelectorAll("tbody tr").length, 3, "10:30 · 10:50 · 11:10 줄");
+        eq(qa(e, "#scr-duty .dy-mini tr[data-now]").length, 3, "호기마다 지금 줄 하나");
+        eq(mcs[0].querySelector("tr[data-now] td").textContent, "10:30");
+        eq(mcs[0].querySelectorAll("thead th").length, 6, "시간 · 역할 4 · 휴게");
+        btns[3].click();
+        eq(pressed(), "3"); eq(q(e, "#scr-duty .dy-h .mono").textContent, "11:30~12:30");
+        ok(!q(e, "#scr-duty .dy-mini tr[data-now]"), "다른 시간대엔 지금 줄 없음");
+        ok(q(e, "#scr-duty .dy-lunch"), "점심 휴게 줄");
+        qa(e, "#scr-duty [data-duty-slot]")[2].click();
+        eq(pressed(), "2", "지금 시간대를 다시 누르면 지금 따라가기");
+        const nm = qa(e, "#scr-duty .dy-name").find(b => b.dataset.dutyWho === "자임");
+        ok(nm, "이름 단추"); nm.click();
+        eq(q(e, "#dy-who").value, "자임");
+        const tl = q(e, "#dy-tl-box .dy-tl"), exp = FX.expect.timeline["자임"];
+        ok(tl && tl.querySelector(".dy-tl-n").textContent === "자임");
+        eq(tl.querySelectorAll("li").length, exp.guard.length + exp.screen.length, "시간대 줄");
+        eq(qa(e, "#dy-tl-box .badge").map(x => x.textContent).join(), exp.roles.join(), "맡은 일");
+        ok(tl.querySelector("li.is-rest"), "휴게는 흐리게");
+        const times = qa(e, "#dy-tl-box li .mono").map(x => x.textContent.split("~")[0]);
+        ok(times.every((t2, i) => i === 0 || mm(times[i - 1]) <= mm(t2)), "시간 순: " + times.join());
+        const inp = q(e, "#dy-who");
+        inp.value = "없는사람"; inp.dispatchEvent(new e.w.Event("input", { bubbles: true }));
+        ok(/없는사람 — 오늘 편성표에 없습니다/.test(q(e, "#dy-tl-box").textContent));
+        inp.value = "카감ㄱ"; inp.dispatchEvent(new e.w.Event("input", { bubbles: true }));
+        ok(q(e, "#dy-tl-box .dy-tl-n").textContent === "카감" && /감독자/.test(q(e, "#dy-tl-box").textContent), "조합 중 자모는 떼고 찾기");
+        eq(qa(e, "#dy-names option").length, FX.expect.names.length, "근무자 목록");
+        ok(q(e, "#view .page-head [data-print-btn]"), "인쇄 단추");
+      });
+      await ta("DU05 다시 그리기: 근무자 찾기 입력 중이면 입력칸 유지(한글 조합 보호) · 편성표 없음 · 연결 안 됨 + 다시 시도 · 갱신 실패 표시 · 거절이면 칸 없음", async () => {
+        const inp = q(e, "#dy-who");
+        inp.focus(); ok(e.w.document.activeElement === inp);
+        SN.paintDuty(); ok(q(e, "#dy-who") === inp, "입력칸 그대로(오늘 근무 칸)");
+        await SN.refresh(false); ok(q(e, "#dy-who") === inp, "입력칸 그대로(화면 새로고침)");
+        ok(q(e, "#scr-duty .stat-row"), "나머지는 새로");
+        inp.blur();
+        dutyRes = () => ({ status: 200, body: Object.assign({}, FX.feed, { has: false, crew: "", counts: null }) });
+        await reload(); SN.paintDuty();
+        ok(/오늘 근무편성표가 아직 CARES에 없습니다/.test(q(e, "#scr-duty").textContent));
+        ok(!q(e, "#scr-duty .stat-row") && !q(e, "#scr-duty [data-duty-slot]"));
+        K.state.duty = null; dutyRes = () => ({ net: true });
+        await reload(); SN.paintDuty();
+        ok(/CARES 연결 안 됨/.test(q(e, "#scr-duty .dc-meta").textContent));
+        ok(/CARES에 연결하지 못했습니다/.test(q(e, "#scr-duty .dy-msg").textContent));
+        dutyRes = () => ({ status: 200, body: FX.feed });
+        q(e, "#scr-duty [data-duty-retry]").click();
+        await tick(30);
+        ok(q(e, "#scr-duty .stat-row") && !q(e, "#scr-duty .dy-msg"), "다시 시도 = 읽음");
+        dutyRes = () => ({ status: 500 });
+        await reload(); SN.paintDuty();
+        ok(q(e, "#scr-duty .dy-stale") && q(e, "#scr-duty .stat-row"), "자료는 두고 갱신 실패 표시");
+        dutyRes = () => ({ status: 403, body: { ok: false, error: "role" } });
+        await reload(); SN.paintDuty();
+        ok(!q(e, "#scr-duty"), "거절 = 칸 없음"); ok(q(e, "#scr-body .lane-board"), "다른 칸은 그대로");
+        dutyRes = () => ({ status: 200, body: FX.feed });
+        await reload(); SN.paintDuty();
+        ok(q(e, "#scr-duty .stat-row"), "다시 허용되면 같은 자리에 다시");
+      });
+      await ta("DU06 대시보드 '오늘' 줄: 오늘 근무 칸(반 · 감독자 · 주간 인원) · 누르면 보안검색 현황 · 메뉴 권한 밖 · 거절된 계정은 칸 없음", async () => {
+        go(e, "dashboard"); await tick(20);
+        const td = q(e, ".today-strip #td-duty");
+        ok(td && td.dataset.go === "scr-status" && !td.hidden, "칸");
+        eq(td.querySelector(".td-t").textContent, "오늘 근무");
+        eq(td.querySelector(".td-s").textContent, "B반 · 감독자 카감 · 타독");
+        eq(td.querySelector(".td-v").textContent, "30");
+        eq(JSON.stringify(SN.todayDuty()), JSON.stringify({ sub: "B반 · 감독자 카감 · 타독", val: "30" }));
+        loginAs(e, "user", { token: TOK }); go(e, "dashboard");
+        ok(!q(e, "#td-duty"), "일반 사용자 — 보안검색 현황 메뉴 밖");
+        loginAs(e, "manager", { token: TOK });
+        dutyRes = () => ({ status: 403, body: { ok: false, error: "role" } });
+        await reload(); go(e, "dashboard");
+        ok(!q(e, "#td-duty"), "거절된 계정 = 칸 없음");
+        dutyRes = () => ({ status: 200, body: FX.feed });
+        await reload(); go(e, "dashboard"); await tick(20);
+        ok(q(e, "#td-duty") && !q(e, "#td-duty").hidden, "다시");
+      });
+      await ta("DU07 받은 자료 정리: 모양이 틀린 칸은 버림 · 글자 수 제한 · 태그는 글자로만(화면이 깨지지 않음)", async () => {
+        const bad = { ok: true, date: "<x>", has: true, crew: "Z", updatedAt: "x", counts: "x", absent: { n: "9", text: "<img src=x onerror=alert(1)>" },
+          lead: { sup: "가", patrol: { a: 1 }, etd3: [{ name: "", time: "11:30~13:30" }, { name: "<b>q</b>", time: 3 }] },
+          guard: { slots: ["08:30", "8:30", 9, "09:30"], end: "x", sections: [{ label: "<i>s</i>", rows: [{ label: "P", names: [null, "<img src=x>"] }, null, { label: "R", rest: 1, names: ["가"] }] }, "x"] },
+          screen: { rows: [{ from: "08:30", to: "08:50" }, { from: "x", to: "y" }, null], blocks: [[0, 1, 7, -1, "a"], "q"], lastNote: 5,
+            machines: [{ label: "M", roles: [{ label: "R", names: ["가".repeat(40)] }], rest: ["나"] }, null] } };
+        dutyRes = () => ({ status: 200, body: bad });
+        await reload();
+        const v = K.duty().data;
+        eq(v.date, "2026-12-18", "날짜 모양이 틀리면 오늘"); eq(v.crew, ""); eq(v.updatedAt, 0); eq(v.counts, null); eq(v.absent.n, 9);
+        eq(JSON.stringify(v.guard.slots), '["08:30","09:30"]'); eq(v.guard.end, "");
+        eq(v.guard.sections.length, 2); eq(v.guard.sections[1].rows.length, 0);
+        eq(JSON.stringify(v.guard.sections[0].rows[0].names), '[null,"<img src=x>"]'); eq(v.guard.sections[0].rows[2].rest, true);
+        eq(v.screen.rows.length, 1); eq(JSON.stringify(v.screen.blocks), "[[0],[]]"); eq(v.screen.lastNote, "5");
+        eq(v.screen.machines[0].roles[0].names[0].length, 20, "이름 20자"); eq(v.screen.machines.length, 2);
+        eq(v.lead.sup.length, 0); eq(v.lead.patrol, ""); eq(JSON.stringify(v.lead.etd3), JSON.stringify([{ name: "<b>q</b>", time: "3" }]));
+        go(e, "scr-status"); await tick(20);
+        ok(q(e, "#scr-duty"), "칸은 그려짐");
+        ok(!q(e, "#scr-duty img") && !q(e, "#scr-duty .dy-sec h3 i"), "태그 실행 없음");
+        eq(q(e, "#scr-duty .dy-sec h3").textContent, "<i>s</i>");
+        ok(/지금은 주간 근무 시간/.test(q(e, "#scr-duty .dy-note").textContent), "끝 시각을 모르면 '지금'은 없음");
+        dutyRes = () => ({ status: 200, body: FX.feed });
+        await reload();
+      });
+      await ta("DU08 연동 위생: 편성표 원본(컬렉션)을 직접 읽지 않음 · 화면 모듈에 fetch 없음 · 시험 자료는 가짜 이름(메모 · 작성자 · 이메일 없음) · jsdom 오류 없음", async () => {
+        ok(read("js/cares.js").indexOf("dutyRosters") < 0, "CARES 편성표 원본 직접 읽기 없음");
+        ok(read("js/screening.js").indexOf("fetch(") < 0, "화면은 js/cares.js 를 거침");
+        ok(/가짜 이름/.test(FX.note));
+        const fj = JSON.stringify(FX);
+        ok(fj.indexOf("@") < 0, "이메일 없음"); ok(!/"(memo|writer|updatedBy|updatedByName|sign)"/.test(JSON.stringify(FX.feed)), "메모 · 작성자 · 서명 없음");
+        ok(read("css/main.css").indexOf(".scr-duty") > 0 && read("css/main.css").indexOf(".td-row[hidden]") > 0);
+        eq(e.errors.length, 0, e.errors.join(" | "));
+        A.check = check0; e.w.close();
+      });
     }
     t("SC20 jsdom 오류 없음(화물 보안 블록)", () => eq(e.errors.length, 0, e.errors.join(" | ")));
   }
