@@ -93,14 +93,78 @@
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, " ")
     .replace(/(\+?\d{1,3}[\s.-])?\(?0?\d{1,3}\)?[\s.-]\d{3,4}[\s.-]\d{4}/g, " ")
     .replace(/근태계\s*문서번호\s*\d+/g, " ");
-  /* 첫 문장(보고 한 줄) — 길면 낱말 경계에서 자른다 */
-  function sentence(s, max) {
-    max = max || 70;
+  /* 첫 문장(보고 한 줄) — 자르지 않는다(엑셀을 다른 시트에 그대로 붙여 쓰므로 '…' 없이 문장 끝까지, 길면 엑셀에서 다음 줄로) */
+  function sentence(s) {
     let t = clean(scrub(String(s || "").split(/\n/).find(x => clean(x)) || ""));
     const m = /^(.+?(?:다|함|음|임|됨|요|정)\.)(\s|$)/.exec(t);
     if (m) t = m[1];
-    if (t.length > max) { const cut = t.slice(0, max); const sp = cut.lastIndexOf(" "); t = (sp > max * 0.6 ? cut.slice(0, sp) : cut) + "…"; }
     return t;
+  }
+
+  /* 예전 판(v1.132 까지)이 '…'로 줄여 고정해 둔 문장 — 원천(일정 메모 · 할 일 · 수검 · 회의록 · 접수 공문)에서 앞부분이 같은 온전한 문장을 찾아
+     되살린다. 그 항목의 일정 · 할 일에서 먼저 찾고, 없으면 전체에서. 하나로 정해질 때만 바꾸고 아니면 그대로 둔다(저장 자료는 고치지 않음 — 그릴 때만) */
+  const CLIP_RE = /^(\s*(?:○\s*|□\s*\(([^)]*)\):\s*)(?:공문:\s*)?)(.+?)\s*…$/;
+  let clipAll = null;
+  function clipTexts(base) {
+    const out = [];
+    const ids = base && Array.isArray(base.ids) ? base.ids.map(String) : null;
+    const tid = base && /^t:/.test(String(base.key || "")) ? String(base.key).slice(2) : "";
+    arrOf(D().schedules).forEach(e => { if (isObj(e) && e.memo && (!ids || ids.indexOf(String(e.id)) >= 0)) out.push(String(e.memo)); });
+    let tl = [];
+    try { tl = window.SemisTasks && window.SemisTasks.list ? window.SemisTasks.list() : arrOf(D().tasks); } catch (er) { tl = arrOf(D().tasks); }
+    arrOf(tl).forEach(t => {
+      if (!isObj(t) || (base && t.id !== tid)) return;
+      if (t.memo) out.push(String(t.memo));
+      arrOf(t.notes).forEach(x => { if (x && x.x) out.push(String(x.x)); });
+    });
+    if (base) return out;
+    arrOf(D().audits).forEach(a => { if (!isObj(a)) return; if (a.scope) out.push(String(a.scope)); arrOf(a.findings).forEach(f => { if (f && f.text) out.push(String(f.text)); }); });
+    arrOf(D().minutes).forEach(m => arrOf(m && m.decisions).forEach(x => { if (x && x.task) out.push(String(x.task)); }));
+    const dk = D().desk;
+    arrOf(dk && dk.log).forEach(x => { if (isObj(x) && x.summary) out.push(String(x.summary)); });
+    return out;
+  }
+  /* 후보 = { a: 요지 꼴(개조식) 비교 열쇠, pt: 요지 꼴 온전한 문장 } · { b: 원문 꼴 열쇠, raw: 첫 문장 } */
+  function clipCands(texts, t0) {
+    const fresh = [], old = [];
+    texts.forEach(s => String(scrub(s)).split(/\n+/).forEach(line => {
+      const L = clean(line);
+      if (!L) return;
+      const st = sentence(L);
+      if (st.length >= 6) old.push({ b: squash(st), raw: st });
+      /* 옛 조각(예전 판 그대로 · 길 수 있음) */
+      L.split(/(?<=[다음함됨임요]\.)\s+/).concat([st]).forEach(x0 => { const x = clean(x0); if (x.length >= 6) old.push({ a: squash(gaejo(x)), a2: squash(x), pt: shortPt(x) }); });
+    }));
+    /* 지금 판 요점 조각(짧음)을 먼저 */
+    texts.forEach(s => memoLines(s).forEach(L => ptPieces(L, t0).forEach(x0 => { const x = clean(x0); if (x.length >= 4) fresh.push({ a: squash(gaejo(x)), a2: squash(x), pt: shortPt(x) }); })));
+    return [fresh, old];
+  }
+  function unclipLine(line, pools) {
+    const m = CLIP_RE.exec(line);
+    if (!m) return line;
+    const q = squash(m[3]);
+    if (q.length < 6) return line;
+    const pt = /^\s*○/.test(m[1]) || m[2] === "주요 내용" || /공문:\s*$/.test(m[1]);
+    for (const get of pools) {
+      for (const list of get()) {
+        const hit = new Set();
+        list.forEach(c => { if (pt ? c.a != null && (c.a.indexOf(q) === 0 || c.a2.indexOf(q) === 0) : c.b != null && c.b.indexOf(q) === 0) hit.add(pt ? c.pt : c.raw); });
+        if (hit.size === 1) return m[1] + Array.from(hit)[0];
+        if (hit.size > 1) return line;
+      }
+    }
+    return line;
+  }
+  function unclip(d, base) {
+    if (typeof d !== "string" || d.indexOf("…") < 0) return d;
+    let own = null;
+    const pools = [];
+    if (base) pools.push(() => own || (own = clipCands(clipTexts(base), base.t0)));
+    pools.push(() => {
+      if (!clipAll || clipAll.d !== D() || Date.now() - clipAll.at > 3000) clipAll = { d: D(), at: Date.now(), list: clipCands(clipTexts(null)) };
+      return clipAll.list;
+    });
+    return d.split("\n").map(l => unclipLine(l, pools)).join("\n");
   }
 
   /* ── 주 · 칸 ── */
@@ -156,7 +220,7 @@
     let m = /^\[수검\]\s*(.+)$/.exec(s);
     if (m) return /수검/.test(m[1]) ? m[1] : m[1] + " 수검";
     m = /^\[지적\s*조치\]\s*(.+)$/.exec(s);
-    if (m) return "지적 사항 조치: " + (m[1].length > 40 ? m[1].slice(0, 40) + "…" : m[1]);
+    if (m) return "지적 사항 조치: " + m[1];
     m = /^\[(?:할 일|점검|교육)\]\s*(.+)$/.exec(s);
     return m ? m[1] : s;
   }
@@ -182,32 +246,88 @@
     if (i2 >= 0) return { c: "saf", why: "" };
     return { c: "etc", why: "" };
   }
-  /* 메모 · 공문 요지 — 경영진이 읽을 핵심만. 인사말 · 연락처 · 링크 · 이미 줄에 있는 일시 · 장소 · 담당은 빼고, 끝말은 개조식(명사형)으로, 한 줄(약 36자)에 맞춘다 */
-  const SUM_MAX = 3, SUM_LEN = 36;
+  /* 메모 · 공문 요지 — 경영진이 읽을 핵심만. 인사말 · 연락처 · 링크 · 이미 줄에 있는 일시 · 장소 · 담당은 빼고, 끝말은 개조식(명사형)으로, 군말을 덜어 짧게.
+     자르지는 않는다(Mark 12-22 — 엑셀을 다른 부서 통합 시트에 그대로 붙여 쓴다 · '…' 대신 문장 끝까지, 길면 엑셀에서 다음 줄로) */
+  const SUM_MAX = 3;
   const SUM_SKIP = /^(안녕하|수고|감사|고맙|이상입니다|참고\s*(바랍|부탁|하시)|확인\s*부탁|잘\s*부탁|첨부\s*(파일)?\s*(참조|참고)|아래와\s*같이|다음과\s*같이|별첨\s*참조)/;
-  const SUM_LABEL = /^(일시|일자|날짜|시간|시각|장소|담당|담당자|참석|참석자|연락처|전화|문의|첨부|비고|기간|기한)\s*[:：]/;
+  const SUM_LABEL = /^(일\s*시|일자|날짜|일\s*정|시간|시각|장\s*소|담당|담당자|참석|참석자|연락처|전화|문의|첨부|비고|기간|기한|회신|수신|발신|참조|e-?mail|mobile(\s*phone)?|tel|fax|휴대폰|핸드폰)\s*[:：]/i;
   function gaejo(s) {
-    let t = clean(s).replace(/^([-–·•*▶▷►◆◇■□○●◦※✔✓>]+|\(?\d{1,2}[.)]|[①-⑳]|[가-하][.)])\s*/, "").replace(/[.。…!]+$/, "");
+    let t = clean(s).replace(/^([-–·•*▶▷►◆◇■□○●◦※✔✓>]+|\(?\d{1,2}[.)](?!\d)|[①-⑳]|[가-하][.)])\s*/, "").replace(/[.。…!]+$/, "");
     t = t.replace(/(요청|부탁|안내|공유|보고|말씀)\s*드립니다$/, "$1").replace(/드립니다$/, "드림")
       .replace(/(이었|였)습니다$/, "").replace(/입니다$/, "")
       .replace(/(하였|했)습니다$/, "함").replace(/합니다$/, "함")
       .replace(/(되었|됐)습니다$/, "됨").replace(/됩니다$/, "됨")
-      .replace(/있습니다$/, "있음").replace(/없습니다$/, "없음").replace(/바랍니다$/, "바람").replace(/겠습니다$/, "할 예정");
+      .replace(/있습니다$/, "있음").replace(/없습니다$/, "없음").replace(/바랍니다$/, "바람")
+      .replace(/하겠습니다$/, "할 예정").replace(/되겠습니다$/, "될 예정").replace(/겠습니다$/, "겠음");
     return clean(t);
   }
-  function shortPt(s, max) {
-    max = max || SUM_LEN;
-    let t = gaejo(s);
-    if (t.length > max) { const cut = t.slice(0, max); const sp = cut.lastIndexOf(" "); t = (sp > max * 0.6 ? cut.slice(0, sp) : cut) + "…"; }
-    return t;
+  /* 군말 덜기 — 뜻은 그대로: 앞머리 이음말('아래 협조요청서와 관련하여,' · '이에' · '금번'), 콜론 앞 띄어쓰기, '12 월' 띄어쓰기, '…해 주시기 바람' → '… 요망' */
+  function tighten(s) {
+    const t0 = clean(s);
+    let t = t0.replace(/^(아래|하기|상기)\s*(의\s*)?(협조\s*요청서?|요청서|공문|메일|내용|건|사항)?\s*(와|과|에)?\s*관련(하여서|하여|해서|해)?\s*,?\s*/, "")
+      .replace(/^(이에\s*따라서?|이에|따라서|또한|그리고|한편|금번)\s*,?\s+/, "");
+    t = t.replace(/\s+([:：])\s*/g, ": ").replace(/,(?=[가-힣A-Za-z])/g, ", ").replace(/(\d)\s+(년|월|일)(?=[\s\d)]|$)/g, "$1$2")
+      .replace(/([가-힣]{2,})[을를]\s*기하여\s*주시기\s*바(?:랍니다|람)$/, "$1 요망")
+      .replace(/(\S{2,}?)(?:해|하여)\s*주시면\s*감사(?:할 예정|하겠음|드림)$/, "$1 요망")
+      .replace(/(\S{2,}?)(?:해|하여)\s*주시기\s*바(?:랍니다|람)$/, "$1 요망").replace(/(\S{2,}?)하시기\s*바(?:랍니다|람)$/, "$1 요망");
+    t = clean(t);
+    return t.length >= 4 ? t : t0;
+  }
+  function shortPt(s) {
+    return tighten(gaejo(s));
   }
   const squash = (s) => String(s || "").replace(/[\s·,.()\[\]「」'"-]/g, "").toLowerCase();
+  /* 한 줄 → 요점 조각. 문장 끝(…다. · …함.)에서 나누고, 줄바꿈 없이 붙어 온 글(메일 · 공문 붙여 넣기)은
+     번호(1. · 가.) · 글머리(▶ · • · ※ · ' - ') · 'OO : ' 이름표 앞에서 더 나눈다. 짧은 머리말 + 첫 번호 줄은 '머리말: 내용' 한 조각으로.
+     제목을 되풀이한 앞머리('제목: <제목>')는 뺀다 */
+  const PT_ENUM = /^(?:\d{1,2}|[가-하])[.)]\s/;
+  const enumKind = (x) => (/^\d{1,2}[.)]\s/.test(x) ? 1 : /^[가-하][.)]\s/.test(x) ? 2 : 0);
+  function dropTitle(x, tk) {
+    let r = x.replace(/^제\s*목\s*[:：]\s*/, "");
+    if (tk && squash(r).indexOf(tk) === 0) {
+      let q = "";
+      for (const ch of r) { q += ch; if (squash(q).length >= tk.length) break; }
+      r = r.slice(q.length);
+    }
+    r = clean(r.replace(/^[\s\-–:：,]+/, ""));
+    return /^[<\[【(][^>\]】)]{0,15}[>\]】)]$/.test(r) ? "" : r;
+  }
+  function ptPieces(line, t0) {
+    const out = [];
+    const L = clean(line).replace(/(^|\s)([가-힣])\s+([가-힣])\s*(?=[:：])/g, "$1$2$3");
+    L.split(/(?<=[가-힣][다음함됨임요]\.)\s*(?=\S)/).forEach(sen => {
+      const fr = sen.split(/\s+(?=(?:\d{1,2}|[가-하])[.)]\s)|\s*(?=[▶•※])|(?<!\d)\s+-\s+(?!\d)|\s+(?=[가-힣A-Za-z]{2,8}(?:\s[가-힣A-Za-z]{1,8})?\s?[:：]\s)/)
+        .map(x => clean(String(x || "").replace(/^[▶•※]\s*/, ""))).filter(Boolean);
+      for (let i = 0; i < fr.length; i++) {
+        let x = fr[i];
+        const nx = fr[i + 1];
+        if (nx && enumKind(nx) && enumKind(x) !== enumKind(nx) && x.replace(PT_ENUM, "").length <= 14 && !/[가-힣][다음함됨임요]\.$/.test(x)) {
+          x = x.replace(PT_ENUM, "").replace(/[:：]\s*$/, "") + ": " + nx.replace(PT_ENUM, ""); i++;
+        }
+        out.push(x);
+      }
+    });
+    const tk = squash(t0 || "");
+    return out.map(x => dropTitle(x, tk)).filter(Boolean);
+  }
+  /* 메모 줄 — 괄호가 덜 닫힌 줄은 다음 줄과 잇는다(줄바꿈이 괄호 안에서 끊긴 메모) */
+  function memoLines(raw) {
+    const out = [];
+    let acc = "";
+    const open = (t) => (t.match(/\(/g) || []).length - (t.match(/\)/g) || []).length;
+    String(scrub(raw || "")).split(/\n+/).map(clean).filter(Boolean).forEach(l => {
+      acc = acc ? acc + " " + l : l;
+      if (open(acc) <= 0 || acc.length > 400) { out.push(acc); acc = ""; }
+    });
+    if (acc) out.push(acc);
+    return out;
+  }
   /* 메모 글 → 요점(앞에서부터, 이미 보고서 줄 · 제목에 있는 말은 건너뜀) */
   function memoPts(raw, b, n) {
     const have = [b.t0].concat(b.lines).map(squash).join("|");
     const out = [];
-    String(scrub(raw || "")).split(/\n+/).forEach(line => {
-      clean(line).split(/(?<=[다음함됨임요]\.)\s+/).forEach(x0 => {
+    memoLines(raw).forEach(line => {
+      ptPieces(line, b.t0).forEach(x0 => {
         if (out.length >= n) return;
         const x = clean(x0);
         if (!x || x.length < 4 || SUM_SKIP.test(x) || SUM_LABEL.test(x) || !/[가-힣A-Za-z]{2}/.test(x)) return;
@@ -224,9 +344,14 @@
   function memoOf(evs) {
     const e = evs.find(x => clean(x.memo));
     if (!e) return "";
-    return scrub(e.memo)
+    const ls = scrub(e.memo)
       .replace(/수검 대응 센터에서 관리되는 일정입니다\.?/g, " ")
-      .split(/\n+/).map(clean).filter(Boolean).slice(0, 8).join("\n").slice(0, 600);
+      .split(/\n+/).map(clean).filter(Boolean).slice(0, 8);
+    /* 줄 단위로(줄 가운데서 끊지 않음) — 요지는 앞 3개만 쓴다 */
+    const out = [];
+    let n = 0;
+    for (const l of ls) { if (out.length && n + l.length > 900) break; out.push(l); n += l.length + 1; }
+    return out.join("\n");
   }
   /* 메모 서식(HTML)의 첨부 링크 · 그림 — 그림은 공용 저장소 파일만(밖 주소를 불러오지 않게) */
   function htmlBits(html) {
@@ -381,11 +506,11 @@
         const a = au.a;
         b.bonus += 20;
         if (au.f) {
-          put(b, "내용", sentence(au.f.text, 70), true);
+          put(b, "내용", sentence(au.f.text), true);
           if (au.f.owner) put(b, "담당", au.f.owner, false);
         } else {
           put(b, "기관", [a.org, a.kind].filter(Boolean).join(" · "), true);
-          if (a.scope) put(b, "범위", sentence(a.scope, 60), false);
+          if (a.scope) put(b, "범위", sentence(a.scope), false);
           const fs = arrOf(a.findings).filter(f => f && FT[f.type]);
           const past = isISO(a.end || a.start) && (a.end || a.start) <= to && (a.end || a.start) < today;
           if (a.outcome === "none" && past) { put(b, "결과", "지적 사항 없음", true); b.res = true; }
@@ -403,17 +528,17 @@
       if (mn) {
         const ds = arrOf(mn.decisions).filter(x => x && clean(x.task));
         const att = arrOf(mn.attendees).filter(Boolean);
-        if (ds.length) { put(b, "결정", sentence(ds[0].task, 60) + (ds.length > 1 ? " 외 " + (ds.length - 1) + "건" : ""), true); b.res = true; }
+        if (ds.length) { put(b, "결정", sentence(ds[0].task) + (ds.length > 1 ? " 외 " + (ds.length - 1) + "건" : ""), true); b.res = true; }
         if (att.length) {
           const orgs = Array.from(new Set(att.map(x => clean(x.org)).filter(Boolean)));
           put(b, "참석", att.length + "명" + (orgs.length ? " — " + orgs.slice(0, 4).join(" · ") + (orgs.length > 4 ? " 등" : "") : ""), !ds.length);
         }
-        ds.slice(1, 4).forEach(x => put(b, "결정", sentence(x.task, 70), false));
+        ds.slice(1, 4).forEach(x => put(b, "결정", sentence(x.task), false));
         b.bonus += 8;
       }
       /* 접수 카운터로 올린 공문 — AI 요약 첫 문장 */
       const dk = deskOf(ix, uniq[0].e, bits.links);
-      if (dk) { b.sum.push("공문: " + shortPt(sentence(dk.summary, 200), SUM_LEN)); b.bonus += 8; }
+      if (dk) { b.sum.push("공문: " + shortPt(sentence(dk.summary))); b.bonus += 8; }
       if (b.docs.length) { put(b, "근거", docName(b.docs[0].name), !dk && !au && !mn); b.bonus += 4; }
       /* 안전점검 진행결과 — 전주 칸의 안전점검 일정에 붙인다(없으면 따로 한 항목) */
       /* 일정 이름이 점검이거나, 안전점검 결과 엑셀(안전점검 진행결과로 가져오는 그 파일 — 파일 이름에 순회 · 안전점검 등)을 붙인 일정이면 그 일정에 붙여 한 항목으로 */
@@ -494,7 +619,7 @@
       if (b.place) put(b, "장소", b.place, true);
       if (arrOf(t.teams).length) put(b, "관련", t.teams.join(", "), true);
       const ns = arrOf(t.notes), ln = ns[ns.length - 1];
-      if (ln && clean(ln.x)) put(b, t.done ? "결과" : "진행", sentence(ln.x, 70), true);
+      if (ln && clean(ln.x)) put(b, t.done ? "결과" : "진행", sentence(ln.x), true);
       if (t.memo) scrub(t.memo).split(/\n+/).map(clean).filter(Boolean).slice(0, 3).forEach(x => put(b, "메모", x, false));
       if (b.who.length) put(b, "담당", b.who.join(", "), false);
       b.memo = t.memo ? clean(scrub(t.memo)).slice(0, 300) : "";
@@ -630,7 +755,7 @@
   }
   function fixedBases(m) {
     return Object.keys(m).map(k => (isObj(m[k]) ? Object.assign(newBase(k, m[k].src || "sched"), clone(m[k]), { key: k }) : null)).filter(Boolean)
-      .map(b => { if (typeof b.d0 !== "string") b.d0 = b.lines.concat(sumBlock(b.sum)).join("\n"); if (typeof b.score !== "number") b.score = 0; return b; })
+      .map(b => { if (typeof b.d0 !== "string") b.d0 = b.lines.concat(sumBlock(b.sum)).join("\n"); b.d0 = unclip(b.d0, b); if (typeof b.score !== "number") b.score = 0; return b; })
       .sort((a, b) => String(a.first).localeCompare(String(b.first)) || a.t0.localeCompare(b.t0, "ko"));
   }
   const okSec = (c) => SEC_IDS.indexOf(c) >= 0;
@@ -733,14 +858,14 @@
       if (o.c === "off" && !sel) sel = -1;
       const cat = okSec(o.c) ? o.c : pl && okSec(pl.c) ? pl.c : a.c0 === "off" ? "etc" : a.c0;
       const s = okSt(o.s) ? o.s : "";
-      items.push({ key: a.key, auto: true, base: a, c: cat, t: typeof o.t === "string" ? o.t : pl && pl.t ? pl.t : a.t0, d: typeof o.d === "string" ? o.d : a.d0,
+      items.push({ key: a.key, auto: true, base: a, c: cat, t: typeof o.t === "string" ? o.t : pl && pl.t ? pl.t : a.t0, d: typeof o.d === "string" ? unclip(o.d, a) : a.d0,
         o: num(o.o), seq: i, ed: typeof o.t === "string" || typeof o.d === "string", s, st: s === "none" ? "" : s || a.st0, sel,
         img: picList(o.img), viz: vizOf(o.viz, a.viz, at), vzRaw: o.viz, score: a.score, inhOv, plan: pl, dOwn });
     });
     const manual = (m, i, virt) => {
       if (!isObj(m) || !m.id || !okSec(m.c)) return;
       const s = okSt(m.s) ? m.s : "";
-      items.push({ key: "m:" + m.id, id: m.id, auto: false, base: null, c: m.c, t: String(m.t || ""), d: String(m.d || ""), o: num(m.o), seq: 1e4 + i, ed: false,
+      items.push({ key: "m:" + m.id, id: m.id, auto: false, base: null, c: m.c, t: String(m.t || ""), d: unclip(String(m.d || "")), o: num(m.o), seq: 1e4 + i, ed: false,
         s, st: s === "none" ? "" : s || (c === "prev" ? "done" : "plan"), sel: m.sel === -1 ? -1 : 0, img: picList(m.img), viz: vizOf(m.viz, null, at), vzRaw: m.viz, score: 1000, virt: !!virt });
     };
     src.add.forEach((m, i) => manual(m, i, false));
@@ -2449,9 +2574,9 @@
   window.SemisDeep[MOD] = () => { wk = ""; scr = "rep"; };
   window.SemisWeekly = {
     SECS, COLS, ST, KF_COLS, WRAP, MAX_ITEMS, PAGE_ROWS, FIG_ROWS,
-    weekOf, rangeOf, occs, autoItems, classify, memoOf, whenText, splitPlace, tidyTitle, tkey, htmlBits, sentence, scrub,
+    weekOf, rangeOf, occs, autoItems, classify, memoOf, ptPieces, whenText, splitPlace, tidyTitle, tkey, htmlBits, sentence, scrub,
     colView, colSrc, report, figsOf, setItem, addItem, delItem, placeAt, mutate,
-    stdLine, detailLines, textW, wrap, colLines, sheetRows, bookParts, xlsxBytes, fileName, reportHTML, hdrText, vizSVG, vizDims, vzFold, figRows, cellText, fitDoc, gaejo, memoPts, sumBlock, aiNeed, polishOne, cleanViz, vizOf, vizAs,
+    stdLine, detailLines, textW, wrap, colLines, sheetRows, bookParts, xlsxBytes, fileName, reportHTML, hdrText, vizSVG, vizDims, vzFold, figRows, cellText, fitDoc, gaejo, tighten, shortPt, unclip, memoPts, sumBlock, aiNeed, polishOne, cleanViz, vizOf, vizAs,
     editForm, addForm, exportXlsx, polishAll, polishItems, aiPayload, aiClean, aiCall,
     argoRows, argoPrep, argoRun,
     basisOf, dueOf, nowWeek, stageOf, locked, planOf, spanOf, fixWeek, closeWeek, reopenWeek, refile, autoKeep, shelfRows, storeXlsx,
