@@ -12915,11 +12915,11 @@ function makeServer(opts = {}) {
       eq(W.whenText(["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"].map(d => o(d, "09:00"))), "12월 1일(화) ~ 12월 6일(일) 중 6회 / 각 09:00");
       eq(W.tidyTitle("[수검] 서울지방항공청 정기점검") + "|" + W.tidyTitle("[수검] TSA 정기 수검") + "|" + W.tidyTitle("[할 일] 견적 받기") + "|" + W.tidyTitle("[점검] 성능점검") + "|" + W.tidyTitle("[TA] 회신"),
         "서울지방항공청 정기점검 수검|TSA 정기 수검|견적 받기|성능점검|[TA] 회신");
-      ok(/^지적 사항 조치: .{40}…$/.test(W.tidyTitle("[지적 조치] " + "가".repeat(50))), "지적 조치 제목 줄임");
+      eq(W.tidyTitle("[지적 조치] " + "가".repeat(50)), "지적 사항 조치: " + "가".repeat(50), "지적 조치 제목 — 자르지 않음(v1.133)");
       const hb = W.htmlBits('<a href="' + PUB + 'x/a.pdf">공문 &amp; 첨부.pdf</a><a href="javascript:alert(1)">x</a><img src="' + PUB + 'x/b.jpg"><img src="https://evil.example/c.png">');
       eq(hb.links.map(l => l.name).join() + "|" + hb.imgs.length, "공문 & 첨부.pdf|1", "http 링크만 · 저장소 그림만");
       eq(W.sentence("서울지방항공청이 12월 감독 계획을 통보함. 대상: 화물터미널."), "서울지방항공청이 12월 감독 계획을 통보함.");
-      ok(W.sentence("가 ".repeat(60), 30).endsWith("…") && W.sentence("가 ".repeat(60), 30).length <= 31, "길면 낱말 경계에서");
+      eq(W.sentence("가 ".repeat(60)), "가 ".repeat(60).trim(), "길어도 자르지 않음 · '…' 없음(v1.133)");
       e.S.data.desk = { cfg: { areas: { security: "가보안", safety: "나안전" } }, log: [] };
       eq(W.classify([{ title: "현장 견학 인솔", memo: "안전조끼 · 출입증 준비", assignee: "나안전" }]).c, "saf", "같은 점수 = 분야별 담당");
       eq(W.classify([{ title: "현장 견학 인솔", memo: "안전조끼 · 출입증 준비", assignee: "가보안" }]).c, "sec");
@@ -13037,7 +13037,7 @@ function makeServer(opts = {}) {
       eq(ac.find(x => x.key === "t:t9").d0.split("\n").pop(), "□ (주요 내용): 업체 3곳 견적 요청함", "하나면 한 줄 · 할 일 메모");
       ok(W.aiNeed(W.report(WK).cur.items.find(x => x.key === it.key) || { d: it.d0, base: it }) === "", "자동 요지만 있는 항목은 AI 단추 없음(9줄 미만)");
       const lp = W.memoPts("가".repeat(30) + " " + "나".repeat(20), { t0: "", lines: [] }, 3)[0];
-      ok(lp.length <= 37 && /…$/.test(lp), "36자 안팎에서 자름 " + lp);
+      eq(lp, "가".repeat(30) + " " + "나".repeat(20), "길어도 자르지 않음(v1.133) " + lp);
       eq(W.memoPts("BUP 재발방지 대응 회신\n세부 사항 공유", { t0: "BUP 재발방지 대응 회신", lines: [] }, 3).join("|"), "세부 사항 공유", "제목과 같은 말 뺌");
       eq(W.sumBlock([]).length + "|" + W.sumBlock(["가"]).join("/") + "|" + W.sumBlock(["가", "나"]).join("/"), "0|□ (주요 내용): 가|□ (주요 내용)/○ 가/○ 나");
       e.S.data.schedules.push({ id: "x1", title: "[특별보안검색] Kuehne + Nagel", start: "2026-12-08", end: "2026-12-08", allDay: false, time: "09:00", color: "gray", spb: "x1" },
@@ -13893,6 +13893,58 @@ function makeServer(opts = {}) {
       eq(rows[0].prev_week + "|" + rows[0].week + "|" + rows[0].basis + "|" + rows[0].report_date + "|" + rows[1].file, "2026-12-13 ~ 2026-12-19|2026-12-20 ~ 2026-12-26|2026-12-18|2026-12-23|주간업무보고12.13~12.19_안전보안파트.xlsx");
       eq(WA.argoPrep({ col: "cur", sec: "sec", title: "새 계획" }).w, "2026-12-20", "아르고 기본 = 지금 쓰는 보고");
       eq(e.errors.length + a.errors.length + v.errors.length, 0, e.errors.concat(a.errors, v.errors).join("|")); e.w.close(); a.w.close(); v.w.close();
+    });
+
+    t("WK24 '…' 없이 문장 끝까지(v1.133): 요지 · 첫 문장 · 제목을 자르지 않음 · 군말 덜기(이음말 · 콜론 · '해 주시기 바람' → 요망) · 붙어 온 메일 글은 번호 · 글머리 · 이름표에서 나눔 · 머리말 합치기 · 제목 되풀이 · 괄호 줄 잇기 · 엑셀은 다음 행으로 · 예전에 '…'로 고정한 문장은 원천에서 되살림(하나로 정해질 때만)", () => {
+      const e = wkEnv("hq", { today: "2026-12-05" }); const W = e.w.SemisWeekly, D = e.S.data;
+      /* 군말 덜기 */
+      eq(["아래 협조요청서와 관련하여, 12월 11일부터 새 절차를 시행합니다.", "이에 초기 운영상 문제점을 사전에 파악할 예정입니다.", "금번 점검은 처음입니다.", "요청사유 : 인증 유지", "일정은 2026년 12 월 18일로 정함.",
+        "작성이 끝난 시트는 연두색으로 변경해 주시기 바랍니다.", "업무 이행에 철저를 기하여 주시기 바랍니다.", "시트를 작성해 주시면 감사하겠습니다.", "운영하며,인천에서 병행함.", "이번 주 회의는 취소됩니다."].map(W.shortPt).join("|"),
+        "12월 11일부터 새 절차를 시행함|초기 운영상 문제점을 사전에 파악할 예정|점검은 처음|요청사유: 인증 유지|일정은 2026년 12월 18일로 정함|작성이 끝난 시트는 연두색으로 변경 요망|업무 이행에 철저 요망|시트를 작성 요망|운영하며, 인천에서 병행함|이번 주 회의는 취소됨", "뜻은 그대로 · 군말만");
+      eq(W.gaejo("1) 서류 누락") + "|" + W.gaejo("12.18 회의 개최") + "|" + W.gaejo("보내겠습니다.") + "|" + W.gaejo("준비하겠습니다."), "서류 누락|12.18 회의 개최|보내겠음|준비할 예정", "날짜 '12.18' 은 번호가 아님 · 겠습니다");
+      /* 자르지 않음 */
+      const long = "가나다라마바사아자차카타파하 ".repeat(8).trim() + "을 확인함.";
+      const pt = W.memoPts(long, { t0: "", lines: [] }, 3)[0];
+      ok(pt.length > 100 && !/…/.test(pt) && pt.endsWith("확인함"), "긴 요점도 끝까지 " + pt.length);
+      /* 붙어 온 글 나누기 */
+      eq(W.memoPts("1. 요청 배경     가. 지점별 보안관리 실태 확인     나. 개정 매뉴얼 반영 여부 확인     다. 미흡사항 사전 식별 및 개선", { t0: "", lines: [] }, 3).join("|"),
+        "요청 배경: 지점별 보안관리 실태 확인|개정 매뉴얼 반영 여부 확인|미흡사항 사전 식별 및 개선", "번호에서 나눔 · 머리말 합치기 · 띄어 쓴 '다.' 는 번호");
+      eq(W.memoPts("자료 작성을 완료해 주시기 바랍니다.아래 경로를 확인해 주시기 바랍니다.  • 읽기 전용이면 다른 이름으로 저장해 주시기 바랍니다.  • 끝난 시트는 연두색으로 변경해 주시기 바랍니다.", { t0: "", lines: [] }, 3).join("|"),
+        "자료 작성을 완료 요망|아래 경로를 확인 요망|읽기 전용이면 다른 이름으로 저장 요망", "마침표 뒤 띄어쓰기 없어도 · 글머리 •");
+      eq(W.memoPts("웨비나<주요 변경 내용> - 전체: 표준 신설 3건\n - 보안: QC 프로그램 신설", { t0: "웨비나", lines: [] }, 3).join("|"), "전체: 표준 신설 3건|보안: QC 프로그램 신설", "제목 되풀이 · 괄호 머리말 빼기 · ' - ' 글머리");
+      eq(W.memoPts("제목: 우편물류 센터 보안 점검 - 12.18 회원사는 12월 1일까지 회신 바랍니다. 일정 : 12월 18일 14:00 - 16:00 장소 : 우편 센터", { t0: "우편물류 센터 보안 점검", lines: [] }, 3).join("|"),
+        "12.18 회원사는 12월 1일까지 회신 바람", "'제목: <제목>' 빼기 · 이름표(일정 · 장소)에서 나눠 뺌 · 시각 '14:00 - 16:00' 은 나누지 않음");
+      eq(W.memoPts("일        정 : 12월 23일 오전 09시 ~ 10시 (반납\n     및 신규차량 일정 동일)\n 반납차량 : 소형차 1대", { t0: "", lines: [] }, 3).join("|"), "반납차량: 소형차 1대", "띄어 쓴 이름표 · 괄호 안에서 끊긴 줄은 이어서 판단");
+      /* 엑셀 — 긴 문장은 다음 행으로(끝까지) */
+      D.schedules.push({ id: "s40", title: "긴 메모 일정", start: "2026-12-08", end: "2026-12-08", allDay: true, color: "red", memo: long });
+      const k40 = K(e, "긴 메모 일정");
+      W.setItem(WK, "cur", k40, { sel: 1 });
+      const rep = W.report(WK), it40 = rep.cur.items.find(x => x.key === k40);
+      ok(it40.inc && it40.d.indexOf(pt) >= 0 && !/…/.test(it40.d), "보고서 항목에 온전한 문장");
+      const ls = W.colLines(rep.cur, it40.c), at = ls.findIndex(x => x.k === "title" && x.x.indexOf("긴 메모 일정") >= 0);
+      const body = []; for (let i = at + 1; i < ls.length && ls[i].k === "line"; i++) body.push(ls[i].x.trim());
+      ok(body.length >= 3 && body.join(" ").replace(/\s+/g, "").indexOf(pt.replace(/\s+/g, "")) >= 0, "엑셀 여러 행 · 이어 붙이면 문장 그대로 " + body.length);
+      ok(!W.sheetRows(WK).some(r => ["l", "r"].some(h => r[h] && /…/.test(r[h].x || ""))), "엑셀 행에 '…' 없음");
+      /* 예전 판이 '…'로 고정해 둔 문장 되살리기 */
+      D.schedules.push({ id: "s41", title: "협조 요청 회신", start: "2026-12-09", end: "2026-12-09", allDay: true, color: "red",
+        memo: "아래 협조요청서와 관련하여, 12월 11일부터 시행되는 신규 절차의 안정적인 운영을 위해 각 지점은 업무 이행에 철저를 기하여 주시기 바랍니다. 금번 절차는 최초 시행으로, 초기 운영 과정에서 절차상 오류가 발생할 수 있습니다." },
+        { id: "s42", title: "같은 머리 A", start: "2026-12-10", end: "2026-12-10", allDay: true, color: "red", memo: "공통 머리말로 시작하는 안내 문장입니다 첫째 경우." },
+        { id: "s43", title: "같은 머리 B", start: "2026-12-10", end: "2026-12-10", allDay: true, color: "red", memo: "공통 머리말로 시작하는 안내 문장입니다 둘째 경우." });
+      const base = { key: K(e, "협조 요청 회신"), ids: ["s41"], t0: "협조 요청 회신" };
+      eq(W.unclip("□ (일시): 12월 9일(수)\n□ (주요 내용)\n○ 아래 협조요청서와 관련하여, 12월 11일부터 시행되는…\n○ 금번 절차는 최초 시행으로, 초기 운영 과정에서…", base),
+        "□ (일시): 12월 9일(수)\n□ (주요 내용)\n○ 12월 11일부터 시행되는 신규 절차의 안정적인 운영을 위해 각 지점은 업무 이행에 철저 요망\n○ 절차는 최초 시행으로, 초기 운영 과정에서 절차상 오류가 발생할 수 있음", "그 항목 일정 메모에서 되살림(지금 판 문장으로)");
+      eq(W.unclip("□ (주요 내용): 공통 머리말로 시작하는 안내…"), "□ (주요 내용): 공통 머리말로 시작하는 안내…", "후보가 둘이면 그대로");
+      eq(W.unclip("○ 어디에도 없는 문장…") + "|" + W.unclip("□ (일시): 12월 9일") + "|" + W.unclip("직접 쓴 글 끝…"), "○ 어디에도 없는 문장…|□ (일시): 12월 9일|직접 쓴 글 끝…", "원천이 없으면 · 줄 모양이 다르면 그대로");
+      D.tasks = [{ id: "t41", t: "견적", due: "2026-12-09", who: [], teams: [], memo: "", notes: [{ x: "업체 세 곳에 견적을 요청했고 두 곳은 회신을 받았으며 나머지 한 곳은 다음 주 회신 예정임. 비교표 작성 중." }] }];
+      eq(W.unclip("□ (진행): 업체 세 곳에 견적을 요청했고 두 곳은 회신을…", { key: "t:t41", ids: [], t0: "견적" }), "□ (진행): 업체 세 곳에 견적을 요청했고 두 곳은 회신을 받았으며 나머지 한 곳은 다음 주 회신 예정임.", "할 일 기록(첫 문장 꼴)");
+      /* 고정한 보고 — 저장 자료는 그대로, 그릴 때 · 엑셀에서만 되살림 */
+      D.weeklyReports[WK] = { fix: { at: "2026-12-05T00:00:00Z", by: "시험", prev: {}, cur: { [base.key]: { key: base.key, src: "sched", c0: "sec", t0: "협조 요청 회신", first: "2026-12-09 ", st0: "plan", ids: ["s41"],
+        d0: "□ (일시): 12월 9일(수)\n□ (주요 내용)\n○ 아래 협조요청서와 관련하여, 12월 11일부터 시행되는…" } } }, cur: { own: true, ov: { [base.key]: { sel: 1 } }, add: [] } };
+      const fx = W.report(WK).cur.items.find(x => x.key === base.key);
+      ok(fx && fx.inc && /철저 요망$/.test(fx.d) && !/…/.test(fx.d), "고정 보고 항목 · " + (fx && fx.d));
+      ok(/…$/.test(D.weeklyReports[WK].fix.cur[base.key].d0), "저장한 고정 자료는 고치지 않음");
+      ok(!W.sheetRows(WK).some(r => ["l", "r"].some(h => r[h] && /…/.test(r[h].x || ""))), "고정 보고 엑셀에도 '…' 없음");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
     t("WK23 꼭 넣기 + · 빼기 − (v1.131): 제목 오른쪽 단추(본문 · 넣지 않은 항목 표) · 누르면 바로 반영 · 되돌리기 · 직접 넣은 항목은 + 고정 · 꼭 넣은 이어짐은 전주 칸에도 · 단추는 고치기 창을 열지 않음 · 마감 보고 · 인쇄에는 없음 · '계획' 표시 없음", () => {
