@@ -7985,3 +7985,25 @@ button.scr-td-row { cursor: pointer; }
   #kc-stats .card-title .spacer { display: none; }
   #kc-stats .card-title .seg { flex-wrap: nowrap; width: 100%; margin-right: 0; }
 }
+/* 주간업무보고 v1.135 — 머리 단추 묶음(쓰기 | 내보내기) · 단계 표시 옆 마감 단추 · 넣지 않은 항목 거르기 한 줄 · 항목 합치기 */
+.wk-hsep { align-self: stretch; width: 1px; margin: 4px 2px; background: currentColor; opacity: .22; }
+.wk-stact { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wk-stact .btn { min-height: 30px; }
+.wk-otools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.wk-otools .search-field { flex: 1 1 220px; max-width: 320px; }
+.wk-otools .sx-types { align-items: center; }
+.wk-ofl { margin-right: 2px; color: var(--text-2); font-size: max(var(--fs-min), .8rem); font-weight: 700; white-space: nowrap; }
+.wk-mg { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; max-height: 56vh; overflow: auto; }
+.wk-mg-col { display: flex; flex-direction: column; gap: 4px; }
+.wk-mg-h { padding: 0 2px 4px; border-bottom: 1px solid var(--line); font-weight: 700; }
+.wk-mg-it { display: flex; align-items: flex-start; gap: 8px; padding: 6px 4px; border-radius: 6px; cursor: pointer; line-height: 1.4; }
+.wk-mg-it:hover { background: var(--surface-2); }
+.wk-mg-it input { margin-top: 3px; flex: none; }
+.wk-mg-it input:disabled + .wk-mg-sec, .wk-mg-it input:disabled ~ .wk-mg-t { opacity: .45; }
+.wk-mg-sec { flex: none; padding: 0 6px; border: 1px solid var(--tag-line); border-radius: 999px; background: var(--tag); color: var(--text-2); font-size: max(var(--fs-min), .74rem); font-weight: 700; }
+.wk-mg-note { margin: 10px 2px 0; }
+.wk-mg-src { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 10px; font-size: max(var(--fs-min), .86rem); color: var(--text-2); }
+.wk-mg-src b { color: var(--text); }
+.wk-mg-src span::before { content: "· "; }
+.wk-mg-why { display: flex; gap: 6px; align-items: flex-start; margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; background: var(--accent-soft); color: #8a4b06; font-size: max(var(--fs-min), .84rem); }
+@media print { .wk-stact { display: none !important; } }

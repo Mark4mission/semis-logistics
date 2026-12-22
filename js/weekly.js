@@ -90,6 +90,7 @@
   /* 연락처 · 주소 · 근태 문서번호 — 보고서 · AI 로 넘기기 전에 지운다 */
   const scrub = (s) => String(s == null ? "" : s)
     .replace(/https?:\/\/\S+/g, " ")
+    .replace(/\S*\s*<\s*[\w.+-]+@[\w-]+(\.[\w-]+)+\s*>/g, " ")
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, " ")
     .replace(/(\+?\d{1,3}[\s.-])?\(?0?\d{1,3}\)?[\s.-]\d{3,4}[\s.-]\d{4}/g, " ")
     .replace(/근태계\s*문서번호\s*\d+/g, " ");
@@ -277,6 +278,67 @@
     return tighten(gaejo(s));
   }
   const squash = (s) => String(s || "").replace(/[\s·,.()\[\]「」'"-]/g, "").toLowerCase();
+  /* ── 본부장 보고 규칙(Mark 12-23 — 본부장이 최종 확인하는 문서) ──
+     깨진 기호(메일 주소를 지우고 남은 '< >') · 폴더 경로('A > B > C') · 실무자에게만 쓸모 있는 지시(셀 색 · 읽기 전용 · 경로 · 수신처) ·
+     이름만 늘어놓은 줄 · 제목 되풀이는 빼고, '요망 · 필요'처럼 부탁하는 끝은 보고 말로 — 금주 · 진행 중 = '… 예정', 전주 완료 = 한 일 그대로 */
+  const junk = (s) => clean(String(s == null ? "" : s).replace(/<\s*>|\(\s*\)|\[\s*\]|「\s*」|【\s*】/g, " ").replace(/(?<=[가-힣]\))(?=[A-Z]{2,}\b)/g, " "))
+    .replace(/^[\s,;·]+|[\s,;·:]+$/g, "");
+  function pathStrip(s) {
+    let t = String(s == null ? "" : s);
+    const n = (t.match(/>/g) || []).length;
+    if (n >= 3 || (n >= 2 && /폴더|드라이브|경로|자료실|공유|\\/.test(t))) t = t.replace(/(?:<[^<>\n]{1,40}>\s*)?(?:[^<>\n.:;]{1,40}?\s*>\s*){2,}[^<>\n,.;]{0,40}/g, " ");
+    return t.replace(/(?:[A-Za-z]:\\|\\\\)[^\s,]*/g, " ");
+  }
+  const PRAC = /읽기\s*전용|다른\s*이름으로\s*저장|(?:연두|노란|노랑|초록|녹|빨간|빨강|주황|파란|파랑|분홍|하늘|보라|회)색\s*(?:으로|로)?\s*(?:변경|표시|칠|음영|바꿔|바꾸)|(?:아래|하기|상기|첨부)\s*(?:의\s*)?(?:경로|링크|주소|url)|경로(?:를|에서|에|로)?\s*(?:확인|참고|참조|따라|들어|접속)|(?:링크|url)(?:를|을)?\s*(?:클릭|눌러|참고)|(?:참고|참조|숙지)\s*(?:하시기\s*바|하여\s*주시|해\s*주시|바람|바랍|부탁|요망)|문의\s*(?:사항|하시|바람|바랍|주시|처)|수신처|수신자|(?:폴더|드라이브)(?:에|에서|로)\s*(?:저장|업로드|올려)/i;
+  const NAME_SRC = "[가-힣]{2,4}\\s*(?:프로|파트장|팀장|과장|차장|부장|대리|주임|사원|매니저|본부장|상무|전무|실장|센터장|지점장|소장|책임|선임|수석)님?|(?:프로|파트장|팀장|과장|차장|부장|대리|주임|매니저)님?\\s+[가-힣]{2,4}(?=[\\s,·]|$)";
+  const NAME_1 = new RegExp(NAME_SRC), NAME_G = new RegExp(NAME_SRC, "g");
+  /* 사람 이름 · 직함을 빼면 남는 말이 거의 없는 줄(예: '시정조치1, 3 홍길동 프로, 김철수 파트장님') */
+  const nameOnly = (x) => NAME_1.test(x) && (String(x).replace(NAME_G, " ").match(/[가-힣A-Za-z]/g) || []).length < 6;
+  const ASK_END = /\s*(?:(?:하여|해)\s*주시기\s*바(?:람|랍니다)|하시기\s*바(?:람|랍니다)|요망|바람|바랍니다|부탁(?:드림|드립니다)?|필요(?:함|합니다)?)$/;
+  function bossEnd(x, done) {
+    if (!ASK_END.test(x)) return x;
+    const t = x.replace(ASK_END, "").replace(/([가-힣])에\s+철저$/, "$1 철저").replace(/([가-힣])[을를]\s+(완료|제출|작성|반영|시행|실시|점검|확인|보고|조치|개선|검토|회신|공유|전달|교육|설치|변경|등록|준비)$/, "$1 $2").replace(/[\s,]+$/, "");
+    return t.length < 2 ? x : done ? t : t + " 예정";
+  }
+  const dupT = (x, tks) => { const q = squash(x); return q.length >= 3 && tks.some(tk => tk && (q === tk || tk.indexOf(q) >= 0 || (q.indexOf(tk) >= 0 && q.length - tk.length <= 4))); };
+  /* 세부 줄에 규칙 적용 — 자동 항목(o.auto)은 '주요 내용' 묶음(메모 · 공문에서 뽑은 요점)까지, 고친 · 직접 넣은 글은 깨진 기호만 지운다. 저장한 자료는 그대로 */
+  function bossD(d, o) {
+    const src = String(d == null ? "" : d);
+    if (!src) return src;
+    const tks = [squash(o.t), squash(o.t0)];
+    const done = o.c === "prev" && /^(done|res|cancel)$/.test(o.st || "");
+    const pt = (v) => {
+      const y = junk(pathStrip(v));
+      if (!y || !/[가-힣A-Za-z]{2}/.test(y) || PRAC.test(y) || nameOnly(y) || dupT(y, tks)) return "";
+      return bossEnd(tighten(y), done);
+    };
+    const out = [];
+    let sum = -1;
+    src.split("\n").forEach(raw => {
+      const m = /^(\s*)([\s\S]*)$/.exec(raw), ind = m[1], body = m[2];
+      if (!body.trim()) { out.push(raw); return; }
+      if (!o.auto) { const y = junk(body); if (y) out.push(ind + y); return; }
+      const h = /^□\s*\(주요 내용\)\s*(?:[:：]\s*([\s\S]*))?$/.exec(body.trim());
+      if (h) {
+        if (h[1] != null) { sum = -1; const v = pt(h[1]); if (v) out.push(ind + "□ (주요 내용): " + v); return; }
+        sum = out.length; out.push(ind + "□ (주요 내용)"); return;
+      }
+      if (sum >= 0 && /^○/.test(body.trim())) { const v = pt(body.trim().replace(/^○\s*/, "")); if (v) out.push(ind + "○ " + v); return; }
+      if (/^□/.test(body.trim())) sum = -1;
+      const y = junk(pathStrip(body));
+      if (y && !/^□\s*\([^)]*\)\s*[:：]?$/.test(y)) out.push(ind + y);
+    });
+    /* 머리 줄만 남은 '주요 내용'은 빼고, 요점이 하나만 남으면 한 줄로 */
+    for (let i = out.length - 1; i >= 0; i--) {
+      const hm = /^(\s*)□ \(주요 내용\)$/.exec(out[i]);
+      if (!hm) continue;
+      let j = i + 1;
+      while (j < out.length && /^\s*○ /.test(out[j])) j++;
+      if (j === i + 1) out.splice(i, 1);
+      else if (j === i + 2) out.splice(i, 2, hm[1] + "□ (주요 내용): " + out[i + 1].trim().replace(/^○\s*/, ""));
+    }
+    return out.join("\n");
+  }
   /* 한 줄 → 요점 조각. 문장 끝(…다. · …함.)에서 나누고, 줄바꿈 없이 붙어 온 글(메일 · 공문 붙여 넣기)은
      번호(1. · 가.) · 글머리(▶ · • · ※ · ' - ') · 'OO : ' 이름표 앞에서 더 나눈다. 짧은 머리말 + 첫 번호 줄은 '머리말: 내용' 한 조각으로.
      제목을 되풀이한 앞머리('제목: <제목>')는 뺀다 */
@@ -315,7 +377,7 @@
     const out = [];
     let acc = "";
     const open = (t) => (t.match(/\(/g) || []).length - (t.match(/\)/g) || []).length;
-    String(scrub(raw || "")).split(/\n+/).map(clean).filter(Boolean).forEach(l => {
+    String(scrub(raw || "")).split(/\n+/).map(l => junk(pathStrip(l))).filter(Boolean).forEach(l => {
       acc = acc ? acc + " " + l : l;
       if (open(acc) <= 0 || acc.length > 400) { out.push(acc); acc = ""; }
     });
@@ -330,7 +392,7 @@
       ptPieces(line, b.t0).forEach(x0 => {
         if (out.length >= n) return;
         const x = clean(x0);
-        if (!x || x.length < 4 || SUM_SKIP.test(x) || SUM_LABEL.test(x) || !/[가-힣A-Za-z]{2}/.test(x)) return;
+        if (!x || x.length < 4 || SUM_SKIP.test(x) || SUM_LABEL.test(x) || !/[가-힣A-Za-z]{2}/.test(x) || PRAC.test(x) || nameOnly(x) || dupT(x, [squash(b.t0)])) return;
         const t = shortPt(x), q = squash(t.replace(/…$/, ""));
         if (q.length < 3 || have.indexOf(q) >= 0 || out.some(y => squash(y) === squash(t))) return;
         out.push(t);
@@ -857,15 +919,17 @@
       let sel = o.sel === 1 || o.sel === -1 ? o.sel : 0;
       if (o.c === "off" && !sel) sel = -1;
       const cat = okSec(o.c) ? o.c : pl && okSec(pl.c) ? pl.c : a.c0 === "off" ? "etc" : a.c0;
-      const s = okSt(o.s) ? o.s : "";
-      items.push({ key: a.key, auto: true, base: a, c: cat, t: typeof o.t === "string" ? o.t : pl && pl.t ? pl.t : a.t0, d: typeof o.d === "string" ? unclip(o.d, a) : a.d0,
-        o: num(o.o), seq: i, ed: typeof o.t === "string" || typeof o.d === "string", s, st: s === "none" ? "" : s || a.st0, sel,
+      const s = okSt(o.s) ? o.s : "", st = s === "none" ? "" : s || a.st0;
+      const t = typeof o.t === "string" ? o.t : pl && pl.t ? pl.t : a.t0;
+      const dAuto = bossD(a.d0, { auto: true, t, t0: a.t0, c, st });
+      items.push({ key: a.key, auto: true, base: a, c: cat, t, d: typeof o.d === "string" ? bossD(unclip(o.d, a), { auto: false }) : dAuto, dAuto,
+        o: num(o.o), seq: i, ed: typeof o.t === "string" || typeof o.d === "string", s, st, sel,
         img: picList(o.img), viz: vizOf(o.viz, a.viz, at), vzRaw: o.viz, score: a.score, inhOv, plan: pl, dOwn });
     });
     const manual = (m, i, virt) => {
       if (!isObj(m) || !m.id || !okSec(m.c)) return;
       const s = okSt(m.s) ? m.s : "";
-      items.push({ key: "m:" + m.id, id: m.id, auto: false, base: null, c: m.c, t: String(m.t || ""), d: unclip(String(m.d || "")), o: num(m.o), seq: 1e4 + i, ed: false,
+      items.push({ key: "m:" + m.id, id: m.id, auto: false, base: null, c: m.c, t: String(m.t || ""), d: bossD(unclip(String(m.d || "")), { auto: false }), o: num(m.o), seq: 1e4 + i, ed: false,
         s, st: s === "none" ? "" : s || (c === "prev" ? "done" : "plan"), sel: m.sel === -1 ? -1 : 0, img: picList(m.img), viz: vizOf(m.viz, null, at), vzRaw: m.viz, score: 1000, virt: !!virt });
     };
     src.add.forEach((m, i) => manual(m, i, false));
@@ -1012,7 +1076,7 @@
         if (o.c === "off") { delete o.c; if (o.sel == null) o.sel = -1; }
         if (p.c !== undefined && okSec(p.c)) { if (p.c === b.c0 || (b.c0 === "off" && p.c === "etc")) delete o.c; else o.c = p.c; }
         if (p.t !== undefined) { if (p.t === b.t0) delete o.t; else o.t = p.t; }
-        if (p.d !== undefined) { if (p.d === b.d0) delete o.d; else o.d = p.d; }
+        if (p.d !== undefined) { if (p.d === b.d0 || (typeof it.dAuto === "string" && p.d === it.dAuto)) delete o.d; else o.d = p.d; }
         if (p.restore) { delete o.t; delete o.d; }
         if (p.s !== undefined) { if (okSt(p.s)) o.s = p.s; else delete o.s; }
         if (p.sel !== undefined) { if (p.sel === 1 || p.sel === -1) o.sel = p.sel; else delete o.sel; }
@@ -1770,14 +1834,14 @@
     offline: "인터넷 연결을 확인해 주세요.", no_key: "AI 설정이 없습니다(시스템관리자).", ai_format: "AI 답을 읽지 못했습니다. 다시 시도해 주세요."
   };
   const aiErrText = (e) => AI_ERR[e && e.code] || "AI 답을 받지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
-  async function aiCall(items) {
+  async function aiCall(items, merge) {
     const A = window.SemisSync && SemisSync.auth;
     const tok = A && A.token ? A.token() : "", url = window.SemisSync && SemisSync.FN_ARGO;
     const fail = (c) => { const e = new Error(c); e.code = c; return e; };
     if (!tok) throw fail("auth");
     if (!url || typeof fetch === "undefined") throw fail("offline");
     let res, d = null;
-    try { res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-semis-token": tok }, body: JSON.stringify({ mode: "weekly", items }) }); }
+    try { res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-semis-token": tok }, body: JSON.stringify(merge ? { mode: "weekly", items, merge: true } : { mode: "weekly", items }) }); }
     catch (e) { throw fail("offline"); }
     try { d = await res.json(); } catch (e) { d = null; }
     if (!res.ok || !d || d.ok !== true || !Array.isArray(d.items)) throw fail((d && d.error) || "http");
@@ -1874,6 +1938,105 @@
     const rep = report(wk), it = findItem(rep[c], key);
     if (!it) return;
     await polishRun([{ c, it }]);
+  }
+  /* ── 항목 합치기 — 같은 칸에서 2건 이상 골라 한 항목으로. AI가 제목 · 세부 줄을 자연스럽게 하나로 묶고(본부장 보고 말투),
+     AI를 쓸 수 없으면 규칙으로 이어 붙인다(일시 · 기한은 한 줄에 모음). 합친 항목은 직접 넣은 항목, 원래 항목은 보고서에서 뺀다(되돌리기) ── */
+  const MERGE_MAX = 6;
+  function mergeForm() {
+    if (!canW(wk) || aiBusy) return;
+    const rep = report(wk);
+    const groups = COLS.map(cc => ({ c: cc.id, label: cc.short, items: [].concat(...rep[cc.id].secs.map(s => s.items)) })).filter(g => g.items.length);
+    if (!groups.some(g => g.items.length >= 2)) { toast("한 칸에 보고서 항목이 2건 이상 있어야 합칠 수 있습니다."); return; }
+    openModal(`<h3>항목 합치기</h3>
+      <div class="wk-mg">${groups.map(g => `<div class="wk-mg-col"><div class="wk-mg-h">${esc(g.label)}</div>${g.items.map(it => `<label class="wk-mg-it"><input type="checkbox" data-wmg="${esc(g.c + "|" + it.key)}"><span class="wk-mg-sec">${esc(SECS.find(x => x.id === it.c).label)}</span><span class="wk-mg-t">${esc(clean(it.t))}</span></label>`).join("")}</div>`).join("")}</div>
+      <p class="cell-sub wk-mg-note">같은 칸에서 ${MERGE_MAX}건까지 고릅니다. 합친 항목을 보고서에 넣고 원래 항목은 뺍니다.</p>
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="cancel">취소</button><button type="button" class="btn btn-primary" data-act="ok" disabled>합치기</button></div>`, { sticky: true });
+    const box = $("#modal-box"), okb = $("[data-act=ok]", box);
+    const picked = () => $$("[data-wmg]", box).filter(x => x.checked).map(x => x.dataset.wmg);
+    const colOf = (k) => k.slice(0, k.indexOf("|"));
+    const sync = () => {
+      const p = picked(), c = p.length ? colOf(p[0]) : "";
+      $$("[data-wmg]", box).forEach(x => { x.disabled = !x.checked && ((!!c && colOf(x.dataset.wmg) !== c) || p.length >= MERGE_MAX); });
+      okb.disabled = p.length < 2;
+      okb.textContent = p.length >= 2 ? p.length + "건 합치기" : "합치기";
+    };
+    $$("[data-wmg]", box).forEach(x => { x.onchange = sync; });
+    $("[data-act=cancel]", box).onclick = closeModal;
+    okb.onclick = () => {
+      const p = picked();
+      if (p.length < 2) return;
+      closeModal();
+      mergeRun(colOf(p[0]), p.map(k => k.slice(k.indexOf("|") + 1)));
+    };
+  }
+  /* 규칙으로 합치기 — 제목은 이어 쓰고(길면 '외 n건'), 같은 이름표 줄(일시 · 기한 · 장소 …)은 값을 한 줄에 모으고, 나머지 줄은 겹치지 않게 차례로 */
+  function mergeRule(its) {
+    const ts = its.map(x => clean(x.t));
+    const t = ts.join(" · ").length <= 40 ? ts.join(" · ") : ts[0] + " 외 " + (ts.length - 1) + "건";
+    const out = [], lab = {}, seen = new Set();
+    its.forEach(it => detailLines(it.d).map(x => x.trim()).filter(Boolean).forEach(l => {
+      const m = /^□ \(([^)]+)\)\s*[:：]\s*(.+)$/.exec(l);
+      if (m && m[1] !== "주요 내용") {
+        if (lab[m[1]] == null) { lab[m[1]] = out.length; out.push({ lb: m[1], vs: [m[2]] }); }
+        else if (out[lab[m[1]]].vs.indexOf(m[2]) < 0) out[lab[m[1]]].vs.push(m[2]);
+        return;
+      }
+      const q = squash(l);
+      if (seen.has(q)) return;
+      seen.add(q); out.push({ x: l });
+    }));
+    return { t, d: out.map(o => (o.lb ? "□ (" + o.lb + "): " + o.vs.join(" · ") : o.x)).join("\n") };
+  }
+  async function mergeRun(c, keys) {
+    const w = wk, v = report(w)[c];
+    const its = keys.map(k => findItem(v, k)).filter(Boolean);
+    if (its.length < 2 || aiBusy) return;
+    aiBusy = true;
+    toast("AI가 " + its.length + "개 항목을 하나로 합치는 중입니다…");
+    let next = null, why = "";
+    try {
+      const payload = [], budget = { n: 0 };
+      for (const it of its) payload.push(await aiPayload(it, c, budget));
+      const ans = await aiCall(payload, true);
+      /* 답이 여러 건이면 합치기를 모르는 서버(옛 판) — 규칙으로 */
+      const a = ans.length === 1 ? ans[0] : null;
+      if (isObj(a)) {
+        const t = clean(scrub(a.title)).replace(/\s*\((완료|진행|예정|결과|지연|보류|연기|취소)\)\s*$/, "").slice(0, 200);
+        const ls = arrOf(a.lines).map(x => clean(scrub(x))).filter(Boolean).slice(0, 8).map(x => x.slice(0, 300));
+        if (t && ls.length) next = { t, d: ls.join("\n") };
+      }
+      if (!next) why = "AI 답을 읽지 못했습니다.";
+    } catch (e) { why = aiErrText(e); }
+    aiBusy = false;
+    mergePreview(w, c, its, next || mergeRule(its), next ? "" : why);
+  }
+  function mergePreview(w, c, its, nx, why) {
+    const sts = Array.from(new Set(its.map(x => x.st || "")));
+    openModal(`<h3>항목 합치기 — ${its.length}건</h3>
+      <div class="wk-form">
+      <div class="wk-mg-src"><b>합칠 항목</b>${its.map(x => `<span>${esc(clean(x.t))}</span>`).join("")}</div>
+      ${why ? `<p class="wk-mg-why" role="status">${icon("info", 14)}<span>${esc(why)} 규칙으로 이어 붙였습니다 — 고친 뒤 반영해 주세요.</span></p>` : ""}
+      <div class="form-row"><label>분류</label>${segHTML("cls", SECS.map(x => [x.id, x.label]), its[0].c)}</div>
+      <div class="form-row"><label for="wk-mt">제목</label><input id="wk-mt" maxlength="200" autocomplete="off" value="${esc(nx.t)}"></div>
+      <div class="form-row"><label for="wk-md">세부 내용</label><textarea id="wk-md" rows="8" maxlength="3000">${esc(nx.d)}</textarea></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="cancel">취소</button><button type="button" class="btn btn-primary" data-act="ok">합쳐서 넣기</button></div>`, { sticky: true });
+    const box = $("#modal-box");
+    wireSeg(box, "cls", () => {});
+    $("[data-act=cancel]", box).onclick = closeModal;
+    $("[data-act=ok]", box).onclick = () => {
+      const t = clean($("#wk-mt").value);
+      if (!t) { toast("제목을 적어 주세요.", true); $("#wk-mt").focus(); return; }
+      if (locked(w)) { closeModal(); return; }
+      const all = isObj(D()[KEY]) ? D()[KEY] : null, before = all && isObj(all[w]) ? clone(all[w]) : null;
+      const id = addItem(w, c, { c: segVal(box, "cls") || its[0].c, t, d: $("#wk-md").value.replace(/\s+$/, ""), s: sts.length === 1 && sts[0] ? sts[0] : undefined });
+      if (!id) { closeModal(); return; }
+      its.forEach(it => setItem(w, c, it.key, { sel: -1 }));
+      closeModal();
+      toast("합쳤습니다 — 원래 항목은 보고서에서 뺐습니다.", false, { label: "되돌리기", run: () => { const a = D()[KEY]; if (before) a[w] = before; else Reflect.deleteProperty(a, w); SeMIS.save(); SeMIS.renderView(); } });
+      SeMIS.renderView();
+    };
+    setTimeout(() => { const i = $("#wk-mt"); if (i) i.focus(); }, 30);
   }
   async function polishRun(list) {
     aiBusy = true;
@@ -2005,8 +2168,8 @@
     const shown = rows.filter(offHit).length;
     return `<section class="card" id="wk-off"><h2 class="card-title"><span class="ct-t">보고서에 넣지 않은 항목</span><span class="dc-meta" id="wk-ocnt">${shown === rows.length ? rows.length + "건" : shown + " / " + rows.length + "건"}</span></h2>
       <div class="wk-otools">${ui.search("wk-oq", "항목 · 일시 · 사유 검색", offF.q)}
-        <div class="sx-types" role="group" aria-label="분야">${chip("cat", "", "전체 분야", rows.length)}${cats.map(x => chip("cat", x.id, x.label, cnt("cat", x.id), x.tone)).join("")}</div>
-        <div class="sx-types" role="group" aria-label="사유">${chip("why", "", "모든 사유", rows.length)}${whys.map(x => chip("why", x.id, x.label, cnt("why", x.id))).join("")}</div></div>
+        <div class="sx-types" role="group" aria-label="분야"><span class="wk-ofl">분야</span>${chip("cat", "", "전체", rows.length)}${cats.map(x => chip("cat", x.id, x.label, cnt("cat", x.id), x.tone)).join("")}</div>
+        <div class="sx-types" role="group" aria-label="사유"><span class="wk-ofl">사유</span>${chip("why", "", "전체", rows.length)}${whys.map(x => chip("why", x.id, x.label, cnt("why", x.id))).join("")}</div></div>
       <div class="table-wrap"><table class="tbl wk-otbl"><thead><tr><th>분야</th><th>칸</th><th>일시</th><th>항목</th><th>사유</th></tr></thead><tbody>
       ${rows.map(r => { const ct = OFF_CAT.find(x => x.id === r.cat), it = r.it;
         return `<tr data-wki="${esc(r.c.id + "|" + it.key)}" data-wkcat="${r.cat}" data-wkwhy="${r.why}" class="wk-or wk-oc-${ct.tone}${canW ? " wk-orow" : ""}"${offHit(r) ? "" : " hidden"}><td><span class="wk-ocat">${esc(ct.label)}</span></td><td>${esc(r.c.short)}</td><td>${esc(it.base ? it.base.when : "")}</td><td data-role="title">${canW ? `<span class="wk-otl"><span>${esc(clean(it.t))}</span>${incBtns(r.c.id, it, true)}</span>` : esc(clean(it.t))}</td><td><span class="wk-owhy">${esc(it.out || "")}</span></td></tr>`; }).join("")}
@@ -2028,7 +2191,7 @@
     qi.oninput = () => { offF.q = qi.value.trim(); apply(); };
     $$("[data-wkof]", sec).forEach(b => b.onclick = () => { const [k, id] = b.dataset.wkof.split("|"); offF[k] = offF[k] === id ? "" : id; apply(); });
   }
-  function barHTML(rep) {
+  function barHTML(rep, canE) {
     const nw = nowWeek(), r = recOf(wk), st = rep ? rep.stage : stageOf(wk), today = todayISO();
     /* 지금 쓰는 보고를 볼 때 — 아직 보고 전인 지난 보고(보고일이 안 지남)로 가는 길 */
     const pw = addDays(nw, -7), wait = scr === "rep" && wk === nw && !locked(pw) && today <= dueOf(pw);
@@ -2044,6 +2207,8 @@
         <b class="wk-range">${esc(dotYMD(dueOf(wk)))}(${WD[dowOf(dueOf(wk))]}) 보고</b>
         <button type="button" class="icon-btn" id="wk-next" aria-label="다음 보고" data-hint="다음 보고">${icon("chevron", 18)}</button>
       </div><span class="wk-basis">기준일 <b>${esc(mdwDot(basisOf(wk)))}</b></span>${stg}
+      ${canE && st === "fix" ? `<span class="wk-stact"><button type="button" class="btn btn-ghost btn-sm" id="wk-close">${icon("lock", 15)}<span>보고 마감</span></button><button type="button" class="btn btn-ghost btn-sm" id="wk-refix" data-hint="기준일에 고정한 자료를 버리고 지금 일정 · 기록으로 다시 고정">${icon("refresh", 15)}<span>자료 다시 가져오기</span></button></span>` : ""}
+      ${canE && st === "done" ? `<span class="wk-stact"><button type="button" class="btn btn-ghost btn-sm" id="wk-reopen">${icon("edit", 15)}<span>다시 열기</span></button></span>` : ""}
       ${wk !== nw ? '<button type="button" class="link-btn" id="wk-today">지금 쓰는 보고</button>' : ""}
       ${wait ? `<button type="button" class="link-btn" id="wk-wait" data-hint="기준일이 지나 보고를 기다리는 지난 보고서">${esc(mdwDot(dueOf(pw)))} 보고분</button>` : ""}
       ${rep && rep.over ? `<span class="wk-over" role="status">${icon("alert", 14)}<span>A4 한 장을 넘습니다 — 꼭 넣은 항목을 줄여 주세요</span></span>` : ""}</div>`;
@@ -2139,15 +2304,16 @@
     const st = rep.stage;
     const meta = r && r.at ? "저장 " + stamp(r.at) + (r.by ? " · " + r.by : "") : st === "draft" ? "초안" : "";
     const edited = !!(r && (colOwn(r, "prev") || colOwn(r, "cur")));
+    /* 머리 단추 = 쓰기(항목 추가 · 합치기 · AI 다듬기) | 내보내기(엑셀 · 인쇄). 고정 · 마감 단추는 보고 단계 표시 옆(barHTML) */
     root.innerHTML = ui.head({ title: TITLE, meta, actions:
-        `<button type="button" class="btn btn-primary" id="wk-xlsx">${icon("down", 16)}<span>엑셀 내려받기</span></button>`
+        (cw ? `<button type="button" class="btn btn-ghost btn-sm" id="wk-add">${icon("plus", 16)}<span>항목 추가</span></button>` : "")
+        + (cw ? `<button type="button" class="btn btn-ghost btn-sm" id="wk-merge">${icon("merge", 16)}<span>항목 합치기</span></button>` : "")
         + (cw ? `<button type="button" class="btn btn-ghost btn-sm" id="wk-ai">${icon("edit", 16)}<span>AI 다듬기</span></button>` : "")
-        + (cw ? `<button type="button" class="btn btn-ghost btn-sm" id="wk-add">${icon("plus", 16)}<span>항목 추가</span></button>` : "")
         + (cw && edited ? `<button type="button" class="btn btn-ghost btn-sm ph-rare" id="wk-reset">${icon("refresh", 16)}<span>초안으로 되돌리기</span></button>` : "")
-        + (canE && st === "fix" ? `<button type="button" class="btn btn-ghost btn-sm ph-rare" id="wk-refix">${icon("refresh", 16)}<span>자료 다시 가져오기</span></button><button type="button" class="btn btn-ghost btn-sm ph-rare" id="wk-close">${icon("lock", 16)}<span>보고 마감</span></button>` : "")
-        + (canE && st === "done" ? `<button type="button" class="btn btn-ghost btn-sm ph-rare" id="wk-reopen">${icon("edit", 16)}<span>다시 열기</span></button>` : "")
+        + (cw ? '<span class="wk-hsep" aria-hidden="true"></span>' : "")
+        + `<button type="button" class="btn btn-primary" id="wk-xlsx">${icon("down", 16)}<span>엑셀 내려받기</span></button>`
         + `<button type="button" class="btn btn-ghost btn-sm no-print" data-print-btn="1" id="wk-print">${icon("print", 17)}<span>인쇄</span></button>` })
-      + barHTML(rep) + sheetHTML(rep, cw) + outHTML(rep, cw);
+      + barHTML(rep, canE) + sheetHTML(rep, cw) + outHTML(rep, cw);
     wire(root, cw);
     wireOff(root, rep);
     kick(root);
@@ -2162,6 +2328,7 @@
     $("#wk-print", root).onclick = () => printDoc(reportHTML(wk));
     const ab = $("#wk-ai", root); if (ab) ab.onclick = polishAll;
     const ad = $("#wk-add", root); if (ad) ad.onclick = () => addForm();
+    const mg = $("#wk-merge", root); if (mg) mg.onclick = mergeForm;
     const rs = $("#wk-reset", root); if (rs) rs.onclick = resetWeek;
     const rf = $("#wk-refix", root); if (rf) rf.onclick = refixAsk;
     const cl = $("#wk-close", root); if (cl) cl.onclick = closeAsk;
@@ -2576,7 +2743,7 @@
     SECS, COLS, ST, KF_COLS, WRAP, MAX_ITEMS, PAGE_ROWS, FIG_ROWS,
     weekOf, rangeOf, occs, autoItems, classify, memoOf, ptPieces, whenText, splitPlace, tidyTitle, tkey, htmlBits, sentence, scrub,
     colView, colSrc, report, figsOf, setItem, addItem, delItem, placeAt, mutate,
-    stdLine, detailLines, textW, wrap, colLines, sheetRows, bookParts, xlsxBytes, fileName, reportHTML, hdrText, vizSVG, vizDims, vzFold, figRows, cellText, fitDoc, gaejo, tighten, shortPt, unclip, memoPts, sumBlock, aiNeed, polishOne, cleanViz, vizOf, vizAs,
+    stdLine, detailLines, textW, wrap, colLines, sheetRows, bookParts, xlsxBytes, fileName, reportHTML, hdrText, vizSVG, vizDims, vzFold, figRows, cellText, fitDoc, gaejo, tighten, shortPt, unclip, bossD, mergeRule, mergeForm, pathStrip, junk, memoPts, sumBlock, aiNeed, polishOne, cleanViz, vizOf, vizAs,
     editForm, addForm, exportXlsx, polishAll, polishItems, aiPayload, aiClean, aiCall,
     argoRows, argoPrep, argoRun,
     basisOf, dueOf, nowWeek, stageOf, locked, planOf, spanOf, fixWeek, closeWeek, reopenWeek, refile, autoKeep, shelfRows, storeXlsx,
