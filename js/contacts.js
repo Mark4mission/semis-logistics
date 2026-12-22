@@ -14,6 +14,7 @@
        type "emails":    rows { id, name, email }
        flows: [{ id, title, short, ver, steps, memo, fileUrl, fileName, imgUrl, thumbUrl, imgName, fileHash?, rows: [{ id, grp, role, office, mobile, note }] }]
        trash?: [{ path, at, n? }] — 지울 옛 체계도 파일(시스템관리자 세션이 지움)
+       xlsx?: { url, name, size, at, by } — '엑셀로 내려받기' 칩이 내려 주는 비상연락망 엑셀(바꾸면 옛 파일은 지울 목록으로)
      체계도 원본 PPT 는 문서함(SeMIS.data.docs — mod contacts · grp flow-src · ser 'flow-src:<체계도 id>') */
   const C = () => (D().contacts && Array.isArray(D().contacts.sections) ? D().contacts : { sections: [] });
   const secs = () => C().sections;
@@ -1060,6 +1061,58 @@
   });
   if (window.SemisDocs) SemisDocs.define(SRC_MOD, [{ id: SRC_GRP, label: "PPT 원본", short: "PPT 원본", aka: "보고 체계도 원본 파워포인트 비상연락망" }]);
 
+  /* ── 비상연락망 엑셀 — 머리말 · 비상 · 연락 허브 홈 '엑셀로 내려받기' 칩, 올리기 · 바꾸기는 편집 권한(안전보안파트 이상).
+     연락처 파일이라 contacts 폴더(열람 = 이 화면 열람 등급)에 두고, 바꾸면 옛 파일은 지운다(연락망은 최신판만) ── */
+  const XL_RE = /\.(xlsx|xls)$/i;
+  const xlFile = () => { const x = D().contacts && D().contacts.xlsx; return x && typeof x === "object" && x.url ? x : null; };
+  const xlDate = (iso) => String(iso || "").slice(2, 10).replace(/-/g, ".");
+  function xlChipHTML() {
+    const x = xlFile();
+    if (!x) return "";
+    const hint = (x.name || "비상연락망.xlsx") + (x.at ? " · " + xlDate(x.at) + " 올림" : "");
+    return `<button type="button" class="btn btn-ghost btn-sm xl-chip" data-ct-xl data-keep data-hint="${esc(hint)}">${SeMIS.icon("down", 15)}<span>엑셀로 내려받기</span>` +
+      (x.at ? `<small class="xl-chip-d mono" aria-hidden="true">${esc(xlDate(x.at))}</small>` : "") + "</button>";
+  }
+  function xlDownload() {
+    const x = xlFile();
+    if (!x) return;
+    if (window.SemisFiles && SemisFiles.download) SemisFiles.download(x.url, x.name || "비상연락망.xlsx");
+    else window.open(x.url, "_blank", "noopener");
+  }
+  function xlWire(root) { $$("[data-ct-xl]", root || document).forEach(b => b.onclick = (ev) => { ev.preventDefault(); xlDownload(); }); }
+  async function xlReplace(file) {
+    if (!SeMIS.canEdit() || !file) return null;
+    if (!XL_RE.test(file.name || "")) { toast("엑셀 파일(.xlsx · .xls)만 올릴 수 있습니다.", true); return null; }
+    if (file.size > FILE_MAX) { toast(file.name + ": 25MB를 초과합니다.", true); return null; }
+    if (!window.SemisSync || !SemisSync.uploadFile) { toast("오프라인에서는 올릴 수 없습니다.", true); return null; }
+    const ct = D().contacts;
+    if (!ct) return null;
+    toast("업로드 중: " + file.name);
+    let up;
+    try { up = await SemisSync.uploadFile(file, "contacts"); }
+    catch (e) { toast("업로드 실패 — 네트워크를 확인하세요.", true); return null; }
+    const old = xlFile();
+    ct.xlsx = { url: up.url, name: file.name, size: file.size || 0, at: new Date().toISOString(), by: nowName() };
+    if (old && old.url !== up.url) trashFiles([old.url]);
+    SeMIS.save();
+    SeMIS.renderView();
+    toast("비상연락망 엑셀을 " + (old ? "바꿨습니다: " : "올렸습니다: ") + file.name);
+    return ct.xlsx;
+  }
+  function xlPick() {
+    if (!SeMIS.canEdit()) return;
+    const inp = document.createElement("input");
+    inp.type = "file"; inp.accept = ".xlsx,.xls";
+    inp.onchange = () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      const old = xlFile();
+      if (old) SeMIS.confirmModal("지금 파일(" + (old.name || "엑셀") + ")을 " + f.name + " 로 바꿉니다. 옛 파일은 지웁니다.", () => xlReplace(f));
+      else xlReplace(f);
+    };
+    inp.click();
+  }
+
   /* ── 모듈 렌더 ── */
   SeMIS.registerModule("contacts", {
     title: "비상연락망 · 보고체계",
@@ -1071,6 +1124,8 @@
           <span class="spacer"></span>
           ${canWrite ? '<button class="btn btn-ghost btn-sm ph-rare" id="ct-addflow">' + SeMIS.icon("plus", 16) + '<span>체계도 추가</span></button>' : ""}
           ${canWrite && secs().length ? '<button class="btn btn-ghost btn-sm ph-rare" id="ct-addsec">' + SeMIS.icon("plus", 16) + '<span>섹션 추가</span></button>' : ""}
+          ${canWrite ? '<button class="btn btn-ghost btn-sm ph-rare" id="ct-xlup">' + SeMIS.icon("up", 16) + '<span>' + (xlFile() ? "비상연락망 엑셀 바꾸기" : "비상연락망 엑셀 올리기") + '</span></button>' : ""}
+          ${xlChipHTML()}
           <div class="page-desc">화물터미널 안전·보안 사건 발생 시 보고 절차 · 유관기관 비상 연락처</div>
         </div>
         <div class="ct-hero">
@@ -1090,6 +1145,9 @@
         wireBody(canWrite);
       };
       wireBody(canWrite);
+      xlWire(root);
+      const xlUp = $("#ct-xlup");
+      if (xlUp) xlUp.onclick = xlPick;
       sweep();
     }
   });
@@ -1117,6 +1175,7 @@
     telHref, smsHref, isMobile, matches, rowText,
     sections: secs, editSection,
     flows, editFlow, openViewer, closeViewer, selectFlowTab, groupRows, trashFiles, sweep, mergeNums, srcDocs,
+    xlFile, xlChipHTML, xlWire, xlReplace, xlDownload,
     getFlowTab: () => flowTab, FLOW_DEFS,
     getQuery: () => query, setQuery: (q) => { query = String(q || ""); },
     setFlowTab: (id) => { flowTab = String(id || ""); }

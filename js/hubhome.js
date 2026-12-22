@@ -111,6 +111,10 @@
   /* ── 현황 카드 — 허브별 등록. { id, title, ok(), html(), mount(box), go: { label, route } } ── */
   const CARDS = {};
   function registerCard(hubId, c) { if (hubId && c && c.id) (CARDS[hubId] = CARDS[hubId] || []).push(c); }
+  /* 허브 홈 맨 위(찾기 칸 옆) 작은 단추 — { id, ok(), html(), wire(root) } */
+  const ACTIONS = {};
+  function registerAction(hubId, a) { if (hubId && a && a.id) (ACTIONS[hubId] = ACTIONS[hubId] || []).push(a); }
+  function actionsOf(hubId) { return (ACTIONS[hubId] || []).filter(a => { try { return !a.ok || !!a.ok(); } catch (e) { return false; } }); }
   const cardsOf = (hubId) => (CARDS[hubId] || []).filter(c => { try { return !c.ok || c.ok(); } catch (e) { return false; } }).slice(0, MAX_CARDS);
   const canGo = (route) => { const mn = SeMIS.menuOfRoute(route); return !!mn && SeMIS.navVisible(mn); };
 
@@ -228,10 +232,13 @@
     const cs = cardsOf(hubId);
     if (hubFind.hub !== hubId) { hubFind.hub = hubId; hubFind.open = {}; }
     const canFind = !!window.SemisSearch && tiles.some(t => t.route);
+    const acts = actionsOf(hubId);
+    const actHTML = acts.map(a => { try { return a.html() || ""; } catch (e) { return ""; } }).join("");
     root.innerHTML = ui.head({ title: g ? g.label : "허브", meta: tiles.length + "개 화면" }) +
       (canFind ? `<section class="card hh-find" role="search" aria-label="${esc((g ? g.label : "허브") + "에서 찾기")}">
-        <div class="hh-fbar">${ui.search("hh-q", (g ? g.label : "이 허브") + " 전체에서 찾기", HQ[hubId] || "")}</div>
-        <div class="hh-fres" data-hh-res aria-live="polite"></div></section>` : "") +
+        <div class="hh-fbar">${ui.search("hh-q", (g ? g.label : "이 허브") + " 전체에서 찾기", HQ[hubId] || "")}${actHTML ? `<div class="hh-acts">${actHTML}</div>` : ""}</div>
+        <div class="hh-fres" data-hh-res aria-live="polite"></div></section>`
+        : actHTML ? `<div class="hh-acts hh-acts-solo">${actHTML}</div>` : "") +
       `<section class="card hh-card" aria-label="바로가기"><h2 class="card-title"><span class="ct-t">바로가기</span></h2>
         ${tiles.length ? `<div class="hh-grid">${tiles.map(tileHTML).join("")}</div>` : ui.empty("이 허브에서 볼 수 있는 화면이 없습니다.")}</section>` +
       cs.map(c => {
@@ -245,6 +252,7 @@
       }).join("");
     $$("[data-hh-go]", root).forEach(b => b.onclick = () => SeMIS.navigate(b.dataset.hhGo));
     if (canFind) wireFind(root, hubId);
+    acts.forEach(a => { try { if (a.wire) a.wire(root); } catch (e) { /* 단추 하나가 실패해도 화면은 그대로 */ } });
     cs.forEach(c => {
       const box = root.querySelector('[data-hc="' + c.id + '"]');
       if (box && c.mount) { try { c.mount(box); } catch (e) { /* 카드 하나가 실패해도 화면은 그대로 */ } }
@@ -302,6 +310,13 @@
     }
     return out.filter(x => x.at).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 6);
   }
+  /* 비상연락망 엑셀 내려받기(비상연락망 화면을 볼 수 있는 계정 · 올린 파일이 있을 때) */
+  registerAction("hub-ops", {
+    id: "ct-xl",
+    ok: () => canGo("contacts") && !!(window.SemisContacts && SemisContacts.xlFile && SemisContacts.xlFile()),
+    html: () => SemisContacts.xlChipHTML(),
+    wire: (root) => SemisContacts.xlWire(root)
+  });
   registerCard("hub-ops", {
     id: "ops-recent", title: "최근 대응 · 점검",
     ok: () => canGo("serp") || canGo("threat"),
@@ -347,5 +362,5 @@
       $$("[data-hh-go]", box).forEach(b => b.onclick = () => SeMIS.navigate(b.dataset.hhGo));
     }
   });
-  window.SemisHub = { render, registerCard, tilesOf, lineOf, cardsOf, opsEvents, findIn, getQuery: (h) => HQ[h] || "", setQuery: (h, q) => { HQ[h] = String(q || ""); }, _recent: recent };
+  window.SemisHub = { render, registerCard, registerAction, actionsOf, tilesOf, lineOf, cardsOf, opsEvents, findIn, getQuery: (h) => HQ[h] || "", setQuery: (h, q) => { HQ[h] = String(q || ""); }, _recent: recent };
 })();

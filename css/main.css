@@ -7133,6 +7133,18 @@ table.bb-tbl { table-layout: fixed; }
 /* 이 허브에서 찾기(v1.97) — 결과는 화면 이름 아래 묶음, 줄 모양은 검색 패널(.sp-item)과 같게 */
 .hh-find { padding-top: 14px; padding-bottom: 14px; }
 .hh-fbar .search-field { height: 46px; padding: 0 14px; background: var(--surface); border-color: var(--border-strong); }
+/* 허브 홈 맨 위 작은 단추(비상 · 연락 = 비상연락망 엑셀 내려받기) — 찾기 칸 옆, 좁으면 아래 줄 */
+.hh-fbar:has(.hh-acts) { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hh-fbar:has(.hh-acts) .search-field { flex: 1 1 280px; min-width: 0; }
+.hh-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hh-acts-solo { margin-bottom: 12px; }
+/* 엑셀로 내려받기 칩 */
+.xl-chip { border-radius: 999px; gap: 6px; padding-left: 12px; padding-right: 14px; border-color: var(--border-strong); white-space: nowrap; }
+.xl-chip svg { color: #15803d; }
+.xl-chip-d { color: var(--text-3); font-size: max(var(--fs-min), .8rem); font-weight: 500; }
+.hh-acts .xl-chip { height: 46px; padding-left: 16px; padding-right: 18px; }
+@media screen and (max-width: 767px) { .hh-acts { width: 100%; } .hh-acts .xl-chip { flex: 1; justify-content: center; height: 42px; } }
+@media print { .xl-chip, .hh-acts { display: none !important; } }
 .hh-fbar .search-field input { font-size: 1rem; }
 .hh-fres:empty { display: none; }
 .hh-fsum { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 2px 2px; color: var(--text-2); font-size: .92rem; }
