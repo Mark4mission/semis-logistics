@@ -210,4 +210,17 @@ Deno.test("주간업무보고 AI 다듬기(mode weekly): 안전보안파트 이�
   const c = M.cleanWeekly([{ key: "a", imgs: [img] }]);
   assert(typeof c !== "string" && c.imgs.length === 1 && c.items[0].imgs === 1 && !("data" in (c.items[0] as Record<string, unknown>)));
   assert(String(((aiCalls()[0].body as Record<string, unknown>).system as Record<string, unknown>[])[0].text).includes("주요 내용"), "맨 아래 요지 지침");
+  /* 본부장 시각 지침 · 합치기(merge) — 같은 칸 2~6건 → 첫 항목 key 하나 */
+  const sys = String(((aiCalls()[0].body as Record<string, unknown>).system as Record<string, unknown>[])[0].text);
+  assert(sys.includes("본부장") && sys.includes("6하원칙") && sys.includes("[합치기]"), "본부장 · 합치기 지침");
+  ai = () => new Response(JSON.stringify({ content: [{ type: "text", text: '{"items":[{"key":"m1","title":"심사 자료 · 실행 요청","lines":["□ (기한): 12월 8일(화) · 12월 11일(금)"]},{"key":"m2","title":"남는 답","lines":["x"]}]}' }], usage: { input_tokens: 10, output_tokens: 5 } }), { status: 200 });
+  calls.length = 0;
+  r = await post({ mode: "weekly", merge: true, items: [{ key: "m1", title: "심사 자료 요청" }, { key: "m2", title: "심사 실행 요청" }] });
+  const dm = await r.json();
+  assertEquals([dm.ok, dm.items.length, dm.items[0].key, dm.items[0].title], [true, 1, "m1", "심사 자료 · 실행 요청"], "합친 답 하나(첫 key)");
+  assert(String(JSON.stringify((aiCalls()[0].body as Record<string, unknown>).messages)).includes('\\"merge\\":true'), "합치기 표시 전달");
+  r = await post({ mode: "weekly", merge: true, items: [{ key: "m1" }] });
+  assertEquals([r.status, (await r.json()).detail], [400, "merge"], "합치기는 2건부터");
+  r = await post({ mode: "weekly", merge: true, items: Array.from({ length: 7 }, (_, i) => ({ key: "k" + i })) });
+  assertEquals([r.status, (await r.json()).detail], [400, "merge"], "합치기는 6건까지");
 });

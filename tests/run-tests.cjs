@@ -13855,6 +13855,7 @@ function makeServer(opts = {}) {
       eq(snap(), before, "일정 · 할 일 · 점검 기록 · 이수율이 바뀌어도 보고서는 그대로");
       ok(/3\/4명 \(75%\)/.test(LN().d) && /4\/4명 \(100%\)/.test(W.report(WK, { live: true }).cur.items.find(x => x.key === "ln:c1").d), "이수율 75% 그대로(지금 자료는 100%)");
       go(e, "weekly");
+      ok(q(e, ".wk-bar .wk-stact #wk-close") && !q(e, ".page-head #wk-close"), "보고 마감은 단계 표시 옆(v1.135)");
       ok(q(e, ".wk-stg.wk-stg-fix") && /기준일 고정/.test(q(e, ".wk-stg").textContent) && q(e, "#wk-refix") && q(e, "#wk-close") && !q(e, "#wk-reopen") && q(e, ".wk-it.can") && q(e, "#wk-add"), "고정 단계 화면 — 문구는 고칠 수 있음");
       W.setItem(WK, "cur", "ln:c1", { d: "□ (기간): 12월 7일(월) ~ 12월 18일(금)\n□ (대상): 위험물 취급 4명" });
       eq(LN().d, "□ (기간): 12월 7일(월) ~ 12월 18일(금)\n□ (대상): 위험물 취급 4명", "고정 뒤에도 문구 고침");
@@ -13949,7 +13950,7 @@ function makeServer(opts = {}) {
       eq(W.memoPts("1. 요청 배경     가. 지점별 보안관리 실태 확인     나. 개정 매뉴얼 반영 여부 확인     다. 미흡사항 사전 식별 및 개선", { t0: "", lines: [] }, 3).join("|"),
         "요청 배경: 지점별 보안관리 실태 확인|개정 매뉴얼 반영 여부 확인|미흡사항 사전 식별 및 개선", "번호에서 나눔 · 머리말 합치기 · 띄어 쓴 '다.' 는 번호");
       eq(W.memoPts("자료 작성을 완료해 주시기 바랍니다.아래 경로를 확인해 주시기 바랍니다.  • 읽기 전용이면 다른 이름으로 저장해 주시기 바랍니다.  • 끝난 시트는 연두색으로 변경해 주시기 바랍니다.", { t0: "", lines: [] }, 3).join("|"),
-        "자료 작성을 완료 요망|아래 경로를 확인 요망|읽기 전용이면 다른 이름으로 저장 요망", "마침표 뒤 띄어쓰기 없어도 · 글머리 •");
+        "자료 작성을 완료 요망", "마침표 뒤 띄어쓰기 없어도 · 글머리 • · 실무자 지시(경로 · 읽기 전용 · 셀 색)는 뺌(v1.135)");
       eq(W.memoPts("웨비나<주요 변경 내용> - 전체: 표준 신설 3건\n - 보안: QC 프로그램 신설", { t0: "웨비나", lines: [] }, 3).join("|"), "전체: 표준 신설 3건|보안: QC 프로그램 신설", "제목 되풀이 · 괄호 머리말 빼기 · ' - ' 글머리");
       eq(W.memoPts("제목: 우편물류 센터 보안 점검 - 12.18 회원사는 12월 1일까지 회신 바랍니다. 일정 : 12월 18일 14:00 - 16:00 장소 : 우편 센터", { t0: "우편물류 센터 보안 점검", lines: [] }, 3).join("|"),
         "12.18 회원사는 12월 1일까지 회신 바람", "'제목: <제목>' 빼기 · 이름표(일정 · 장소)에서 나눠 뺌 · 시각 '14:00 - 16:00' 은 나누지 않음");
@@ -13980,12 +13981,106 @@ function makeServer(opts = {}) {
       D.weeklyReports[WK] = { fix: { at: "2026-12-05T00:00:00Z", by: "시험", prev: {}, cur: { [base.key]: { key: base.key, src: "sched", c0: "sec", t0: "협조 요청 회신", first: "2026-12-09 ", st0: "plan", ids: ["s41"],
         d0: "□ (일시): 12월 9일(수)\n□ (주요 내용)\n○ 아래 협조요청서와 관련하여, 12월 11일부터 시행되는…" } } }, cur: { own: true, ov: { [base.key]: { sel: 1 } }, add: [] } };
       const fx = W.report(WK).cur.items.find(x => x.key === base.key);
-      ok(fx && fx.inc && /철저 요망$/.test(fx.d) && !/…/.test(fx.d), "고정 보고 항목 · " + (fx && fx.d));
+      ok(fx && fx.inc && /업무 이행 철저 예정$/.test(fx.d) && !/…/.test(fx.d), "고정 보고 항목(v1.135 부탁 끝 → 예정) · " + (fx && fx.d));
       ok(/…$/.test(D.weeklyReports[WK].fix.cur[base.key].d0), "저장한 고정 자료는 고치지 않음");
       ok(!W.sheetRows(WK).some(r => ["l", "r"].some(h => r[h] && /…/.test(r[h].x || ""))), "고정 보고 엑셀에도 '…' 없음");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
+    t("WK25 본부장 보고 규칙(v1.135): 메일 주소 지운 자리 '< >' · 폴더 경로 · 실무자 지시 · 이름만 있는 줄 · 제목 되풀이 빼기 · '요망 · 필요' → 금주 '예정' · 전주 완료는 한 일 · 이미 고정한 보고에도(저장 자료는 그대로) · 고친 글은 깨진 기호만", () => {
+      const e = wkEnv("hq", { today: "2026-12-05" }); const W = e.w.SemisWeekly, D = e.S.data;
+      /* 메일 주소 · 받는 사람 */
+      eq(W.memoPts("메일로 관리대장 요청 (익월 5일(수요일)경까지)AAP, 우수abc@x.com <abc@x.com>def@y.co.kr <def@y.co.kr>", { t0: "", lines: [] }, 3).join("|"),
+        "메일로 관리대장 요청 (익월 5일(수요일)경까지) AAP", "주소 · '< >' 없이");
+      eq(W.junk("요청 (경까지)AAP, 우수 < > < > < >"), "요청 (경까지) AAP, 우수", "예전 글의 '< >'");
+      eq(W.junk("(주)한진 협의 ( ) [ ]"), "(주)한진 협의", "빈 괄호");
+      /* 폴더 경로 */
+      const path = "<공유 드라이브>프로젝트 (TF) > 교육 폴더>2026년 자료>교육자료>해당 팀 폴더";
+      eq(W.memoPts(path, { t0: "", lines: [] }, 3).length, 0, "경로만 있는 메모는 요점 없음");
+      eq(W.pathStrip("X:\\공유\\교육\\자료.xlsx 파일 정리").trim(), "파일 정리", "드라이브 경로");
+      eq(W.pathStrip("등급을 A > B 로 조정"), "등급을 A > B 로 조정", "'>' 하나는 그대로");
+      /* 실무자 지시 · 부탁 끝 */
+      const memo = "다음 주(21일~24일) 4일간 인수인계 기간이 확정됨에 따라, 원활한 준비를 위해 이번 주까지 자료 작성을 완료해 주시기 바랍니다.아래 경로를 확인하시어 각 파트별 해당 시트를 작성해 주시면 감사하겠습니다.  • 파일이 읽기 전용으로 열릴 경우, 임시로 다른 이름으로 저장하여 작성하신 후 최종 파일에 반영해 주시기 바랍니다.  • 작성이 완료된 시트는 연두색으로 변경해 주시기 바랍니다.";
+      eq(W.memoPts(memo, { t0: "", lines: [] }, 3).join("|"), "다음 주(21일~24일) 4일간 인수인계 기간이 확정됨에 따라, 원활한 준비를 위해 이번 주까지 자료 작성을 완료 요망", "경로 · 읽기 전용 · 셀 색 지시는 뺌");
+      const old = "□ (일시): 12월 14일(월)\n□ (주요 내용)\n○ 이번 주까지 자료 작성을 완료 요망\n○ 파일이 읽기 전용으로 열릴 경우, 임시로 다른 이름으로 저장하여 작성하신 후 최종 파일에 반영 요망\n○ 작성이 완료된 시트는 연두색으로 변경해 주시기 바람";
+      eq(W.bossD(old, { auto: true, t: "인수인계 자료 작성", c: "prev", st: "done" }), "□ (일시): 12월 14일(월)\n□ (주요 내용): 이번 주까지 자료 작성 완료", "전주 완료 = 한 일 · 남은 요점 하나는 한 줄");
+      eq(W.bossD(old, { auto: true, t: "인수인계 자료 작성", c: "cur", st: "plan" }), "□ (일시): 12월 14일(월)\n□ (주요 내용): 이번 주까지 자료 작성 완료 예정", "금주 = 예정");
+      eq(W.bossD("□ (주요 내용)\n○ 출발지 대리점 규정 미준수 리스크 점검 필요\n○ 각 지점은 업무 이행에 철저 요망", { auto: true, t: "운영", c: "prev", st: "late" }),
+        "□ (주요 내용)\n○ 출발지 대리점 규정 미준수 리스크 점검 예정\n○ 각 지점은 업무 이행 철저 예정", "전주라도 지연 · 진행이면 예정");
+      /* 이름만 · 제목 되풀이 · 경로 줄 */
+      eq(W.bossD("□ (기한): 12월 18일(금)\n□ (주요 내용): 시정조치1, 3 홍길동 프로, 김철수 파트장님", { auto: true, t: "시정조치 증빙 회신", c: "prev", st: "late" }), "□ (기한): 12월 18일(금)", "이름만 있는 줄");
+      eq(W.bossD("□ (주요 내용): 1차 교육 대상 홍길동 프로 외 3명 확정", { auto: true, t: "교육", c: "cur", st: "plan" }), "□ (주요 내용): 1차 교육 대상 홍길동 프로 외 3명 확정", "이름 말고 내용이 있으면 그대로");
+      eq(W.bossD("□ (일시): 12월 20일(일)\n□ (주요 내용)\n○ 사내심사 자료 요청\n○ 내부 심사평가표\n○ 협력업체 심사평가표", { auto: true, t: "AEO 사내심사 자료 요청", c: "cur", st: "plan" }),
+        "□ (일시): 12월 20일(일)\n□ (주요 내용)\n○ 내부 심사평가표\n○ 협력업체 심사평가표", "제목에 든 말은 뺌");
+      eq(W.bossD("□ (일시): 12월 22일(화)\n□ (주요 내용): " + path, { auto: true, t: "교육 지침 전달", c: "cur", st: "plan" }), "□ (일시): 12월 22일(화)", "경로만 있는 줄");
+      eq(W.bossD("□ (주요 내용)\n○ 대상 지점/팀: 협조요청서 수신처\n○ 요청사유: 인증 유지", { auto: true, t: "심사", c: "cur", st: "plan" }), "□ (주요 내용): 요청사유: 인증 유지", "수신처 줄");
+      eq(W.bossD("□ (결과): 보완 필요 2건\n□ (주요 내용): 소화기 점검표 보완 필요", { auto: true, t: "점검", c: "prev", st: "done" }), "□ (결과): 보완 필요 2건\n□ (주요 내용): 소화기 점검표 보완", "주요 내용 밖 줄은 그대로");
+      eq(W.bossD("□ (내용): 자료 작성 완료 요망 < > < >\n○ 확인 필요", { auto: false }), "□ (내용): 자료 작성 완료 요망\n○ 확인 필요", "고친 · 직접 넣은 글은 깨진 기호만");
+      /* 보고서 · 엑셀 · 고정 보고 */
+      D.schedules.push({ id: "s50", title: "인수인계 자료 작성", start: "2026-12-08", end: "2026-12-08", allDay: true, color: "red", memo },
+        { id: "s51", title: "교육 지침 전달", start: "2026-12-09", end: "2026-12-09", allDay: true, color: "red", memo: path },
+        { id: "s52", title: "관리대장 요청", start: "2026-12-10", end: "2026-12-10", allDay: true, color: "red", memo: "메일로 관리대장 요청 (익월 5일까지)AAP, 우수abc@x.com <abc@x.com>" });
+      ["인수인계 자료 작성", "교육 지침 전달", "관리대장 요청"].forEach(t0 => W.setItem(WK, "cur", K(e, t0), { sel: 1 }));
+      let rep = W.report(WK);
+      const g = (t0) => rep.cur.items.find(x => x.key === K(e, t0));
+      eq(g("인수인계 자료 작성").d.split("\n").slice(1).join("|"), "□ (주요 내용): 다음 주(21일~24일) 4일간 인수인계 기간이 확정됨에 따라, 원활한 준비를 위해 이번 주까지 자료 작성 완료 예정", "금주 칸 · 한 줄");
+      ok(!/주요 내용/.test(g("교육 지침 전달").d) && /주요 내용\): 메일로 관리대장 요청 \(익월 5일까지\) AAP$/.test(g("관리대장 요청").d), "경로 없음 · 주소 없음 " + g("관리대장 요청").d);
+      ok(!W.sheetRows(WK).some(r => ["l", "r"].some(h => r[h] && /<\s*>|연두색|읽기 전용|폴더>/.test(r[h].x || ""))), "엑셀에도 없음");
+      /* 고치지 않고 저장하면 자동 문장 그대로(원천을 계속 따라감) */
+      const k50 = K(e, "인수인계 자료 작성"), d50 = g("인수인계 자료 작성").d;
+      W.setItem(WK, "cur", k50, { t: "인수인계 자료 작성", d: d50 });
+      const ov = (D.weeklyReports[WK].cur || {}).ov || {};
+      ok(!(ov[k50] && typeof ov[k50].d === "string"), "보이는 자동 문장 그대로면 저장하지 않음");
+      /* 예전에 고정한 보고 — 그릴 때 규칙 적용, 저장 자료는 그대로 */
+      const fx = D.weeklyReports[WK];
+      fx.fix = { at: "2026-12-05T09:00:00Z", cur: { [k50]: { d0: old, t0: "인수인계 자료 작성", st0: "plan", c0: "etc", ids: ["s50"] } } };
+      rep = W.report(WK);
+      const f50 = rep.cur.items.find(x => x.key === k50);
+      ok(f50 && f50.d === "□ (일시): 12월 14일(월)\n□ (주요 내용): 이번 주까지 자료 작성 완료 예정", "고정 보고 화면 " + (f50 && f50.d));
+      ok(/연두색/.test(fx.fix.cur[k50].d0), "저장 자료는 그대로");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+    t("WK26 항목 합치기 · 단추 배치(v1.135): 같은 칸 2건 이상 → 한 항목(AI를 못 쓰면 규칙 — 일시 한 줄 · 겹친 줄 한 번) · 원래 항목은 빼기 · 되돌리기 · 머리 단추 = 쓰기 | 내보내기 · 마감 단추는 단계 표시 옆 · 넣지 않은 항목 거르기 이름표", async () => {
+      const e = wkEnv("hq", { today: "2026-12-05" }); const W = e.w.SemisWeekly, D = e.S.data;
+      /* 규칙 합치기 */
+      const r = W.mergeRule([{ t: "내부 심사 자료 요청", d: "□ (기한): 12월 8일(화)\n□ (대상): 각 지점\n□ (주요 내용): 평가표 제출" }, { t: "협력업체 심사 실행 요청", d: "□ (기한): 12월 11일(금)\n□ (대상): 각 지점\n□ (주요 내용): 평가표 제출" }]);
+      eq(r.t + "#" + r.d, "내부 심사 자료 요청 · 협력업체 심사 실행 요청#□ (기한): 12월 8일(화) · 12월 11일(금)\n□ (대상): 각 지점\n□ (주요 내용): 평가표 제출", "이름표 줄은 값 모으기 · 같은 줄은 한 번");
+      eq(W.mergeRule([{ t: "가".repeat(25), d: "" }, { t: "나".repeat(25), d: "" }, { t: "다", d: "" }]).t, "가".repeat(25) + " 외 2건", "긴 제목은 '외 n건'");
+      D.schedules.push({ id: "s60", title: "내부 심사 자료 요청", start: "2026-12-08", end: "2026-12-08", allDay: true, color: "red", memo: "" },
+        { id: "s61", title: "협력업체 심사 실행 요청", start: "2026-12-11", end: "2026-12-11", allDay: true, color: "red", memo: "" });
+      const k60 = K(e, "내부 심사 자료 요청"), k61 = K(e, "협력업체 심사 실행 요청");
+      W.setItem(WK, "cur", k60, { sel: 1 }); W.setItem(WK, "cur", k61, { sel: 1 });
+      go(e, "weekly");
+      /* 머리 단추 차례 · 묶음 */
+      const ids = qa(e, ".page-head button[id^='wk-'], .page-head .wk-hsep").map(x => x.id || "sep");
+      ok(ids.indexOf("wk-add") < ids.indexOf("wk-merge") && ids.indexOf("wk-merge") < ids.indexOf("wk-ai") && ids.indexOf("wk-ai") < ids.indexOf("sep") && ids.indexOf("sep") < ids.indexOf("wk-xlsx") && ids.indexOf("wk-xlsx") < ids.indexOf("wk-print"), "쓰기 | 내보내기 " + ids.join(","));
+      ok(/분야/.test(q(e, '#wk-off [aria-label="분야"] .wk-ofl').textContent) && /사유/.test(q(e, '#wk-off [aria-label="사유"] .wk-ofl').textContent), "거르기 이름표");
+      /* 합치기 창 */
+      q(e, "#wk-merge").click();
+      const box = q(e, "#modal-box"), cb = (c, k) => box.querySelector('[data-wmg="' + c + "|" + k + '"]');
+      ok(cb("cur", k60) && cb("cur", k61) && box.querySelector('[data-act="ok"]').disabled, "보고서 항목 고르기 · 2건 전에는 못 누름");
+      cb("cur", k60).checked = true; cb("cur", k60).onchange();
+      const pv = box.querySelector('[data-wmg^="prev|"]');
+      ok(!pv || pv.disabled, "다른 칸은 못 고름");
+      cb("cur", k61).checked = true; cb("cur", k61).onchange();
+      ok(!box.querySelector('[data-act="ok"]').disabled && /2건 합치기/.test(box.querySelector('[data-act="ok"]').textContent), "2건 합치기");
+      box.querySelector('[data-act="ok"]').click();
+      await tick(40);
+      const box2 = q(e, "#modal-box");
+      ok(box2 && box2.querySelector("#wk-mt") && box2.querySelector(".wk-mg-why") && /규칙으로/.test(box2.querySelector(".wk-mg-why").textContent), "AI를 못 쓰면 규칙 · 알림");
+      eq(box2.querySelector("#wk-md").value, "□ (일시): 12월 8일(화) · 12월 11일(금)", "일시 한 줄");
+      box2.querySelector("#wk-mt").value = "AEO 심사 자료 · 실행 요청";
+      box2.querySelector('[data-act="ok"]').click();
+      let rep = W.report(WK);
+      const mg = rep.cur.items.find(x => !x.auto && x.t === "AEO 심사 자료 · 실행 요청");
+      ok(mg && mg.inc && mg.d === "□ (일시): 12월 8일(화) · 12월 11일(금)", "합친 항목 넣음");
+      ok(!rep.cur.items.find(x => x.key === k60).inc && !rep.cur.items.find(x => x.key === k61).inc && rep.cur.items.find(x => x.key === k60).sel === -1, "원래 항목은 뺌");
+      ok(/합쳤습니다/.test(q(e, "#toast-wrap").textContent), "알림");
+      qa(e, "#toast-wrap .toast-act").pop().click();
+      rep = W.report(WK);
+      ok(!rep.cur.items.find(x => x.t === "AEO 심사 자료 · 실행 요청") && rep.cur.items.find(x => x.key === k60).inc, "되돌리기");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
     t("WK23 꼭 넣기 + · 빼기 − (v1.131): 제목 오른쪽 단추(본문 · 넣지 않은 항목 표) · 누르면 바로 반영 · 되돌리기 · 직접 넣은 항목은 + 고정 · 꼭 넣은 이어짐은 전주 칸에도 · 단추는 고치기 창을 열지 않음 · 마감 보고 · 인쇄에는 없음 · '계획' 표시 없음", () => {
       const e = wkEnv("hq", { fx: true, sl: true, ln: true, today: "2026-12-05" }); const W = e.w.SemisWeekly, D = e.S.data;
       go(e, "weekly");
