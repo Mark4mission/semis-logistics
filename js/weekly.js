@@ -1998,7 +1998,8 @@
       const payload = [], budget = { n: 0 };
       for (const it of its) payload.push(await aiPayload(it, c, budget));
       const ans = await aiCall(payload, true);
-      const a = ans.find(y => y && y.key === its[0].key) || ans[0];
+      /* 답이 여러 건이면 합치기를 모르는 서버(옛 판) — 규칙으로 */
+      const a = ans.length === 1 ? ans[0] : null;
       if (isObj(a)) {
         const t = clean(scrub(a.title)).replace(/\s*\((완료|진행|예정|결과|지연|보류|연기|취소)\)\s*$/, "").slice(0, 200);
         const ls = arrOf(a.lines).map(x => clean(scrub(x))).filter(Boolean).slice(0, 8).map(x => x.slice(0, 300));
