@@ -601,7 +601,7 @@ const SemisSearch = (() => {
   }
 
   return { init, search, searchAll, register, terms, open: openPalette, close: closePalette, isOpen, homeItems, ask: askArgo, openResult, focusOf,
-    rememberOpen, recentOpen, recentQ, rememberQ, forgetQ, kindOf, choOf, altsOf, SYN, KIND_TONE, hl, snip };
+    rememberOpen, recentOpen, recentQ, rememberQ, forgetQ, kindOf, choOf, altsOf, SYN, KIND_TONE, hl, snip, scoreOf };
 })();
 
 if (typeof window !== "undefined") {
