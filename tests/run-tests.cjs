@@ -2978,6 +2978,87 @@ function makeServer(opts = {}) {
       ok(q(e2, "#view .cal-card"), "다시 오면 달력");
       eq(e2.errors.length, 0, "오류 없음");
     });
+    await ta("V22 일정 검색(제목 · 내용 · 담당자 — 예정 가까운 순 → 지난 일정 최근 순 · 반복은 다가오는 회차, 끝난 반복은 마지막 회차 · 나에게만 보이기 제외 · 자동 표시 점검 포함) → 누르면 그 날로 옮겨 강조(년 보기는 월로 · '+n개'에 가리면 일 보기로 · 가리는 거르기만 풀기) · 키보드 · 다시 그려도 이어짐", async () => {
+      const e2 = makeEnv(); loginAs(e2, "hq");
+      const C2 = e2.w.SemisCalendar, D2 = e2.S.data, d0 = new Date(), T0 = [d0.getFullYear(), String(d0.getMonth() + 1).padStart(2, "0"), String(d0.getDate()).padStart(2, "0")].join("-"), at = (n) => C2.addDays(T0, n);
+      const ev = (id, title, start, o) => Object.assign({ id, title, memo: "", start, end: start, allDay: true, time: "", color: "blue", done: false, assignee: "", repeat: { freq: "none", until: "" }, doneDates: [], undoneDates: [], doneFrom: "" }, o || {});
+      D2.schedules = [
+        ev("fa", "가온 설명회", at(400), { memo: "담비 자료 지참 <b>", assignee: "가나다" }),
+        ev("fb", "담비 정비", at(2), { assignee: "라마바" }),
+        ev("fc", "담비 옛일", at(-30), { done: true }), ev("fd", "담비 어제", at(-1)),
+        ev("fe", "담비 진행 중", at(-3), { end: at(1) }),
+        ev("fr", "담비 매주", at(-70), { repeat: { freq: "weekly", until: "" } }),
+        ev("fs", "담비 끝난 반복", at(-70), { repeat: { freq: "weekly", until: at(-20) } }),
+        ev("fp", "담비 남의 비공개", at(3), { priv: true, owner: "someone-else" })
+      ].concat(Array.from({ length: 9 }, (_, i) => ev("z" + i, "가득 " + i, at(40)))).concat([ev("zz", "숨은담비", at(40), { done: true })]);
+      const ids = (q0) => C2.findRows(q0).map(r => /data-ev="([^"]+)"/.exec(r.sel)[1] + "@" + C2.diffDays(T0, r.day)).join(" ");
+      eq(ids("담비"), "fe@-3 fr@0 fb@2 zz@40 fa@400 fd@-1 fs@-21 fc@-30", "순서 · 회차 · 비공개 제외");
+      eq(ids("가나다"), "fa@400", "담당자"); eq(ids("담비 설명회"), "fa@400", "낱말 모두(제목 + 내용)"); eq(ids("ㄷㅂㅈㅂ"), "fb@2", "초성"); eq(ids("  ") + ids("없는말"), "", "빈 검색 · 없음");
+      C2.setView("month"); C2.setFilter("", false); C2.setAnchor(T0); go(e2, "schedule"); await tick(20);
+      const inp = () => q(e2, "#cal-q"), pop = () => q(e2, "#calf-pop"), fire = (el, ty, o) => el.dispatchEvent(new e2.w[/^key/.test(ty) ? "KeyboardEvent" : "Event"](ty, Object.assign({ bubbles: true, cancelable: true }, o || {})));
+      const type = async (v) => { inp().value = v; fire(inp(), "input"); await tick(160); };
+      const pick = (id) => { const b = qa(e2, "#calf-pop [data-fi]").find(x => x.textContent.indexOf(id) >= 0); if (!b) throw new Error("결과 없음: " + id); b.click(); };
+      ok(q(e2, ".cal-toolbar #cal-find.no-print") && q(e2, ".cal-toolbar .cal-jump.no-print #cal-jump") && pop().hidden, "머리에 검색칸 · 날짜칸(인쇄 숨김)");
+      const node = inp();
+      await type("담비");
+      ok(inp() === node && !pop().hidden && inp().getAttribute("aria-expanded") === "true", "입력칸은 그대로");
+      eq(qa(e2, "#calf-pop .calf-g").map(x => x.textContent).join("|"), "예정5|지난 일정3", "묶음");
+      ok(/&lt;b&gt;/.test(pop().innerHTML) && !pop().querySelector(".calf-m > b:not(.sp-hl)") && /담비/.test(pop().querySelector(".calf-m .sp-hl").textContent), "내용 발췌 · 이스케이프");
+      ok(pop().querySelector(".calf-it.done .badge-green"), "완료 표시");
+      pick("가온"); await tick(20);
+      eq(C2.getAnchor() + "|" + C2.getView(), at(400) + "|month", "그 달로"); eq(q(e2, "#view .is-found").dataset.ev, "fa", "강조");
+      ok(pop().hidden && inp().value === "담비", "결과는 닫히고 검색어는 남음");
+      fire(inp(), "click"); ok(!pop().hidden, "다시 누르면 결과");
+      pick("숨은담비"); await tick(20);
+      eq(C2.getView() + "|" + q(e2, "#view .is-found").dataset.ev, "day|zz", "'+n개'에 가린 일정 = 일 보기");
+      eq(JSON.parse(e2.w.localStorage.getItem("semisl:ui")).calView, "month", "기억한 보기는 그대로");
+      C2.setView("year"); C2.setFilter("라마바", true); go(e2, "schedule");
+      await type("옛일"); fire(inp(), "keydown", { key: "Enter" }); await tick(20);
+      eq(C2.getView() + "|" + C2.getAnchor() + "|" + JSON.stringify(C2.getFilter()), "month|" + at(-30) + '|{"assignee":"","hideDone":false}', "년 → 월 · 가리는 거르기 풀기");
+      ok(e2.w.document.activeElement === inp() && q(e2, "#view .is-found").dataset.ev === "fc", "Enter = 첫 결과 · 초점은 검색칸");
+      C2.setFilter("라마바", false); go(e2, "schedule"); await type("정비"); pick("담비 정비");
+      eq(C2.getFilter().assignee, "라마바", "가리지 않으면 거르기 유지"); C2.setFilter("", false);
+      go(e2, "schedule"); await type("담비"); fire(inp(), "keydown", { key: "ArrowDown" }); fire(inp(), "keydown", { key: "ArrowDown" });
+      eq(q(e2, "#calf-pop .active").id + inp().getAttribute("aria-activedescendant"), "calf-o1calf-o1", "화살표");
+      e2.S.renderView(); ok(inp() !== node && !pop().hidden && inp().value === "담비" && e2.w.document.activeElement === inp(), "다시 그려도 이어짐");
+      fire(inp(), "keydown", { key: "Escape" }); ok(pop().hidden && inp().value === "담비", "Esc = 결과만 닫기");
+      await type("없는말"); ok(/맞는 일정이 없습니다/.test(pop().textContent), "결과 없음");
+      fire(q(e2, ".page-title"), "pointerdown"); ok(pop().hidden, "밖을 누르면 닫힘");
+      await type("담비"); go(e2, "dashboard"); await tick(20); go(e2, "schedule"); await tick(20); ok(inp().value === "" && pop().hidden, "다른 화면에 다녀오면 비움");
+      const day = C2.findRows("매일 점검"); ok(day.length <= 1, "날마다 되풀이되는 점검은 한 건");
+      eq(e2.errors.length, 0, e2.errors.join("|"));
+    });
+    await ta("V23 날짜 이동: 보기 그대로 그 날로 · 칸 강조 · 입력칸은 다시 만들지 않음(치는 중 · 휴대폰 날짜판) · 범위 밖 · 빈 값은 무시 · 이동 단추와 날짜칸 맞춤 · 모바일 월 · 목록(그날부터)", async () => {
+      const e2 = makeEnv(); loginAs(e2, "hq");
+      const C2 = e2.w.SemisCalendar;
+      e2.S.data.schedules = [{ id: "j1", title: "가온", start: "2027-05-13", end: "2027-05-13", allDay: true, color: "blue", done: false, assignee: "" }];
+      C2.setFilter("", false); C2.setAnchor("2026-12-23");
+      const jump = (v) => { const i = q(e2, "#cal-jump"); i.value = v; i.dispatchEvent(new e2.w.Event("change", { bubbles: true })); return i === q(e2, "#cal-jump"); };
+      const want = { month: "2027년 5월", week: "2027년 5월 10일 ~ 5월 16일", "2week": "2027년 5월 9일 ~ 5월 22일", day: "2027년 5월 13일 (목)", year: "2027년" };
+      Object.keys(want).forEach(v => {
+        C2.setAnchor("2026-12-23"); C2.setView(v); go(e2, "schedule");
+        eq(q(e2, "#cal-jump").value, "2026-12-23", "날짜칸 = 지금 날");
+        ok(jump("2027-05-13"), v + ": 입력칸 그대로");
+        eq(q(e2, "#cal-title").textContent + "|" + C2.getView(), want[v] + "|" + v, v);
+        const f = q(e2, "#cal-body .is-found");
+        ok(v === "day" ? !f : f && (f.dataset.day || f.dataset.goday) === "2027-05-13", v + " 칸 강조");
+      });
+      C2.setView("month"); go(e2, "schedule"); jump("0202-05-13"); jump(""); eq(C2.getAnchor(), "2027-05-13", "범위 밖 · 빈 값");
+      q(e2, '#cal-body [data-ev="j1"]').click(); ok(q(e2, "#f-title") && q(e2, "#f-title").value === "가온", "옮긴 뒤 칩 동작"); e2.S.closeModal();
+      q(e2, "#cal-next").click(); eq(q(e2, "#cal-jump").value, "2027-06-01", "▶ → 날짜칸도");
+      e2.S.isMobile = () => true; go(e2, "schedule");
+      ok(q(e2, ".calm-find #cal-q") && jump("2027-05-13"), "모바일 머리");
+      eq(q(e2, "#cal-title").textContent + "|" + q(e2, ".calm-agenda").dataset.day, "2027년 5월|2027-05-13", "모바일 월");
+      q(e2, '[data-mday="2027-05-20"]').click(); eq(q(e2, "#cal-jump").value, "2027-05-20", "날짜를 누르면 날짜칸도");
+      jump("2027-05-13"); eq(q(e2, ".calm-agenda").dataset.day, "2027-05-13", "처음 날로 되돌아가기");
+      C2.setFilter("없는사람", false);
+      q(e2, '[data-mview="list"]').click(); jump("2027-05-11");
+      eq(q(e2, ".calm-lday").dataset.day + /일정 없음/.test(q(e2, ".calm-lday").textContent), "2027-05-11true", "목록 = 그날부터(일정이 없어도)");
+      C2.setFilter("", false);
+      q(e2, "#cal-today").click(); ok(q(e2, "#cal-title").textContent.indexOf(new Date().getFullYear() + "년") === 0, "오늘");
+      q(e2, '[data-mview="month"]').click();
+      eq(e2.errors.length, 0, e2.errors.join("|"));
+    });
     t("V14 (v1.9.1) 한글 줄바꿈: 본문 전체 어절 단위(keep-all), 글자 단위로 끊는 word-break:break-word 잔재 없음", () => {
       const css = read("css/main.css");
       ok(/body \{[^}]*word-break: keep-all;[^}]*overflow-wrap: break-word;/.test(css));

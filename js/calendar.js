@@ -615,11 +615,14 @@
   /* 모바일(<768px): 월 달력은 색 점, 고른 날의 일정은 아래 목록. 보기는 '월 · 목록' */
   let mView = ui().calMView === "list" ? "list" : "month";
   let mSel = "";
+  let mFrom = "";         // 모바일 목록의 첫 날(날짜 이동 · 검색으로 온 날) — 그 달을 떠나면 쓰지 않는다
+  let fq = "", fOpen = false, fAct = -1, fRows = [], fAll = {}, fPool = null, fTimer = 0;   // 일정 검색
 
   // 전체화면 Esc 해제. 모달이 열려 있으면 모달 닫기가 우선 — 캡처 단계라 app.js 모달 Esc 핸들러보다 먼저 판단
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !fullscreen) return;
     if (dragState) return;                                  // 드래그 취소가 우선
+    if (fOpen) return;                                      // 검색 결과 닫기가 우선
     const modal = document.getElementById("modal-overlay");
     if (modal && !modal.classList.contains("hidden")) return; // 모달 우선
     fullscreen = false;
@@ -628,13 +631,35 @@
 
   function setView(v) { if (VIEWS.some(x => x.id === v)) { view = v; setUi({ calView: v }); } }
   function setAnchor(iso) { if (/^\d{4}-\d{2}-\d{2}$/.test(String(iso))) anchor = iso; }
-  /* 검색 결과로 갈 때 — 그 일정의 날(반복 일정은 오늘부터 다가오는 회차, 없으면 첫 회차)로 달력을 옮기고 모바일 목록도 그 날로 */
+  /* 일정이 보이는 날 — 반복 일정은 오늘부터(진행 중 포함) 다가오는 회차, 끝난 반복이면 마지막 회차 */
+  function whereOf(e) {
+    const dur = diffDays(e.start, e.end || e.start), t = todayISO();
+    const at = (day) => ({ day, end: addDays(day, dur) });
+    if (!isRepeat(e)) return at(e.start);
+    const until = e.repeat.until || "";
+    if (!until || addDays(until, dur + SHIFT_MAX) >= t)
+      for (const span of [40, 800]) {
+        const nx = occurrenceStarts(e, addDays(t, -dur), addDays(t, span))[0];
+        if (nx) return at(nx);
+      }
+    const last = until && until < t ? addDays(until, SHIFT_MAX) : t;
+    const back = occurrenceStarts(e, addDays(last, -400), last);
+    return at(back[back.length - 1] || firstShown(e));
+  }
+  /* 검색 결과로 갈 때 — 그 일정의 날로 달력을 옮기고(모바일 목록도 그 날부터), 거르기에 가려지지 않게 한다 */
   function reveal(e) {
     if (!e || !/^\d{4}-\d{2}-\d{2}$/.test(String(e.start))) return anchor;
-    const nx = isRepeat(e) ? nextOccurrence(e, todayISO()) : null;
-    const day = nx && nx.start ? nx.start : e.start;
-    anchor = day; mSel = day;
+    const day = whereOf(e).day;
+    showAt(day, { names: namesOf(e), done: occDone(e, day) });
     return day;
+  }
+  /* 칩이 없는 년 보기는 월 보기로. 돌려주는 값 = 거르기를 풀었는지 */
+  function showAt(day, o) {
+    anchor = day; mSel = day; mFrom = day;
+    if (view === "year") view = "month";
+    const offA = !!fAssignee && (o.names || []).indexOf(fAssignee) < 0, offD = fHideDone && !!o.done;
+    if (offA || offD) setFilter(offA ? "" : undefined, offD ? false : undefined);
+    return offA || offD;
   }
   function setFilter(assignee, hideDone) {
     if (assignee !== undefined && assignee !== null) fAssignee = assignee;
@@ -703,7 +728,7 @@
     if (fAssignee) return [];
     return inspBucket(iso.slice(0, 7)).filter(e => e.start <= iso && iso <= e.end && !(fHideDone && e.done));
   }
-  const inspReset = () => { inspCache = {}; inspIdx = {}; };
+  const inspReset = () => { inspCache = {}; inspIdx = {}; fPool = null; };
   const isInsp = (e) => !!(e && e.ik && !e.id);
   const DASH_GO = () => modCan("aud-dash") ? [{ lb: "점검 · 교육 대시보드", ico: "grid", run: () => SeMIS.navigate("aud-dash") }] : [];
   /* 바로 가기 — 점검 일정은 모듈이 준 것, 수검 연동 일정은 수검 상세 · 대시보드 */
@@ -1818,24 +1843,25 @@
   }
   function mListHTML(canWrite) {
     const today = todayISO();
-    const from = anchor.slice(0, 7) === today.slice(0, 7) ? today : anchor.slice(0, 8) + "01";
+    const at = mFrom && mFrom.slice(0, 7) === anchor.slice(0, 7) ? mFrom : "";
+    const from = at || (anchor.slice(0, 7) === today.slice(0, 7) ? today : anchor.slice(0, 8) + "01");
     let html = "", cnt = 0;
     for (let i = 0; i < 62 && cnt < 80; i++) {
       const iso = addDays(from, i);
       const evs = eventsOnDay(iso);
-      if (!evs.length) continue;
+      if (!evs.length && iso !== at) continue;             // 옮겨 온 날은 일정이 없어도 자리를 보여 준다
       cnt += evs.length;
       html += `<div class="calm-agenda calm-lday" data-day="${iso}"><div class="calm-agh"><b>${esc(dayLabel(iso))}</b>${iso === today ? '<span class="badge badge-blue">오늘</span>' : ""}</div>
-        ${evs.map(e => mEvRow(e, iso, canWrite)).join("")}</div>`;
+        ${evs.map(e => mEvRow(e, iso, canWrite)).join("") || '<p class="calm-none">일정 없음</p>'}</div>`;
     }
     return html || '<p class="calm-none">앞으로 두 달 안에 일정이 없습니다.</p>';
   }
+  const mTitle = () => { const a = fromISO(anchor); return a.getFullYear() + "년 " + (a.getMonth() + 1) + "월"; };
   function mobileHTML(canWrite, assignees) {
-    const a = fromISO(anchor);
     return `<div class="calm${mView === "list" ? " is-list" : ""}">
       <div class="calm-top">
         <button type="button" class="icon-btn" id="calm-prev" aria-label="이전 달">${SeMIS.icon("chevl", 20)}</button>
-        <b class="calm-title" id="cal-title">${a.getFullYear()}년 ${a.getMonth() + 1}월</b>
+        <b class="calm-title" id="cal-title">${esc(mTitle())}</b>
         <button type="button" class="icon-btn" id="calm-next" aria-label="다음 달">${SeMIS.icon("chevron", 20)}</button>
         <span class="spacer"></span>
         <button type="button" class="calm-today" id="cal-today">오늘</button>
@@ -1844,6 +1870,7 @@
           <button type="button" role="tab" class="${mView === "list" ? "on" : ""}" data-mview="list" aria-selected="${mView === "list"}">목록</button>
         </div>
       </div>
+      <div class="calm-find">${findHTML()}${jumpHTML()}</div>
       <div class="calm-filter">
         <button class="cal-fchip${!fAssignee ? " active" : ""}" data-assignee="">전체</button>
         ${assignees.map(x => `<button class="cal-fchip${fAssignee === x ? " active" : ""}" data-assignee="${esc(x)}">${esc(x)}</button>`).join("")}
@@ -1863,21 +1890,24 @@
       </div>
       <div class="card cal-card cal-card-m">${mobileHTML(canWrite, assignees)}</div>`;
     const body = $("#cal-body");
-    const go = (dir) => { const d = fromISO(anchor); d.setDate(1); d.setMonth(d.getMonth() + dir); anchor = toISO(d); mSel = ""; SeMIS.renderView(); };
+    const go = (dir) => { const d = fromISO(anchor); d.setDate(1); d.setMonth(d.getMonth() + dir); anchor = toISO(d); mSel = ""; mFrom = ""; SeMIS.renderView(); };
     $("#calm-prev").onclick = () => go(-1);
     $("#calm-next").onclick = () => go(1);
-    $("#cal-today").onclick = () => { anchor = todayISO(); mSel = anchor; SeMIS.renderView(); };
+    $("#cal-today").onclick = () => { anchor = todayISO(); mSel = anchor; mFrom = ""; SeMIS.renderView(); };
     $$("[data-mview]", root).forEach(b => b.onclick = () => { mView = b.dataset.mview; setUi({ calMView: mView }); SeMIS.renderView(); });
     if (canWrite) $("#cal-add").onclick = () => eventForm(null, mView === "month" && mSel ? mSel : todayISO());
     $("#cal-plan").onclick = openPlan;
     $$(".cal-fchip[data-assignee]", root).forEach(b => b.onclick = () => { setFilter(b.dataset.assignee, undefined); SeMIS.renderView(); });
     $("#cal-hidedone").onclick = () => { setFilter(undefined, !fHideDone); SeMIS.renderView(); };
     renderMobileWire(body, canWrite);
+    wireFind();
+    wireJump();
     fetchGcal(false);
   }
   function renderMobileWire(body, canWrite) {
     $$("[data-mday]", body).forEach(b => b.onclick = () => {
       mSel = b.dataset.mday;
+      const dj = $("#cal-jump"); if (dj) dj.value = mSel;
       body.innerHTML = mMonthHTML(canWrite);      // 고른 날만 바꿔 다시 그림(스크롤 위치 유지)
       renderMobileWire(body, canWrite);
     });
@@ -1889,6 +1919,174 @@
     });
     $$("[data-gcal]", body).forEach(el => el.onclick = () => gcalDetail(el.dataset.gcal));
     wireInsp(body);
+  }
+
+  /* ── 일정 검색 · 날짜 이동 ── */
+  /* 거르기(담당자 · 완료 숨기기)와 상관없이 이 계정이 볼 수 있는 일정 전체에서 찾고, 고른 결과가 거르기에 가려 있으면 그때 푼다.
+     낱말 맞추기(여러 낱말 · 비슷한 말 · 초성)는 통합 검색과 같은 규칙 */
+  const FIND_MAX = 20, FIND_SPAN = 365, JUMP_MIN = "2000-01-01", JUMP_MAX = "2099-12-31";
+  const attrSel = (k, v) => SeMIS.seekSel(k, v);
+  /* 다른 모듈이 준 일정(점검 · 교육 · 할 일)은 앞뒤 1년. 되풀이되는 점검은 다가오는 한 건만 */
+  function findPool() {
+    if (fPool) return fPool;
+    const t = todayISO(), out = [];
+    INSP_SRC.forEach(([m, api]) => {
+      const A = api();
+      if (!A || typeof A.calItems !== "function" || !modCan(m)) return;
+      const by = new Map();
+      try {
+        [].concat(A.calItems(addDays(t, -FIND_SPAN), addDays(t, -1)) || [], A.calItems(t, addDays(t, FIND_SPAN)) || []).forEach(it => {
+          const end = it.end || it.start, key = m === "inspection" ? String(it.title).replace(/ \d+\/\d+$/, "") : it.ik;
+          const old = by.get(key);
+          if (!old || (end >= t ? old.end < t || it.start < old.day : old.end < t && it.start > old.day)) by.set(key, { it, day: it.start, end });
+        });
+      } catch (err) { if (typeof console !== "undefined") console.error("[schedule] " + m, err); }
+      out.push.apply(out, Array.from(by.values()));
+    });
+    return (fPool = out);
+  }
+  /* 결과 = 예정(진행 중 포함 · 가까운 순) 다음에 지난 일정(최근 순) */
+  function findRows(q) {
+    const F = window.SemisSearch, ts = F ? F.terms(q) : [];
+    if (!ts.length) return [];
+    const t = todayISO(), rows = [];
+    const hit = (title, text) => { const r = F.scoreOf({ title, text }, ts); return !!(r && r.full); };
+    D().schedules.forEach(e => {
+      if (!e || !ISO_RE.test(String(e.start)) || !canSeePriv(e)) return;
+      const res = [e.room ? "회의실" : "", e.vehicle ? "차량" : ""].filter(Boolean).join(" · ");
+      if (!hit(e.title, [e.title, e.memo, e.assignee, res])) return;
+      const w = whereOf(e);
+      rows.push({ title: e.title || "", day: w.day, end: w.end, time: e.allDay ? "" : e.time || "", done: occDone(e, w.day), color: pickColor(e.color),
+        meta: [isRepeat(e) ? repeatLabel(e) : "", e.assignee, res], memo: e.memo || "", names: namesOf(e), sel: attrSel("data-ev", e.id) + attrSel("data-occ", w.day) });
+    });
+    findPool().forEach(({ it, day, end }) => {
+      if (hit(it.title, [it.title, it.sub])) rows.push({ title: it.title, day, end, time: "", done: !!it.done, color: pickColor(it.color),
+        meta: [], memo: it.sub || "", names: [], sel: attrSel("data-ik", it.ik) });
+    });
+    if (gcalCfg().enabled) {
+      const own = new Set(D().schedules.map(e => e.gcalId).filter(Boolean));
+      gcalEvents.forEach(e => {
+        if (!own.has(e.gcalId) && hit(e.title, [e.title, e.memo])) rows.push({ title: e.title || "", day: e.start, end: e.end || e.start, time: e.allDay ? "" : e.time || "",
+          done: false, color: "gcal", meta: ["Google 캘린더"], memo: e.memo || "", names: [], sel: attrSel("data-gcal", e.gcalId) });
+      });
+    }
+    rows.forEach(r => { r.past = r.end < t; });
+    const key = (r) => r.day + (r.time || "00:00");
+    return rows.sort((a, b) => a.past !== b.past ? (a.past ? 1 : -1)
+      : (a.past ? key(b).localeCompare(key(a)) : key(a).localeCompare(key(b))) || a.title.localeCompare(b.title));
+  }
+  const findHTML = () => `<div class="cal-find no-print" id="cal-find">${SeMIS.ui.search("cal-q", "제목 · 내용 · 담당자 검색", fq)}
+      <p class="sr-only" id="calf-live" aria-live="polite"></p><div class="calf-pop" id="calf-pop" role="listbox" aria-label="일정 검색 결과" hidden></div></div>`;
+  const jumpHTML = () => `<label class="cal-jump no-print"><span>날짜 이동</span><input type="date" id="cal-jump" min="${JUMP_MIN}" max="${JUMP_MAX}" value="${esc(anchor)}"></label>`;
+
+  function findRowHTML(r, i, ts) {
+    const F = window.SemisSearch, y = Number(r.day.slice(0, 4)), inMemo = r.memo && F.scoreOf({ title: "", text: r.memo }, ts);
+    const sub = [r.end !== r.day ? md(r.day) + " – " + md(r.end) : "", r.time].concat(r.meta).filter(Boolean).join(" · ");
+    return `<button type="button" class="calf-it${r.done ? " done" : ""}" role="option" id="calf-o${i}" data-fi="${i}" tabindex="-1" aria-selected="false">
+      <span class="calf-d"><b>${Number(r.day.slice(5, 7))}월 ${Number(r.day.slice(8))}일</b><small>${y !== Number(todayISO().slice(0, 4)) ? y + "년 " : ""}${dowName(r.day)}요일</small></span>
+      <span class="calf-bar ev-${esc(r.color)}" aria-hidden="true"></span>
+      <span class="calf-tx"><b>${F.hl(r.title, ts)}</b>${sub ? `<small>${F.hl(sub, ts)}</small>` : ""}${inMemo ? `<small class="calf-m">${F.hl(F.snip(r.memo, ts, 70), ts)}</small>` : ""}</span>
+      ${r.done ? '<span class="badge badge-green">완료</span>' : ""}</button>`;
+  }
+  function paintFind() {
+    const pop = $("#calf-pop"), inp = $("#cal-q");
+    if (!pop || !inp) return;
+    /* 치는 중인 끝 자모는 빼고 찾는다(초성만 친 검색은 그대로) */
+    const v = /^[ㄱ-ㅎ\s]+$/.test(fq) ? fq.trim() : SeMIS.ui.searchValue(fq);
+    const ts = window.SemisSearch ? SemisSearch.terms(v) : [];
+    const on = fOpen && ts.length > 0;
+    pop.hidden = !on;
+    inp.setAttribute("aria-expanded", String(on));
+    inp.removeAttribute("aria-activedescendant");
+    fAct = -1;
+    if (!on) { fRows = []; pop.innerHTML = ""; $("#calf-live").textContent = ""; return; }
+    const all = findRows(v);
+    fRows = [];
+    let html = "";
+    [["예정", all.filter(r => !r.past)], ["지난 일정", all.filter(r => r.past)]].forEach(([name, list]) => {
+      if (!list.length) return;
+      const show = fAll[name] ? list : list.slice(0, FIND_MAX);
+      html += `<div class="calf-g" role="presentation">${name}<small>${list.length}</small></div>` + show.map(r => findRowHTML(r, fRows.push(r) - 1, ts)).join("");
+      if (show.length < list.length) html += `<button type="button" class="calf-more" data-fmore="${name}" tabindex="-1">${list.length - show.length}건 더 보기</button>`;
+    });
+    pop.innerHTML = html || '<p class="calf-none">맞는 일정이 없습니다.</p>';
+    $("#calf-live").textContent = all.length ? "일정 " + all.length + "건" : "맞는 일정 없음";
+    $$("[data-fi]", pop).forEach(b => b.onclick = () => pickFound(fRows[Number(b.dataset.fi)]));
+    $$("[data-fmore]", pop).forEach(b => b.onclick = () => { const y = pop.scrollTop; fAll[b.dataset.fmore] = true; paintFind(); pop.scrollTop = y; inp.focus(); });
+  }
+  const stopFind = () => { clearTimeout(fTimer); fTimer = 0; fOpen = false; fAll = {}; };
+  function closeFind() { const was = fOpen; stopFind(); if (was) paintFind(); }
+  /* 결과로 이동 — 보기는 그대로 두고 그 날로 옮겨 칩을 강조한다. 칸이 모자라 '+n개'에 가린 일정은 그날 일 보기로 */
+  function pickFound(r, byKey) {
+    if (!r) return;
+    stopFind();
+    const mob = !!(SeMIS.isMobile && SeMIS.isMobile());
+    const eased = showAt(r.day, r);
+    const draw = () => { SeMIS.seek({ route: "schedule", sel: r.sel }); SeMIS.renderView(); };
+    draw();
+    if (!mob && view !== "day" && !$("#cal-body " + r.sel)) { view = "day"; draw(); }
+    if (eased) toast("담당자 · 완료 숨기기 조건을 풀고 표시했습니다.");
+    const inp = byKey && $("#cal-q");
+    if (inp) inp.focus({ preventScroll: true });
+  }
+  function wireFind() {
+    const inp = $("#cal-q"), pop = $("#calf-pop");
+    if (!inp || !pop) return;
+    const run = () => { stopFind(); fOpen = true; paintFind(); };
+    const move = (n) => {
+      const els = $$("[data-fi]", pop);
+      if (!els.length) return;
+      fAct = (n + els.length) % els.length;
+      els.forEach((el, i) => { el.classList.toggle("active", i === fAct); el.setAttribute("aria-selected", String(i === fAct)); });
+      inp.setAttribute("aria-activedescendant", els[fAct].id);
+      if (els[fAct].scrollIntoView) els[fAct].scrollIntoView({ block: "nearest" });
+    };
+    ["role:combobox", "aria-autocomplete:list", "aria-controls:calf-pop", "aria-expanded:false"].forEach(x => { const [k, v] = x.split(":"); inp.setAttribute(k, v); });
+    inp.oninput = () => { fq = inp.value; clearTimeout(fTimer); fTimer = setTimeout(run, 120); };
+    inp.onclick = () => { if (!fOpen && fq) run(); };
+    inp.onkeydown = (ev) => {
+      if (ev.isComposing || ev.keyCode === 229) return;    // 한글 조합 중의 Enter · 화살표는 글자 확정
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        if (!fOpen) run();
+        move(ev.key === "ArrowDown" ? fAct + 1 : fAct < 0 ? -1 : fAct - 1);
+      } else if (ev.key === "Enter") {
+        ev.preventDefault();
+        if (!fOpen || fTimer) run();                        // 막 친 글자까지 찾은 뒤에 고른다
+        pickFound(fRows[Math.max(0, fAct)], true);
+      } else if (ev.key === "Escape" && fOpen) { ev.preventDefault(); ev.stopPropagation(); closeFind(); }
+    };
+    $("#cal-find").addEventListener("focusout", (ev) => { if (ev.relatedTarget && !ev.relatedTarget.closest("#cal-find")) closeFind(); });
+    /* 검색하는 동안 동기화 등으로 화면이 다시 그려지면 이어서 칠 수 있게 */
+    if (fOpen) { paintFind(); inp.focus({ preventScroll: true }); inp.setSelectionRange(fq.length, fq.length); }
+  }
+  document.addEventListener("pointerdown", (ev) => { if (fOpen && !(ev.target.closest && ev.target.closest("#cal-find"))) closeFind(); }, true);
+
+  /* 지금 보기 그대로 그 날로 — 본문만 다시 그려 날짜칸(치는 중 · 휴대폰 날짜판)이 닫히지 않는다 */
+  function jumpTo(iso) {
+    if (!ISO_RE.test(String(iso)) || iso < JUMP_MIN || iso > JUMP_MAX) return false;
+    anchor = iso; mSel = iso; mFrom = iso;
+    if (SeMIS.seekStop) SeMIS.seekStop();                  // 방금 검색으로 온 칩을 따라가던 강조 · 스크롤은 그만
+    const body = $("#cal-body"), ttl = $("#cal-title"), canWrite = SeMIS.canEdit();
+    if (!body || !ttl) { SeMIS.renderView(); return true; }
+    if (SeMIS.isMobile && SeMIS.isMobile()) {
+      ttl.textContent = mTitle();
+      body.innerHTML = mView === "list" ? mListHTML(canWrite) : mMonthHTML(canWrite);
+      renderMobileWire(body, canWrite);
+      return true;
+    }
+    ttl.textContent = rangeTitle();
+    paintGrid(canWrite);
+    const el = $('.cal-cell[data-day="' + iso + '"], [data-goday="' + iso + '"]', body);
+    if (el) {
+      SeMIS.flashEl(el, 2000, false);
+      if (el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
+    }
+    return true;
+  }
+  function wireJump() {
+    const inp = $("#cal-jump");
+    if (inp) inp.onchange = () => { jumpTo(inp.value); };
   }
 
   /* ── 월간업무일정(연간계획표) — '연간계획에 추가' 일정을 달 칸에 모아 A4 가로 한 장 ── */
@@ -2008,7 +2206,7 @@ tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}
   }
   /* 월간업무일정 화면 — 일정관리 안의 다른 보기(주소는 그대로, 다른 화면으로 옮기면 달력으로). planYear 0 = 달력 */
   let planYear = 0;
-  if (typeof window !== "undefined") window.addEventListener("hashchange", () => { planYear = 0; });
+  if (typeof window !== "undefined") window.addEventListener("hashchange", () => { planYear = 0; fq = ""; closeFind(); });
   function openPlan() {
     const ay = Number(anchor.slice(0, 4));
     planYear = [ay, ay + 1, ay + 2].find(y => planItems(y).length) || ay;
@@ -2060,6 +2258,49 @@ tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}
   }
   const planBtn = () => `<button class="btn btn-ghost" id="cal-plan">${SeMIS.icon("grid", 16)}<span>월간업무일정</span></button>`;
 
+  /* 달력 본문만 그리기 — 머리(검색칸 · 날짜칸)는 그대로 두므로 날짜 이동 중에 입력칸이 바뀌지 않는다 */
+  function paintGrid(canWrite) {
+    const body = $("#cal-body");
+    if (view === "day") body.innerHTML = dayHTML(canWrite);
+    else if (view === "week") body.innerHTML = week3HTML(daysRange(startOfWeekMon(anchor), 7), canWrite);
+    else if (view === "2week") body.innerHTML = gridHTML(daysRange(startOfWeek(anchor), 14), null, canWrite, 10, "view-2week");
+    else if (view === "year") body.innerHTML = yearHTML();
+    else {
+      const first = anchor.slice(0, 8) + "01";
+      body.innerHTML = gridHTML(daysRange(startOfWeek(first), 42), anchor.slice(0, 7), canWrite, 5, "view-month");
+    }
+
+    $$("[data-donetoggle]", body).forEach(el => el.onclick = (ev) => {
+      ev.stopPropagation(); askDoneScope(el.dataset.donetoggle, el.dataset.occ);
+    });
+    $$("[data-ev]", body).forEach(el => el.onclick = (ev) => {
+      if (justDragged()) return;                 // 드래그로 이동한 직후의 클릭은 무시
+      if (ev.target.closest("[data-donetoggle],[data-igo]")) return;
+      canWrite ? eventForm(el.dataset.ev, null, el.dataset.occ)
+               : eventDetail(el.dataset.ev, el.dataset.occ);
+    });
+    $$("[data-gcal]", body).forEach(el => el.onclick = () => gcalDetail(el.dataset.gcal));
+    wireInsp(body);
+    $$("[data-more]", body).forEach(el => el.onclick = (ev) => {
+      ev.stopPropagation();
+      setAnchor(el.dataset.more); setView("day"); SeMIS.renderView();
+    });
+    $$("[data-gomonth]", body).forEach(el => el.onclick = () => {
+      setAnchor(el.dataset.gomonth); setView("month"); SeMIS.renderView();
+    });
+    $$("[data-goday]", body).forEach(el => el.onclick = () => {
+      setAnchor(el.dataset.goday); setView("day"); SeMIS.renderView();
+    });
+
+    if (canWrite) $$(".cal-cell", body).forEach(cell => cell.onclick = (ev) => {
+      if (justDragged()) return;
+      if (ev.target.closest(".cal-more,[data-ev],[data-gcal],[data-ik]")) return;
+      eventForm(null, cell.dataset.day);
+    });
+
+    wireDragMove(body);                         // 끌 수 있는 칩만 붙음(일정 = 편집 권한 · 할 일 = Task 편집 권한)
+  }
+
   SeMIS.registerModule("schedule", {
     title: "일정관리",
     render(root) {
@@ -2083,11 +2324,14 @@ tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}
             <button class="btn btn-ghost btn-sm" id="cal-prev" aria-label="이전">◀</button>
             <button class="btn btn-ghost btn-sm" id="cal-next" aria-label="다음">▶</button>
             <div class="cal-title" id="cal-title">${esc(rangeTitle())}</div>
-            <span class="spacer"></span>
+            ${jumpHTML()}
+            <div class="cal-tools">
+            ${findHTML()}
             <div class="cal-views">${VIEWS.map(v =>
               `<button class="cal-viewbtn${view === v.id ? " active" : ""}" data-view="${v.id}">${v.label}</button>`).join("")}</div>
             ${fullscreen && canWrite ? '<button class="btn btn-primary btn-sm" id="cal-add2" title="일정 등록">+ 등록</button>' : ""}
             <button class="btn btn-ghost btn-sm cal-fsbtn" id="cal-fs" title="${fullscreen ? "전체화면 해제 (Esc)" : "전체화면으로 넓게 보기"}" aria-label="전체화면 전환">${fullscreen ? "⤡ 해제" : "⤢ 전체화면"}</button>
+            </div>
           </div>
           <div class="cal-filters">
             <span class="cal-filter-label">담당자:</span>
@@ -2102,15 +2346,7 @@ tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}
           <div id="cal-body"></div>
         </div>`;
 
-      const body = $("#cal-body");
-      if (view === "day") body.innerHTML = dayHTML(canWrite);
-      else if (view === "week") body.innerHTML = week3HTML(daysRange(startOfWeekMon(anchor), 7), canWrite);
-      else if (view === "2week") body.innerHTML = gridHTML(daysRange(startOfWeek(anchor), 14), null, canWrite, 10, "view-2week");
-      else if (view === "year") body.innerHTML = yearHTML();
-      else {
-        const first = anchor.slice(0, 8) + "01";
-        body.innerHTML = gridHTML(daysRange(startOfWeek(first), 42), anchor.slice(0, 7), canWrite, 5, "view-month");
-      }
+      paintGrid(canWrite);
 
       $("#cal-today").onclick = () => { anchor = todayISO(); SeMIS.renderView(); };
       $("#cal-prev").onclick = () => { moveAnchor(-1); SeMIS.renderView(); };
@@ -2130,35 +2366,9 @@ tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}
       });
       $("#cal-hidedone").onclick = () => { setFilter(undefined, !fHideDone); SeMIS.renderView(); };
 
-      $$("[data-donetoggle]", body).forEach(el => el.onclick = (ev) => {
-        ev.stopPropagation(); askDoneScope(el.dataset.donetoggle, el.dataset.occ);
-      });
-      $$("[data-ev]", body).forEach(el => el.onclick = (ev) => {
-        if (justDragged()) return;                 // 드래그로 이동한 직후의 클릭은 무시
-        if (ev.target.closest("[data-donetoggle],[data-igo]")) return;
-        canWrite ? eventForm(el.dataset.ev, null, el.dataset.occ)
-                 : eventDetail(el.dataset.ev, el.dataset.occ);
-      });
-      $$("[data-gcal]", body).forEach(el => el.onclick = () => gcalDetail(el.dataset.gcal));
-      wireInsp(body);
-      $$("[data-more]", body).forEach(el => el.onclick = (ev) => {
-        ev.stopPropagation();
-        setAnchor(el.dataset.more); setView("day"); SeMIS.renderView();
-      });
-      $$("[data-gomonth]", body).forEach(el => el.onclick = () => {
-        setAnchor(el.dataset.gomonth); setView("month"); SeMIS.renderView();
-      });
-      $$("[data-goday]", body).forEach(el => el.onclick = () => {
-        setAnchor(el.dataset.goday); setView("day"); SeMIS.renderView();
-      });
 
-      if (canWrite) $$(".cal-cell", body).forEach(cell => cell.onclick = (ev) => {
-        if (justDragged()) return;
-        if (ev.target.closest(".cal-more,[data-ev],[data-gcal],[data-ik]")) return;
-        eventForm(null, cell.dataset.day);
-      });
-
-      wireDragMove(body);                         // 끌 수 있는 칩만 붙음(일정 = 편집 권한 · 할 일 = Task 편집 권한)
+      wireFind();
+      wireJump();
 
       /* 구글캘린더 백그라운드 새로고침 */
       fetchGcal(false);
@@ -2168,7 +2378,7 @@ tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}
   /* ── 외부·테스트용 공개 API ── */
   window.SemisCalendar = {
     setView, getView: () => view,
-    setAnchor, getAnchor: () => anchor, reveal,
+    setAnchor, getAnchor: () => anchor, reveal, whereOf, findRows, jumpTo,
     setFilter, getFilter: () => ({ assignee: fAssignee, hideDone: fHideDone }),
     moveEvent, resizeEvent, toggleDone, backSyncInsp, isInspEvent,
     inspOnDay, inspReset, goOf, inspDetail,
