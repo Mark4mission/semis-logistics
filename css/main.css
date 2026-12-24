@@ -186,6 +186,32 @@ kbd { font-family: var(--mono); font-size: max(var(--fs-min), .74rem); padding: 
 }
 .sup-n[hidden] { display: none; }
 @media (hover: hover) and (pointer: fine) { .sup-cell:hover { background-color: rgba(255,255,255,.6); } }
+/* 회의실 예약현황(js/room.js) — 패널 맨 아래 회의실 문패. 화물 태그(지원 카드)와 겹치지 않게 페트롤 판 + 예약표 그림 */
+.room-chip {
+  flex: none; margin: 8px 14px 14px; min-height: 60px; padding: 10px 12px; border: 0; border-radius: 6px;
+  display: flex; align-items: center; gap: 11px; text-align: left; line-height: 1.25; color: #fff; background: var(--ticket-bg);
+  transition: background-color .15s ease, transform .16s var(--ease-out);
+}
+.room-chip[hidden], .room-rail[hidden] { display: none !important; }
+.rmc-ico { flex: none; width: 38px; height: 38px; border-radius: 6px; background: rgba(255,255,255,.09); }
+.rmc-ico svg { display: block; width: 100%; height: 100%; fill: none; stroke-width: 4; stroke-linecap: round; }
+.rmc-tr { stroke: rgba(255,255,255,.16); }
+.rmc-b1 { stroke: #5cc7ba; }
+.rmc-b2 { stroke: var(--accent); }
+.rmc-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.rmc-l { font-size: .95rem; font-weight: 700; white-space: nowrap; }
+.rmc-d { font-size: max(var(--fs-min), .8rem); color: #b9cbd0; white-space: nowrap; }
+.rmc-go { flex: none; display: flex; color: #dfe9eb; transition: transform .16s var(--ease-out); }
+.room-chip:active { transform: scale(.985); }
+.room-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .room-chip:hover { background: #163945; }
+  .room-chip:hover .rmc-go { transform: scale(1.14); }
+}
+/* 패널을 접었을 때 · 태블릿 — 같은 입구를 레일 아래쪽에 */
+.room-rail { display: none; flex: none; }
+.app.panel-collapsed .room-rail { display: flex; }
+@media (min-width: 768px) and (max-width: 1099px) { .room-rail { display: flex; } }
 .nav-menu { flex: 1; overflow-y: auto; padding: 4px 0 18px; }
 .nav-menu::-webkit-scrollbar { width: 4px; }
 .nav-menu::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 2px; }
@@ -571,6 +597,23 @@ dialog.pnl[open]:not([data-closing])::backdrop { background: rgba(11,31,38,.5); 
 .pnl-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 22px 24px 30px; background: var(--tag-2); }
 .pnl-body:focus { outline: none; }
 .pnl-search .pnl-body { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+/* 회의실 예약현황 — 화면에 거의 꽉 차게, 머리는 낮게(모바일은 공통 전체 화면 그대로) */
+@media (min-width: 768px) {
+  dialog.pnl.pnl-room { width: calc(100vw - 40px); height: calc(100vh - 36px); height: calc(100dvh - 36px); }
+  .pnl-room .pnl-head { padding: 16px 12px 8px 18px; gap: 10px; }
+  .pnl-room .pnl-head::after { height: 6px; }
+  .pnl-room .pnl-mark { width: 36px; height: 36px; }
+  .pnl-room .pnl-title { font-size: 1.12rem; }
+}
+.pnl-room .pnl-tabs.is-empty { display: none; }
+.pnl.pnl-room .pnl-body { position: relative; padding: 0; overflow: hidden; background: #fff; }
+.rm-frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.rm-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 20px; background: var(--tag-2); color: var(--text-2); }
+.rm-wait[hidden] { display: none; }
+.rm-wait.slow { flex-direction: column; }
+.rm-spin { width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid var(--border-strong); border-top-color: var(--primary); animation: rm-spin .8s linear infinite; }
+@keyframes rm-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .rm-spin { animation-duration: 2.4s; } }
 @media (prefers-reduced-motion: reduce) {
   dialog.pnl, dialog.pnl::backdrop { transition: none; }
   dialog.pnl { scale: none; translate: none; }

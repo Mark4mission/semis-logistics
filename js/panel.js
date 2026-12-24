@@ -32,7 +32,7 @@ window.SemisPanel = (() => {
   }
   const exitOK = () => !!(window.CSS && CSS.supports && CSS.supports("overlay", "auto")) && canTransitionDisplay();
 
-  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"], iframe';
   function focusables(root) {
     const dom = /jsdom/i.test((navigator && navigator.userAgent) || "");
     return Array.from(root.querySelectorAll(FOCUSABLE)).filter(n => n.getAttribute("tabindex") !== "-1" && !n.closest("[hidden]") && !n.closest(".hidden") && (dom || n.getClientRects().length > 0));
