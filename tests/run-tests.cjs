@@ -3,7 +3,7 @@
    실행: npm test  (jsdom 필요: npm install)
    구성: [C] 코어(해시·계정·메뉴·정규화·권한·라우터·예정 모듈)
          [D] 대시보드·공지·현황판  [S] 시스템 설정  [M] 이식 모듈 스모크(일정·회의록·연락망·검색)
-         [Y] 동기화  [CF] 보고 체계도(탭·뷰어·편집)  [FP] 개정 PDF 비교  [SC] 화물 보안(CARES 연동)  [DU] 오늘 근무(CARES 근무편성표)  [FV] 첨부 뷰어  [CR] 위기대응 담당자  [IM] 한글 입력 보호  [FL] 운항 현황  [AU] 수검 대응 센터  [V] v1.9 비주얼(일정 폼·팔레트·설명 말풍선·허브 배너·3D 히어로)  [SEC] 서버 보안(비공개 파일·살균·CSP)  [PT] 순찰일지  [SK] 자체 보안점검(수준관리지침 별표 · HWPX)  [UP] 점검 표시 · 다가오는 점검  [CM] v1.29 화면 정돈  [CN] v1.30 편집 모드 · 모바일 접기  [ED] v1.39 보안교육 이수 등록(배포용)  [TA] v1.41 점검교육 · 수검 자료  [DK] v1.47 메인 데스크  [UI] v1.48 지원 카드 · 공통 패널 · 부엉이  [AR] v1.49 아르고 AI 도우미  [DS] v1.55 문서 · 규정 검색  [OP] v1.91 이전 판 정리  [PV] v1.56–1.57 첨부 미리보기(암호 · XLS · HWP)  [FR] v1.81 운항 실시간 · 지도 제자리 갱신 · 처음 화면 · v1.82 지상 이동  [W] 릴리스 위생(버전 스탬프·문자열 잔재)
+         [Y] 동기화  [CF] 보고 체계도(탭·뷰어·편집)  [FP] 개정 PDF 비교  [SC] 화물 보안(CARES 연동)  [DU] 오늘 근무(CARES 근무편성표)  [FV] 첨부 뷰어  [CR] 위기대응 담당자  [IM] 한글 입력 보호  [FL] 운항 현황  [AU] 수검 대응 센터  [V] v1.9 비주얼(일정 폼·팔레트·설명 말풍선·허브 배너·3D 히어로)  [SEC] 서버 보안(비공개 파일·살균·CSP)  [PT] 순찰일지  [SK] 자체 보안점검(수준관리지침 별표 · HWPX)  [UP] 점검 표시 · 다가오는 점검  [CM] v1.29 화면 정돈  [CN] v1.30 편집 모드 · 모바일 접기  [ED] v1.39 보안교육 이수 등록(배포용)  [TA] v1.41 점검교육 · 수검 자료  [DK] v1.47 메인 데스크  [UI] v1.48 지원 카드 · 공통 패널 · 부엉이  [AR] v1.49 아르고 AI 도우미  [DS] v1.55 문서 · 규정 검색  [OP] v1.91 이전 판 정리  [PV] v1.56–1.57 첨부 미리보기(암호 · XLS · HWP)  [FR] v1.81 운항 실시간 · 지도 제자리 갱신 · 처음 화면 · v1.82 지상 이동  [RM] v1.137 회의실 예약현황 창  [W] 릴리스 위생(버전 스탬프·문자열 잔재)
    ═══════════════════════════════════════════════════════ */
 "use strict";
 const fs = require("fs");
@@ -12,7 +12,7 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 
 const ROOT = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/sprep.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/contactin.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/safecheck.js", "js/weekly.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js"];
+const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/room.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/sprep.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/contactin.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/safecheck.js", "js/weekly.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js"];
 const ALL_JS = FILES.map(f => read(f)).join("\n;\n");
 const HTML = read("index.html").replace(/<script[\s\S]*?<\/script>/g, "");
 
@@ -22211,6 +22211,56 @@ function makeServer(opts = {}) {
       const html = read("index.html");
       ok(html.indexOf("js/contactin.js") > html.indexOf("js/docread.js") && html.indexOf("js/desk.js") > html.indexOf("js/contactin.js"), "스크립트 순서");
       ok(/<script src="js\/contactin\.js\?v=[\d.]+" defer><\/script>/.test(html), "defer");
+    });
+  }
+
+  /* ══════════ [RM] 회의실 예약현황(v1.137) ══════════ */
+  {
+    const e = makeEnv();
+    const btns = () => qa(e, "[data-room-open]");
+    t("RM01 입구: 내부 직원만 — 패널 아래 문패 · 레일 단추, 협력업체 · 서명 세션 · 메뉴 범위 계정은 숨김", () => {
+      eq(btns().length, 2);
+      ok(btns().every(b => b.hidden), "로그인 전 숨김");
+      ["admin", "hq", "manager", "user"].forEach(r => { loginAs(e, r); ok(btns().every(b => !b.hidden), r); });
+      loginAs(e, "vendor"); ok(btns().every(b => b.hidden), "협력업체");
+      eq(e.w.SemisRoom.open(), null, "협력업체는 열 수 없음");
+      scopedAs(e, "user", { home: true, m: { phonebook: "r" } }); ok(btns().every(b => b.hidden), "범위 계정");
+      ok(!e.w.SemisSearch.search("회의실 예약").some(x => x.group === "회의실 예약현황"), "검색에도 없음");
+    });
+    t("RM02 누르면 거의 꽉 찬 창 — 회의실 페이지 하나만, 상위 창 주소 이동은 막음 · 닫으면 비움(다시 열면 최신)", () => {
+      loginAs(e, "user");
+      q(e, "#room-chip").click();
+      const d = q(e, "#pnl-room"), f = d.querySelector("iframe.rm-frame");
+      ok(e.w.SemisRoom.isOpen() && d.classList.contains("pnl-room"));
+      eq(f.getAttribute("src"), "https://icnkf-meeting-room.vercel.app/");
+      const sb = f.getAttribute("sandbox").split(" ");
+      ["allow-scripts", "allow-same-origin", "allow-forms", "allow-modals"].forEach(k => ok(sb.indexOf(k) >= 0, k));
+      ok(!sb.some(k => k.indexOf("allow-top-navigation") === 0), "상위 창 이동 금지");
+      ok(!d.querySelector(".rm-wait").hidden, "여는 중 안내");
+      f.dispatchEvent(new e.w.Event("load"));
+      ok(d.querySelector(".rm-wait").hidden, "열리면 안내 숨김");
+      e.w.SemisRoom.open(); eq(d.querySelector("iframe.rm-frame"), f, "열린 채 다시 눌러도 다시 읽지 않음");
+      d.querySelector(".pnl-x").click();
+      ok(!e.w.SemisRoom.isOpen() && !d.querySelector("iframe"), "닫으면 비움");
+    });
+    t("RM03 새 창 단추 · 레일 단추 · 통합 검색에서도 같은 창", () => {
+      let opened = null;
+      e.w.open = (u, t2, o) => { opened = [u, t2, o]; };
+      q(e, "#room-rail").click();
+      q(e, "#pnl-room [data-room-win]").click();
+      eq(opened.join("|"), "https://icnkf-meeting-room.vercel.app/|_blank|noopener");
+      e.w.SemisRoom.close();
+      const it = e.w.SemisSearch.search("회의실").find(x => x.group === "회의실 예약현황");
+      ok(it && !it.route, "검색 결과");
+      it.pick();
+      ok(e.w.SemisRoom.isOpen());
+      e.w.SemisRoom.close();
+      eq(e.errors.length, 0, e.errors.join(" | "));
+    });
+    t("RM04 화면: 접었을 때 · 태블릿만 레일 단추, PC 창은 화면에서 40 · 36px 안쪽", () => {
+      const c = read("css/main.css");
+      ok(/\.room-rail \{ display: none;/.test(c) && /\.app\.panel-collapsed \.room-rail \{ display: flex; \}/.test(c));
+      ok(/dialog\.pnl\.pnl-room \{ width: calc\(100vw - 40px\);[^}]*100dvh - 36px/.test(c));
     });
   }
 

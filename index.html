@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta http-equiv="Content-Security-Policy" content="script-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
-<script src="js/loginguard.js?v=1.136.0"></script>
+<script src="js/loginguard.js?v=1.137.0"></script>
 <title>H:drive — 인천화물팀 안전보안 종합정보</title>
 <meta name="apple-mobile-web-app-title" content="H:drive">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/icon-32.png">
@@ -17,8 +17,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
 <link rel="preload" as="image" href="assets/img/login-dusk.webp" type="image/webp" fetchpriority="high" media="(min-width: 861px)">
-<link rel="stylesheet" href="css/main.css?v=1.136.0">
-<link rel="stylesheet" href="css/learn-admin.css?v=1.136.0">
+<link rel="stylesheet" href="css/main.css?v=1.137.0">
+<link rel="stylesheet" href="css/learn-admin.css?v=1.137.0">
 </head>
 <body>
 
@@ -66,6 +66,7 @@
     <a class="rail-logo" href="#/dashboard" aria-label="대시보드"><img src="assets/mark.svg" alt="" width="38" height="38"></a>
     <div id="rail-hubs" class="rail-hubs"></div>
     <div class="rail-spacer"></div>
+    <button type="button" id="room-rail" class="rail-btn room-rail" data-room-open aria-haspopup="dialog" title="회의실 예약현황" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20.5h16"/><path d="M6.5 20.5V4.5A1 1 0 0 1 7.5 3.5h9a1 1 0 0 1 1 1v16"/><path d="M14.5 12.2v.1"/></svg><span>회의실</span></button>
     <div id="rail-util" class="rail-util"></div>
   </nav>
 
@@ -80,6 +81,7 @@
       <button type="button" id="sup-argo" class="sup-cell" data-sup="argo" hidden><span class="sup-owl"></span><span class="sup-t"><b class="sup-l">아르고</b><small class="sup-d">AI 도우미</small></span></button>
     </div>
     <div id="nav-menu" class="nav-menu"></div>
+    <button type="button" id="room-chip" class="room-chip" data-room-open aria-haspopup="dialog" hidden><span class="rmc-ico"><svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><path class="rmc-tr" d="M8 12h22M8 19h22M8 26h22"/><path class="rmc-b1" d="M8 12h9M16 26h14"/><path class="rmc-b2" d="M19 19h7"/></svg></span><span class="rmc-t"><b class="rmc-l">회의실 예약현황</b><small class="rmc-d">월별 예약 확인</small></span><span class="rmc-go"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></svg></span></button>
     <div id="sheet-fs" class="sheet-fs sheet-only" hidden><span>글자 크기</span></div>
     <div class="panel-foot">
       <button id="sync-status" class="sync-dot" type="button" title="동기화 상태"></button>
@@ -136,73 +138,74 @@
 <div id="toast-wrap" class="toast-wrap"></div>
 
 <script src="assets/vendor/supabase-js-2.117.2.min.js" defer></script>
-<script src="js/scope.js?v=1.136.0" defer></script>
-<script src="js/app.js?v=1.136.0" defer></script>
-<script src="js/argo-owl.js?v=1.136.0" defer></script>
-<script src="js/panel.js?v=1.136.0" defer></script>
-<script src="js/qr.js?v=1.136.0" defer></script>
-<script src="js/hero3d.js?v=1.136.0" defer></script>
-<script src="js/modules.js?v=1.136.0" defer></script>
-<script src="js/shortcuts.js?v=1.136.0" defer></script>
-<script src="js/files.js?v=1.136.0" defer></script>
-<script src="js/preview.js?v=1.136.0" defer></script>
-<script src="js/preview-draw.js?v=1.136.0" defer></script>
-<script src="js/preview-cfb.js?v=1.136.0" defer></script>
-<script src="js/preview-xls.js?v=1.136.0" defer></script>
-<script src="js/preview-hwp.js?v=1.136.0" defer></script>
-<script src="js/docshelf.js?v=1.136.0" defer></script>
-<script src="js/calendar.js?v=1.136.0" defer></script>
-<script src="js/minutes.js?v=1.136.0" defer></script>
-<script src="js/contacts.js?v=1.136.0" defer></script>
-<script src="js/flowpdf.js?v=1.136.0" defer></script>
-<script src="js/vault.js?v=1.136.0" defer></script>
-<script src="js/regulations.js?v=1.136.0" defer></script>
-<script src="js/search.js?v=1.136.0" defer></script>
-<script src="js/tasks-core.js?v=1.136.0" defer></script>
-<script src="js/tasks.js?v=1.136.0" defer></script>
-<script src="js/board.js?v=1.136.0" defer></script>
-<script src="js/cares.js?v=1.136.0" defer></script>
-<script src="js/hazfind.js?v=1.136.0" defer></script>
-<script src="js/screening.js?v=1.136.0" defer></script>
-<script src="js/equipment.js?v=1.136.0" defer></script>
-<script src="js/secpost.js?v=1.136.0" defer></script>
-<script src="js/secdash.js?v=1.136.0" defer></script>
-<script src="js/crisis.js?v=1.136.0" defer></script>
-<script src="js/serp.js?v=1.136.0" defer></script>
-<script src="js/threat.js?v=1.136.0" defer></script>
-<script src="js/phonebook.js?v=1.136.0" defer></script>
-<script src="js/contracts.js?v=1.136.0" defer></script>
-<script src="js/partners.js?v=1.136.0" defer></script>
-<script src="js/kcra.js?v=1.136.0" defer></script>
-<script src="js/seccases.js?v=1.136.0" defer></script>
-<script src="js/spbook.js?v=1.136.0" defer></script>
-<script src="js/sprep.js?v=1.136.0" defer></script>
-<script src="js/dissem.js?v=1.136.0" defer></script>
-<script src="js/roster.js?v=1.136.0" defer></script>
-<script src="js/learn-md.js?v=1.136.0" defer></script>
-<script src="js/learn.js?v=1.136.0" defer></script>
-<script src="js/scrstats.js?v=1.136.0" defer></script>
-<script src="js/usrescreen.js?v=1.136.0" defer></script>
-<script src="js/audit.js?v=1.136.0" defer></script>
-<script src="js/training.js?v=1.136.0" defer></script>
-<script src="js/seclog.js?v=1.136.0" defer></script>
-<script src="js/patrol.js?v=1.136.0" defer></script>
-<script src="js/hwpx.js?v=1.136.0" defer></script>
-<script src="js/nasforms.js?v=1.136.0" defer></script>
-<script src="js/docread.js?v=1.136.0" defer></script>
-<script src="js/contactin.js?v=1.136.0" defer></script>
-<script src="js/desk.js?v=1.136.0" defer></script>
-<script src="js/argo.js?v=1.136.0" defer></script>
-<script src="js/selfcheck.js?v=1.136.0" defer></script>
-<script src="js/auddash.js?v=1.136.0" defer></script>
-<script src="js/hubhome.js?v=1.136.0" defer></script>
-<script src="js/safecheck.js?v=1.136.0" defer></script>
-<script src="js/weekly.js?v=1.136.0" defer></script>
-<script src="js/flightcore.js?v=1.136.0" defer></script>
-<script src="js/flightops.js?v=1.136.0" defer></script>
-<script src="js/sync.js?v=1.136.0" defer></script>
-<script src="js/pow.js?v=1.136.0" defer></script>
-<script src="js/fileauth.js?v=1.136.0" defer></script>
-<script src="js/main.js?v=1.136.0" defer></script>
+<script src="js/scope.js?v=1.137.0" defer></script>
+<script src="js/app.js?v=1.137.0" defer></script>
+<script src="js/argo-owl.js?v=1.137.0" defer></script>
+<script src="js/panel.js?v=1.137.0" defer></script>
+<script src="js/qr.js?v=1.137.0" defer></script>
+<script src="js/hero3d.js?v=1.137.0" defer></script>
+<script src="js/modules.js?v=1.137.0" defer></script>
+<script src="js/shortcuts.js?v=1.137.0" defer></script>
+<script src="js/files.js?v=1.137.0" defer></script>
+<script src="js/preview.js?v=1.137.0" defer></script>
+<script src="js/preview-draw.js?v=1.137.0" defer></script>
+<script src="js/preview-cfb.js?v=1.137.0" defer></script>
+<script src="js/preview-xls.js?v=1.137.0" defer></script>
+<script src="js/preview-hwp.js?v=1.137.0" defer></script>
+<script src="js/docshelf.js?v=1.137.0" defer></script>
+<script src="js/calendar.js?v=1.137.0" defer></script>
+<script src="js/minutes.js?v=1.137.0" defer></script>
+<script src="js/contacts.js?v=1.137.0" defer></script>
+<script src="js/flowpdf.js?v=1.137.0" defer></script>
+<script src="js/vault.js?v=1.137.0" defer></script>
+<script src="js/regulations.js?v=1.137.0" defer></script>
+<script src="js/search.js?v=1.137.0" defer></script>
+<script src="js/room.js?v=1.137.0" defer></script>
+<script src="js/tasks-core.js?v=1.137.0" defer></script>
+<script src="js/tasks.js?v=1.137.0" defer></script>
+<script src="js/board.js?v=1.137.0" defer></script>
+<script src="js/cares.js?v=1.137.0" defer></script>
+<script src="js/hazfind.js?v=1.137.0" defer></script>
+<script src="js/screening.js?v=1.137.0" defer></script>
+<script src="js/equipment.js?v=1.137.0" defer></script>
+<script src="js/secpost.js?v=1.137.0" defer></script>
+<script src="js/secdash.js?v=1.137.0" defer></script>
+<script src="js/crisis.js?v=1.137.0" defer></script>
+<script src="js/serp.js?v=1.137.0" defer></script>
+<script src="js/threat.js?v=1.137.0" defer></script>
+<script src="js/phonebook.js?v=1.137.0" defer></script>
+<script src="js/contracts.js?v=1.137.0" defer></script>
+<script src="js/partners.js?v=1.137.0" defer></script>
+<script src="js/kcra.js?v=1.137.0" defer></script>
+<script src="js/seccases.js?v=1.137.0" defer></script>
+<script src="js/spbook.js?v=1.137.0" defer></script>
+<script src="js/sprep.js?v=1.137.0" defer></script>
+<script src="js/dissem.js?v=1.137.0" defer></script>
+<script src="js/roster.js?v=1.137.0" defer></script>
+<script src="js/learn-md.js?v=1.137.0" defer></script>
+<script src="js/learn.js?v=1.137.0" defer></script>
+<script src="js/scrstats.js?v=1.137.0" defer></script>
+<script src="js/usrescreen.js?v=1.137.0" defer></script>
+<script src="js/audit.js?v=1.137.0" defer></script>
+<script src="js/training.js?v=1.137.0" defer></script>
+<script src="js/seclog.js?v=1.137.0" defer></script>
+<script src="js/patrol.js?v=1.137.0" defer></script>
+<script src="js/hwpx.js?v=1.137.0" defer></script>
+<script src="js/nasforms.js?v=1.137.0" defer></script>
+<script src="js/docread.js?v=1.137.0" defer></script>
+<script src="js/contactin.js?v=1.137.0" defer></script>
+<script src="js/desk.js?v=1.137.0" defer></script>
+<script src="js/argo.js?v=1.137.0" defer></script>
+<script src="js/selfcheck.js?v=1.137.0" defer></script>
+<script src="js/auddash.js?v=1.137.0" defer></script>
+<script src="js/hubhome.js?v=1.137.0" defer></script>
+<script src="js/safecheck.js?v=1.137.0" defer></script>
+<script src="js/weekly.js?v=1.137.0" defer></script>
+<script src="js/flightcore.js?v=1.137.0" defer></script>
+<script src="js/flightops.js?v=1.137.0" defer></script>
+<script src="js/sync.js?v=1.137.0" defer></script>
+<script src="js/pow.js?v=1.137.0" defer></script>
+<script src="js/fileauth.js?v=1.137.0" defer></script>
+<script src="js/main.js?v=1.137.0" defer></script>
 </body>
 </html>
