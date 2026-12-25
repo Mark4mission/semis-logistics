@@ -1,8 +1,8 @@
-/* 협력사 · 보안요원 — 위탁업체(보안검색 · 항공경비) 요원 편성 · 교육 이력과 업체 증빙.
-   SeMIS.data.partners = { asOf, src, vendors[], staff[], moves[], trainees{guard[],screen[]} } — 명단은 공용 DB 에만
-   staff: { id, vid, name, job(screen|guard), unit, team, pos, sup(sup|plan), init · ojt · cert{text,start,end}, regs{연도: 날짜}, note, chk, left }
-   보안요원 이관(2026-12): CARES 에 명부가 생기면(SemisCares.moved().staff) 요원 현황 · 교육 이력을 닫고 업체 · 점검만 남긴다.
-   명부는 지우지 않는다(이관 전 자료). 인원 수는 CARES 에서 받지 않으므로 수검 증빙의 인원 판정은 'CARES 에서 확인'으로 바뀐다. */
+/* 협력사 · 보안요원 — 위탁업체(보안검색 · 항공경비) 요원 현황 · 교육 이력 · 근무 배치와 업체 증빙.
+   요원 자료의 원본은 CARES 다(2026-12-25 Mark 결정: 프로에스콤이 CARES 에 입력, H:drive 는 열람만). 여기에는 요원 추가 · 수정 · 삭제가 없다.
+     요원 현황 · 교육 이력 = CARES 함수 staffFeed(SemisCares.staff()), 근무 배치 = dutyFeed(화면 조각은 js/screening.js) — 이 파일은 직접 부르지 않는다.
+     받은 명부는 메모리에만. 못 읽으면 '연결 안 됨'만 보이고 업체 · 점검은 그대로 쓴다.
+   SeMIS.data.partners 에서 쓰는 것은 vendors[](업체)뿐 — staff · moves · trainees 는 이관 전 자료라 읽지 않는다(지우지도 않는다). */
 "use strict";
 
 (() => {
@@ -13,7 +13,10 @@
   const D = () => SeMIS.data;
   const P = () => { const v = D()[KEY]; return v && typeof v === "object" && !Array.isArray(v) ? v : {}; };
   const arr = (k) => (Array.isArray(P()[k]) ? P()[k] : []);
-  const staff = () => arr("staff").filter(s => s && !s.left);
+  const K = () => window.SemisCares;
+  const feed = () => (K() && K().staff ? K().staff() : { data: null, err: "연동 모듈 없음", code: "http", loading: false, at: 0 });
+  const roster = () => feed().data;
+  const staff = () => (roster() ? roster().list : []);
   const vendors = () => arr("vendors");
   const isISO = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
   const dot = (s) => (isISO(s) ? s.slice(2).replace(/-/g, ".") : String(s || ""));
@@ -27,15 +30,13 @@
   const shiftY = (iso, n) => { const [y, m, d] = iso.split("-").map(Number); const t = new Date(Date.UTC(y + n, m - 1, d)); if (t.getUTCMonth() !== m - 1) t.setUTCDate(0); return t.toISOString().slice(0, 10); };
   const KR_WIN = 30, SOON = 60, SUSP_M = 6;
 
-  /* 보안요원 명부 원본이 CARES 로 옮겨졌는지 */
-  const K = () => window.SemisCares;
-  const moved = () => !!(K() && K().moved().staff);
-  const MOVED_TEXT = "CARES 보안요원 명부에서 확인";
+  const CARES_TEXT = "CARES 보안요원 명부에서 확인";
 
   const JOBS = { screen: "보안검색", guard: "항공경비" };
   const POS_ORDER = { "팀장": 0, "반장": 0, "조장": 1, "대원": 2 };
   const UNITS = ["A반", "B반", "C반"];
   const TEAMS = ["A조", "B조", "C조", "일근"];
+  const TAB_IDS = ["staff", "edu", "duty", "vendor"];
 
   if (window.SemisDocs) SemisDocs.define(MOD, [
     { id: "license", label: "인허가 · 지정" }, { id: "roster", label: "요원 현황 제출자료", short: "요원 현황" }, { id: "inspect", label: "정기 · 불시 점검" },
@@ -90,12 +91,16 @@
   }
 
   let tab = "staff", q = "", jobF = "", onlyAct = false;
-  const TABS = [["staff", "요원 현황"], ["edu", "교육 이력"], ["vendor", "업체 · 점검"]];
+  const TABS = [["staff", "요원 현황"], ["edu", "교육 이력"], ["duty", "근무 배치"], ["vendor", "업체 · 점검"]];
   const hay = (a) => a.map(v => String(v || "")).join(" ").toLowerCase();
   const match = (s) => !q || hay([s.name, s.unit, s.team, s.pos, JOBS[s.job], roleOf(s), s.note]).indexOf(q.toLowerCase()) >= 0;
   const segHTML = (name, items, cur) => `<div class="seg" role="group" aria-label="${esc(name)}">${items.map(([v, lb]) =>
     `<button type="button" class="seg-btn" data-pseg="${esc(name)}" data-v="${esc(v)}" aria-pressed="${String(v) === String(cur)}">${esc(lb)}</button>`).join("")}</div>`;
   const sortStaff = (a, b) => (POS_ORDER[a.pos] ?? 3) - (POS_ORDER[b.pos] ?? 3) || (a.no || 999) - (b.no || 999) || String(a.name).localeCompare(String(b.name), "ko");
+  /* 명부 순서 — CARES 와 같게: 보안검색 먼저, 소속 순(조 없는 팀 전체 · A~C조 · 일근 / A~C반), 직책 · 번호 · 이름 */
+  const groupOf = (s) => (s.job === "screen" ? (s.team || s.pos || "검색") : s.unit);
+  const grpRank = (s) => (s.job === "screen" ? (s.team ? TEAMS.indexOf(s.team) + 1 || 90 : 0) : UNITS.indexOf(s.unit) + 1 || 90);
+  const sortRoster = (a, b) => (a.job === b.job ? 0 : a.job === "screen" ? -1 : 1) || grpRank(a) - grpRank(b) || groupOf(a).localeCompare(groupOf(b), "ko") || sortStaff(a, b);
 
   function personChip(s) {
     const st = status(s);
@@ -115,8 +120,9 @@
     const sc = ss.filter(s => s.job === "screen").sort(sortStaff);
     const lead = sc.filter(s => !s.team);
     const otherG = ss.filter(s => s.job === "guard" && UNITS.indexOf(s.unit) < 0).sort(sortStaff);
-    const pv = P(), moves = Array.isArray(pv.moves) ? pv.moves : [], tr = pv.trainees || {};
-    const movesHTML = moves.filter(m => m && (m.out || []).concat(m.inn || [], m.join || [], m.quit || []).length).map(m =>
+    const otherS = sc.filter(s => s.team && TEAMS.indexOf(s.team) < 0);
+    const pv = roster() || {}, moves = pv.moves || [], tr = pv.trainees || {};
+    const movesHTML = moves.filter(m => m.out.concat(m.inn, m.join, m.quit).length).map(m =>
       `<div class="pn-mv"><b>${esc(m.unit)}</b>${[["전입", m.inn], ["전출", m.out], ["입사", m.join], ["퇴사", m.quit]].filter(x => (x[1] || []).length)
         .map(([k, v]) => `<span><small>${k}</small>${esc(v.join(", "))}</span>`).join("")}</div>`).join("");
     const trList = [["항공경비", tr.guard], ["보안검색", tr.screen]].filter(x => (x[1] || []).length);
@@ -126,7 +132,7 @@
         <div class="pn-band"><h3>항공경비 <span class="mono">${staff().filter(s => s.job === "guard").length}</span></h3></div>
         <div class="pn-board">${UNITS.map(u => boardCol(u, g(u))).join("")}${otherG.length ? boardCol("기타", otherG) : ""}</div>
         <div class="pn-band"><h3>보안검색 <span class="mono">${staff().filter(s => s.job === "screen").length}</span></h3>${lead.length ? `<span class="pn-lead">${lead.map(personChip).join("")}</span>` : ""}</div>
-        <div class="pn-board">${TEAMS.map(tm => boardCol(tm, sc.filter(s => s.team === tm))).join("")}</div>
+        <div class="pn-board">${TEAMS.map(tm => boardCol(tm, sc.filter(s => s.team === tm))).join("")}${otherS.length ? boardCol("기타", otherS) : ""}</div>
       </div>
       ${movesHTML || trList.length ? `<div class="pn-foot">${movesHTML ? `<div><h4>변동 사항</h4>${movesHTML}</div>` : ""}${trList.length ? `<div><h4>교육 중</h4>${trList.map(([k, v]) => `<div class="pn-mv"><b>${k}</b><span>${esc(v.join(", "))}</span></div>`).join("")}</div>` : ""}</div>` : ""}`;
   }
@@ -134,8 +140,7 @@
   const years = () => Array.from(new Set([].concat(...staff().map(s => Object.keys(s.regs || {}))))).filter(y => /^\d{4}$/.test(y)).sort().slice(-3);
   const spanTxt = (x) => (x && (x.text || "") && x.text !== "-" ? (isISO(x.end) && x.start !== x.end ? dot(x.start) + "~" + dot(x.end).slice(3) : dot(x.end || x.start) || x.text) : "-");
   function eduRows() {
-    return staff().filter(s => (!jobF || s.job === jobF) && match(s) && (!onlyAct || needAct(s)))
-      .sort((a, b) => (a.job === b.job ? 0 : a.job === "screen" ? -1 : 1) || (b.sup === "sup") - (a.sup === "sup") || (a.no || 999) - (b.no || 999));
+    return staff().filter(s => (!jobF || s.job === jobF) && match(s) && (!onlyAct || needAct(s))).sort(sortRoster);
   }
   function eduHTML() {
     const ys = years();
@@ -149,7 +154,7 @@
         <tbody>${rows.map(s => { const x = status(s); return `<tr data-ps="${esc(s.id)}" class="is-click">
           <td>${esc(roleOf(s))}</td>
           <td data-role="title"><b>${esc(s.name)}</b>${supMark(s)}${s.chk ? ` ${ui.chip("확인 필요", "amber")}` : ""}</td>
-          <td>${esc(s.job === "screen" ? (s.team || s.pos || "검색") : s.unit)}</td>
+          <td>${esc(groupOf(s))}</td>
           <td class="mono">${esc(spanTxt(s.init))}</td><td class="mono">${esc(spanTxt(s.ojt))}</td><td class="mono">${esc(spanTxt(s.cert))}</td>
           ${ys.map(y => `<td class="mono">${esc(dot((s.regs || {})[y]) || "-")}</td>`).join("")}
           <td class="mono">${x.st === "exempt" ? '<span class="cell-sub">-</span>' : esc(dot(x.exp) || "-")}</td>
@@ -166,17 +171,16 @@
         <div class="pn-vh"><h4>${esc(v.name)}</h4>${v.kind ? ui.chip(v.kind, "blue") : ""}${canW ? `<button type="button" class="mt-btn m-ed" data-pv-edit="${esc(v.id)}" aria-label="업체 정보 수정">${icon("notes", 15)}</button>` : ""}</div>
         ${v.svc ? `<p class="pn-vs">${esc(v.svc)}</p>` : ""}
         <dl class="pn-vd">${[["지정 · 인가", v.lic], ["계약", v.contract], ["담당", v.contact], ["비고", v.note]].filter(x => x[1]).map(([k, x]) => `<div><dt>${k}</dt><dd>${esc(x)}</dd></div>`).join("")}</dl>
-        ${v.id === "proscom" || vs.length === 1 ? `<div class="pn-vk">${moved() ? "" : `<span>요원 <b class="mono">${staff().length}</b></span>`}<span>최근 점검 <b class="mono">${lastInsp ? esc(dot(lastInsp.date)) : "-"}</b></span></div>` : ""}
+        ${v.id === "proscom" || vs.length === 1 ? `<div class="pn-vk">${roster() ? `<span>요원 <b class="mono">${staff().length}</b></span>` : ""}<span>최근 점검 <b class="mono">${lastInsp ? esc(dot(lastInsp.date)) : "-"}</b></span></div>` : ""}
       </article>`).join("") : ui.empty("등록된 업체가 없습니다.")}
       ${canW ? `<button type="button" class="link-btn pn-vadd m-ed" id="pn-vadd">${icon("plus", 14)}<span>업체 추가</span></button>` : ""}</div>
       ${window.SemisDocs ? SemisDocs.card(MOD, { title: "업체 증빙 문서" }) : ""}`;
   }
 
   function personView(id) {
-    const s = arr("staff").find(x => x && x.id === id);
+    const s = staff().find(x => x.id === id);
     if (!s) return;
     const x = status(s);
-    const canW = SeMIS.canEdit();
     const ys = Object.keys(s.regs || {}).sort();
     openModal(`<h3>${esc(s.name)} ${supMark(s)} <small class="au-mh">${esc(roleOf(s))}</small></h3>
       <dl class="pn-dl">
@@ -190,74 +194,8 @@
         ${s.note ? `<div><dt>비고</dt><dd>${esc(s.note)}</dd></div>` : ""}
         ${s.chk ? `<div><dt>확인 필요</dt><dd>${esc(s.chk)}</dd></div>` : ""}
       </dl>
-      <div class="modal-actions">${canW ? '<button type="button" class="link-btn" data-act="edit">수정</button><span class="spacer" style="flex:1"></span>' : ""}
-        <button type="button" class="btn btn-ghost" data-act="cancel">닫기</button></div>`);
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="cancel">닫기</button></div>`);
     $("#modal-box [data-act=cancel]").onclick = closeModal;
-    const e = $("#modal-box [data-act=edit]");
-    if (e) e.onclick = () => personForm(id);
-  }
-  const spanIn = (id, lb, x) => `<div class="form-row"><label for="${id}">${lb}</label><input id="${id}" value="${esc((x && x.text) || "")}" maxlength="40" autocomplete="off" placeholder="예: 26.03.03~03.06"></div>`;
-  /* '26.03.03~03.06' · '26.03.03' · '2026-03-03' → { text, start, end } */
-  function parseSpan(t) {
-    const s = norm(t);
-    if (!s || s === "-") return { text: s, start: "", end: "" };
-    if (isISO(s)) return { text: s, start: s, end: s };
-    const m = /^'?(\d{2})\.(\d{1,2})\.(\d{1,2})/.exec(s);
-    if (!m) return { text: s, start: "", end: "" };
-    const y = 2000 + Number(m[1]), mo = Number(m[2]), da = Number(m[3]);
-    const pad = (n) => String(n).padStart(2, "0");
-    const start = `${y}-${pad(mo)}-${pad(da)}`;
-    const seg = s.slice(m[0].length).split(/[~,]/).map(x => x.trim()).filter(Boolean).pop() || "";
-    const n = (seg.match(/\d+/g) || []).map(Number);
-    let ey = y, em = mo, ed = da;
-    if (n.length >= 3) { ey = 2000 + n[0]; em = n[1]; ed = n[2]; }
-    else if (n.length === 2) { em = n[0]; ed = n[1]; if (em < mo) ey = y + 1; }
-    else if (n.length === 1) ed = n[0];
-    const end = `${ey}-${pad(em)}-${pad(ed)}`;
-    return { text: s, start, end: isISO(end) ? end : start };
-  }
-  function personForm(id) {
-    if (!SeMIS.canEdit() || moved()) return;
-    const s = id ? arr("staff").find(x => x && x.id === id) : null;
-    const v = Object.assign({ name: "", job: "screen", unit: "", team: "", pos: "대원", sup: "", init: {}, ojt: {}, cert: {}, regs: {}, note: "", chk: "" }, s || {});
-    const ys = Array.from(new Set(years().concat([String(new Date().getFullYear())]))).sort().slice(-3);
-    openModal(`<h3>${s ? "요원 수정" : "요원 추가"}</h3>
-      <div class="form-grid">
-        <div class="form-row"><label for="pf-name">성명</label><input id="pf-name" value="${esc(v.name)}" maxlength="20" autocomplete="off"></div>
-        <div class="form-row"><label for="pf-job">직무</label><select id="pf-job">${Object.keys(JOBS).map(k => `<option value="${k}" ${v.job === k ? "selected" : ""}>${JOBS[k]}</option>`).join("")}</select></div>
-      </div>
-      <div class="form-grid">
-        <div class="form-row"><label for="pf-unit">반 · 조</label><input id="pf-unit" value="${esc(v.job === "screen" ? v.team : v.unit)}" maxlength="10" autocomplete="off" list="pf-units" placeholder="A반 · B반 · C반 / A조 · B조 · C조 · 일근"><datalist id="pf-units">${UNITS.concat(TEAMS).map(u => `<option value="${u}">`).join("")}</datalist></div>
-        <div class="form-row"><label for="pf-pos">직책</label><select id="pf-pos">${["팀장", "반장", "조장", "대원"].map(p => `<option ${v.pos === p ? "selected" : ""}>${p}</option>`).join("")}</select></div>
-      </div>
-      <div class="form-row"><label for="pf-sup">감독자</label><select id="pf-sup"><option value="">-</option><option value="sup" ${v.sup === "sup" ? "selected" : ""}>감독자 ★</option><option value="plan" ${v.sup === "plan" ? "selected" : ""}>감독자 예정 ☆</option></select></div>
-      <div class="form-grid">${spanIn("pf-init", "초기교육", v.init)}${spanIn("pf-ojt", "직무교육(OJT)", v.ojt)}</div>
-      ${spanIn("pf-cert", "인증평가", v.cert)}
-      <div class="form-row"><label>정기교육</label><div class="pn-regs">${ys.map(y => `<label><small>${y}</small><input type="date" data-reg="${y}" value="${esc((v.regs || {})[y] || "")}"></label>`).join("")}</div></div>
-      <div class="form-row"><label for="pf-note">비고</label><input id="pf-note" value="${esc(v.note)}" maxlength="200" autocomplete="off"></div>
-      <div class="form-row"><label for="pf-chk">확인 필요</label><input id="pf-chk" value="${esc(v.chk)}" maxlength="200" autocomplete="off"></div>
-      <div class="modal-actions">
-        ${s ? '<button type="button" class="link-btn danger" data-act="left">퇴사 · 전출 처리</button><span class="spacer" style="flex:1"></span>' : ""}
-        <button type="button" class="btn btn-ghost" data-act="cancel">취소</button><button type="button" class="btn btn-primary" data-act="ok">저장</button></div>`, { wide: true });
-    $("#modal-box [data-act=cancel]").onclick = closeModal;
-    const lf = $("#modal-box [data-act=left]");
-    if (lf) lf.onclick = () => confirmModal(s.name + " 요원을 명부에서 제외할까요? (기록은 남습니다)", () => { s.left = todayISO(); SeMIS.save(); toast("명부에서 제외했습니다."); paint(); });
-    $("#modal-box [data-act=ok]").onclick = () => {
-      const name = norm($("#pf-name").value);
-      if (!name) { toast("성명을 입력하세요.", true); $("#pf-name").focus(); return; }
-      const job = $("#pf-job").value, unitTxt = norm($("#pf-unit").value);
-      const regs = {};
-      $$("#modal-box [data-reg]").forEach(i => { if (isISO(i.value)) regs[i.dataset.reg] = i.value; });
-      Object.keys(v.regs || {}).forEach(y => { if (ys.indexOf(y) < 0 && isISO(v.regs[y])) regs[y] = v.regs[y]; });   // 화면 밖 연도는 보존
-      const rec = { name, job, unit: job === "screen" ? "검색" : unitTxt, team: job === "screen" ? unitTxt : "", pos: $("#pf-pos").value, sup: $("#pf-sup").value,
-        init: parseSpan($("#pf-init").value), ojt: parseSpan($("#pf-ojt").value), cert: parseSpan($("#pf-cert").value), regs,
-        note: norm($("#pf-note").value), chk: norm($("#pf-chk").value) };
-      const pv = P();
-      if (!Array.isArray(pv.staff)) pv.staff = [];
-      if (s) Object.assign(s, rec); else pv.staff.push(Object.assign({ id: uid("st"), vid: (vendors()[0] || {}).id || "" }, rec));
-      D()[KEY] = pv;
-      SeMIS.save(); closeModal(); toast("저장했습니다."); paint();
-    };
   }
   function vendorForm(id) {
     if (!SeMIS.canEdit()) return;
@@ -284,28 +222,23 @@
     };
   }
 
-  function movedHTML(canW) {
-    return `<section class="card">${ui.empty("보안요원 명부 · 교육 이력은 CARES에서 관리합니다.",
-      `<a class="btn btn-primary btn-sm" href="${esc(K().STAFF_URL)}" target="_blank" rel="noopener">${icon("external", 16)}<span>CARES 보안요원</span></a>`)}</section>`
-      + vendorHTML(canW);
+  /* 명부를 아직 못 받았을 때 */
+  function waitHTML() {
+    const f = feed();
+    if (f.code === "role" || f.code === "login") return `<section class="card">${ui.empty(f.code === "role" ? "이 계정은 보안요원 명부를 볼 수 없습니다." : "로그인 후 볼 수 있습니다.")}</section>`;
+    if (f.err && !f.loading) return `<section class="card"><p class="dy-msg">CARES 연결 안 됨 · ${esc(f.err)}<button type="button" class="link-btn" data-pn-retry>다시 시도</button></p></section>`;
+    return `<section class="card"><div class="scr-wait dy-wait" role="status"><span class="cfe-spin" aria-hidden="true"></span>CARES에서 보안요원 명부를 불러오는 중입니다.</div></section>`;
   }
-  function exportFile() {
-    if (!SeMIS.isAdmin() || !K()) return;
-    const doc = K().exportDoc(D());
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 1)], { type: "application/json" }));
-    a.download = "hdrive-cares-" + todayISO() + ".json";
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    toast("장비 " + doc.equipment.length + "대 · 요원 " + doc.partners.staff.length + "명을 파일로 내보냈습니다.");
-  }
+  const dutyOn = () => !!(window.SemisScreen && SemisScreen.boardHTML);
   function bodyHTML(canW) {
-    if (moved()) return movedHTML(canW);
-    if (tab === "edu") return `<section class="card">${eduHTML()}</section>`;
     if (tab === "vendor") return vendorHTML(canW);
-    return `<section class="card">${staffHTML()}</section>`;
+    if (tab === "duty") return dutyOn() ? SemisScreen.boardHTML() : "";
+    if (!roster()) return waitHTML();
+    return `<section class="card">${tab === "edu" ? eduHTML() : staffHTML()}</section>`;
   }
   function wire(box) {
+    const rt = $("[data-pn-retry]", box);
+    if (rt) rt.onclick = () => { load(true); paint(); };
     $$("[data-ps]", box).forEach(el => el.onclick = () => personView(el.dataset.ps));
     $$("[data-pv-edit]", box).forEach(el => el.onclick = () => vendorForm(el.dataset.pvEdit));
     const va = $("#pn-vadd", box); if (va) va.onclick = () => vendorForm("");
@@ -330,64 +263,97 @@
     if (SeMIS.renderNav) try { SeMIS.renderNav(); } catch (e) { /* 배지만 영향 */ }
     if (SeMIS.tidyView) try { SeMIS.tidyView(); } catch (e) { /* 정돈만 영향 */ }
   }
+  /* CARES 명부 읽기 — 새로 받은 것이 있으면 화면을 다시 그린다(검색 입력 중이면 입력칸은 그대로) */
+  function load(force) {
+    if (!K() || !K().staff) return Promise.resolve();
+    const at = feed().at;
+    return K().load({ parts: ["staff"], force: !!force }).then(() => {
+      if (feed().at === at || routeNow() !== MOD) return;
+      const qi = document.activeElement && document.activeElement.id === "pn-q" ? document.activeElement : null;
+      const host = qi && qi.closest(".card");
+      const ae = document.activeElement, box = document.getElementById("pn-body");
+      if (!qi && ae && box && box.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;   // 문서 검색 등 입력 중
+      if (host && roster()) { ui.repaintKeep(host, tab === "edu" ? eduHTML() : staffHTML(), qi); wire(host); return; }
+      SeMIS.renderView();
+    });
+  }
+  function metaText() {
+    const r = roster(), f = feed();
+    if (!r) return "CARES";
+    const up = r.updatedAt ? K().mdk(K().dayKey(r.updatedAt)) + " " + K().hm(r.updatedAt) + " 수정" : "";
+    return ["CARES", r.asOf ? "기준 " + dot(r.asOf) : "", up, f.err ? "갱신 실패" : ""].filter(Boolean).join(" · ");
+  }
   function render(root) {
     const canW = SeMIS.canEdit();
     const t = stats();
-    const pv = P();
-    const mv = moved();
-    const exp = SeMIS.isAdmin() && K() && !(K().moved().ledger && K().moved().staff)
-      ? `<button type="button" class="btn btn-ghost btn-sm ph-rare" id="pn-export">${icon("down", 16)}<span>CARES 이관 파일</span></button>` : "";
-    const act = exp + (!canW ? "" : mv || tab === "vendor"
-      ? `<button type="button" class="btn btn-primary btn-sm" id="pn-dadd">${icon("plus", 16)}<span>점검 · 증빙 추가</span></button>`
-      : `<button type="button" class="btn btn-primary btn-sm" id="pn-add">${icon("plus", 16)}<span>요원 추가</span></button>`);
-    const after = () => {
-      const ex = $("#pn-export", root); if (ex) ex.onclick = exportFile;
-      const dd0 = $("#pn-dadd", root); if (dd0) dd0.onclick = () => window.SemisDocs && SemisDocs.form("", { mod: MOD, grp: "inspect", org: (vendors()[0] || {}).name || "" });
-      /* 이관 여부가 바뀌면 화면을 다시 그린다 */
-      if (K()) K().load({ parts: ["moved"] }).then(() => { if (moved() !== mv && routeNow() === MOD) SeMIS.renderView(); });
-    };
-    if (mv) {
-      root.innerHTML = ui.head({ title: TITLE, meta: "", actions: act }) + `<div id="pn-body">${bodyHTML(canW)}</div>`;
-      wire(root); after();
-      return;
-    }
-    root.innerHTML = ui.head({ title: TITLE, meta: pv.asOf ? "기준 " + dot(pv.asOf) : "", actions: act })
-      + ui.stats([
+    const people = tab === "staff" || tab === "edu";
+    const act = tab === "vendor"
+      ? (canW ? `<button type="button" class="btn btn-primary btn-sm" id="pn-dadd">${icon("plus", 16)}<span>점검 · 증빙 추가</span></button>` : "")
+      : (people && K() ? `<a class="btn btn-ghost btn-sm" href="${esc(K().STAFF_URL)}" target="_blank" rel="noopener">${icon("external", 16)}<span>CARES 보안요원</span></a>` : "")
+        + `<button type="button" class="btn btn-ghost btn-sm ph-rare" id="pn-refresh" title="CARES 자료 새로고침">${icon("refresh", 16)}<span>새로고침</span></button>`;
+    root.innerHTML = ui.head({ title: TITLE, meta: people ? metaText() : tab === "duty" ? "CARES" : "", actions: act })
+      + (people && roster() ? ui.stats([
         { label: "보안요원", value: t.all, sub: "검색 " + t.screen + " · 경비 " + t.guard },
         { label: "감독자", value: t.sup, sub: t.plan ? "예정 " + t.plan : "" },
         { label: "검색요원 자격 유효", value: t.screen ? t.qual + "/" + t.screen : "-", tone: t.screen && t.qual < t.screen ? "warn" : "" },
         { label: "정기교육 조치 필요", value: t.act, tone: t.act ? "bad" : "ok" }
-      ])
+      ]) : "")
       + `<div class="eq-tabs" role="tablist" aria-label="협력사 화면">${TABS.map(([id, lb]) =>
         `<button type="button" role="tab" class="eq-tab" data-ptab="${id}" aria-selected="${tab === id}">${esc(lb)}</button>`).join("")}</div>`
       + `<div id="pn-body">${bodyHTML(canW)}</div>`;
     $$("[data-ptab]", root).forEach(x => x.onclick = () => { tab = x.dataset.ptab; q = ""; SeMIS.renderView(); });
-    const ad = $("#pn-add", root); if (ad) ad.onclick = () => personForm("");
-    wire(root); after();
+    const dd = $("#pn-dadd", root); if (dd) dd.onclick = () => window.SemisDocs && SemisDocs.form("", { mod: MOD, grp: "inspect", org: (vendors()[0] || {}).name || "" });
+    const rf = $("#pn-refresh", root); if (rf) rf.onclick = () => { rf.disabled = true; (tab === "duty" ? SemisScreen.loadBoard(true) : load(true)).then(() => { rf.disabled = false; }); };
+    wire(root);
+    if (tab === "duty" && dutyOn()) SemisScreen.mountBoard(root);
+    else load();
   }
 
   SeMIS.registerModule(MOD, {
     title: TITLE,
-    navBadge() { return moved() ? "" : (stats().act || ""); },
+    navBadge() { return stats().act || ""; },   // 명부를 읽은 뒤에만
     render
   });
 
   if (window.SemisSearch) SemisSearch.register({
     id: MOD, group: TITLE, ico: "users", module: MOD,
-    items: () => (moved() ? [] : staff()).map(s => ({ title: s.name, sub: [roleOf(s), s.job === "screen" ? s.team : s.unit, s.pos].filter(Boolean).join(" · "),
+    items: () => (ask(), staff()).map(s => ({ title: s.name, sub: [roleOf(s), s.job === "screen" ? s.team : s.unit, s.pos].filter(Boolean).join(" · "),
       text: [s.name, roleOf(s), s.unit, s.team], route: MOD, pick: () => { tab = "edu"; q = ""; jobF = ""; onlyAct = false; }, focus: SeMIS.seekSel("data-ps", s.id) }))
       .concat(vendors().map(v => ({ title: v.name, sub: v.svc || "협력사", route: MOD, pick: () => { tab = "vendor"; }, focus: SeMIS.seekSel("data-pv", v.id) })))
   });
 
+  /* 통합 검색 · 수검 증빙이 명부를 쓸 때 — 아직 없으면 읽어 두고, 도착하면 그 화면을 한 번 다시 그린다 */
+  let hooked = false, had = false;
+  function ask() {
+    if (!K() || !K().staff) return;
+    if (!hooked) {
+      hooked = true;
+      K().onLoad(() => {
+        const now = !!roster();
+        if (now === had) return;
+        had = now;
+        if (!now) return;
+        if (window.SemisSearch && SemisSearch.refresh) SemisSearch.refresh();
+        if (window.SemisAudit && SemisAudit.refreshEv) SemisAudit.refreshEv();
+        if (SeMIS.renderNav) try { SeMIS.renderNav(); } catch (e) { /* 배지만 영향 */ }
+      });
+    }
+    had = !!roster();
+    K().load({ parts: ["staff"] });
+  }
+
   /* 수검 체크리스트 증빙 */
   const DOC = (g, days) => (window.SemisDocs ? SemisDocs.evid(MOD, g, days) : { ok: false, text: "" });
   function evidence(mid) {
-    const t = stats();
-    /* 이관 뒤 — 인원 · 자격 판정은 CARES 명부가 원본. 문서 증빙 항목은 그대로 */
-    if (moved() && ["3.1", "3.3", "3.4", "3.5", "9.2.1"].indexOf(mid) < 0) {
-      if (mid === "1.3") { const d = DOC("edu", 400); return d.ok ? d : { ok: false, text: MOVED_TEXT }; }
-      return { ok: false, text: MOVED_TEXT };
+    /* 인원 · 자격은 CARES 명부로 판정. 문서로 증빙하는 항목은 명부와 무관 */
+    if (["3.1", "3.3", "3.4", "3.5", "9.2.1"].indexOf(mid) < 0) {
+      ask();
+      if (!roster()) {
+        const d = mid === "1.3" ? DOC("edu", 400) : null;
+        return d && d.ok ? d : { ok: false, text: CARES_TEXT };
+      }
     }
+    const t = stats();
     switch (mid) {
       case "3.1": return DOC("license");
       case "3.3": { const d = DOC("inspect", 365); return d.ok ? d : { ok: false, text: "1년 안 점검 기록 없음" }; }
@@ -406,10 +372,17 @@
   window.SemisEvidence = window.SemisEvidence || {};
   window.SemisEvidence[MOD] = evidence;
   window.SemisDeep = window.SemisDeep || {};
-  window.SemisDeep[MOD] = (sub) => { if (["staff", "edu", "vendor"].indexOf(sub) >= 0) { tab = sub; q = ""; onlyAct = false; } };
+  window.SemisDeep[MOD] = (sub) => { if (TAB_IDS.indexOf(sub) >= 0) { tab = sub; q = ""; onlyAct = false; } };
 
   window.SemisPartners = {
-    status, chainExp, stats, parseSpan, roleOf, needAct, ST, moved, exportFile,
+    status, chainExp, stats, roleOf, needAct, ST, sortRoster, load,
+    /* 인원 관리 '명단 가져오기'용 — { list: [{ name, pos, org }], err } */
+    async people() {
+      if (K() && K().staff) await K().load({ parts: ["staff"] });
+      const v = vendors().find(x => x && /프로에스콤/.test(String(x.name || ""))) || vendors().find(x => x && /보안검색|경비/.test(String(x.kind || "")));
+      const org = (v && norm(v.name)) || "프로에스콤";
+      return { list: staff().map(s => ({ name: s.name, pos: s.pos, org })), err: roster() ? "" : feed().err || "CARES에 연결하지 못했습니다" };
+    },
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
     getState() { return { tab, q, jobF, onlyAct }; },
     setState(o) { o = o || {}; if (o.tab) tab = o.tab; if (o.q !== undefined) q = String(o.q || ""); if (o.jobF !== undefined) jobF = o.jobF; if (o.onlyAct !== undefined) onlyAct = !!o.onlyAct; }

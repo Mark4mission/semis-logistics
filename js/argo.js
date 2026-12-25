@@ -354,8 +354,9 @@
     dissem: { mod: "dissem", label: "전파교육", rows: () => arr(isObj(D().dissem) ? D().dissem.events : []).filter(x => x && x.id).map(x => ({ id: x.id, date: x.date, title: x.title, kind: x.kind,
       src: x.src || undefined, targets: arr(x.targets).length, done: window.SemisDissem && SemisDissem.done ? (() => { try { return SemisDissem.done(x); } catch (e) { return undefined; } })() : undefined, note: x.note || undefined }))
       .sort((a, b) => String(b.date).localeCompare(String(a.date))) },
-    partners: { mod: "partners", label: "협력사 · 보안요원", rows: () => { const p = isObj(D().partners) ? D().partners : {}; const vs = {}; arr(p.vendors).forEach(v => { if (v && v.id) vs[v.id] = v.name; });
-      return arr(p.vendors).map(v => Object.assign({ type: "업체" }, slim(v))).concat(arr(p.staff).filter(s => s && !s.left).map(s => Object.assign({ type: "요원", vendor: vs[s.vid] || undefined }, slim(s)))); } },
+    /* 요원 명부의 원본은 CARES — 이름 · 자격 · 교육 이력은 AI 로 보내지 않고 화면으로 안내한다 */
+    partners: { mod: "partners", label: "협력사 · 보안요원", note: "보안요원 명부 · 자격 · 교육 이력 · 근무 배치는 여기서 조회할 수 없음 — '협력사 · 보안요원' 화면(CARES 자료 열람)에서 확인하도록 안내",
+      rows: () => arr(isObj(D().partners) ? D().partners.vendors : []).filter(v => v && v.id).map(v => Object.assign({ type: "업체" }, slim(v))) },
     seclog: { mod: "inspection", label: "보안 기록부", rows: () => (window.SemisSeclog ? SemisSeclog.logs() : []).map(r => { const tp = SemisSeclog.tplOf(r.tid);
       return Object.assign({ form: tp ? tp.name : r.tid }, slim(Object.assign({}, r, { tid: undefined }))); }).sort((a, b) => String(b.date).localeCompare(String(a.date))) },
     weekly: { mod: "weekly", label: "주간업무보고", rows: () => (window.SemisWeekly ? SemisWeekly.argoRows() : []) },
@@ -369,7 +370,7 @@
     let rows = [];
     try { rows = c.rows() || []; } catch (e) { rows = []; }
     const r = pick(rows, inp, 50);
-    return { collection: inp.collection, total: r.total, items: r.items };
+    return Object.assign({ collection: inp.collection, total: r.total, items: r.items }, c.note ? { note: c.note } : {});
   }
   function catalog() {
     const c = window.SemisDesk ? SemisDesk.catalog() : {};

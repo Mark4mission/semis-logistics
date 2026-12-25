@@ -4514,29 +4514,23 @@ function makeServer(opts = {}) {
         ok(JSON.parse(e.w.localStorage.getItem(K.MOVED_CACHE)).ledger.total === 20, "마지막 확인 값 저장");
         pubStatus = 500; await reload(); ok(K.moved().ledger, "연동 실패 = 마지막으로 확인한 값 유지"); pubStatus = 200;
       });
-      await ta("MV04 보안요원 이관 뒤: 명부 · 교육 이력 닫힘 · 업체 · 증빙은 그대로 · 수검 증빙 인원 판정은 CARES 확인", async () => {
-        const P = e.w.SemisPartners;
-        e.S.data.partners = { asOf: "2026-08-10", vendors: [{ id: "v-psc", name: "프로에스콤", kind: "보안검색 · 항공경비" }], staff: [
+      await ta("MV04 보안요원 이관 뒤: 옛 H:drive 명부는 화면 · 이관 파일 어디에도 나오지 않음(CARES 새 명부를 덮어쓰지 않게) · 원자료는 그대로 · 업체 · 증빙은 H:drive", async () => {
+        e.S.data.partners = { asOf: "2026-08-10", src: "인원 현황", vendors: [{ id: "v-psc", name: "프로에스콤", kind: "보안검색 · 항공경비" }], staff: [
           { id: "s1", vid: "v-psc", name: "가나다", job: "screen", unit: "검색", team: "A조", pos: "대원", cert: { end: "2026-10-20" }, regs: {} },
-          { id: "s2", vid: "v-psc", name: "라마바", job: "guard", unit: "A반", pos: "대원", regs: {} }] };
+          { id: "s2", vid: "v-psc", name: "라마바", job: "guard", unit: "A반", pos: "대원", regs: {} }], moves: [{ unit: "A반", inn: ["라마바"], out: [], join: [], quit: [] }], trainees: { guard: ["사아자"] } };
         const before = JSON.stringify(e.S.data.partners);
-        go(e, "partners");
-        ok(q(e, "#pn-add") && q(e, "[data-ps]") && q(e, "#pn-export"), "이관 전: 요원 추가 · 명부 · 내보내기");
-        eq(e.w.SemisEvidence.partners("8.2").ok, true, "이관 전 자격 판정");
+        eq(K.exportDoc(e.S.data, "t").partners.staff.length, 2, "이관 전 = 이관 파일에 요원");
         pub = [PUB_LEDGER, PUB_STAFF]; await reload();
-        ok(P.moved() && K.moved().staff);
-        go(e, "partners");
-        ok(!q(e, "#pn-add") && !q(e, "[data-ps]") && !q(e, "[data-ptab]"), "명부 · 탭 · 요원 추가 없음");
-        ok(!q(e, "#pn-export"), "둘 다 옮긴 뒤 내보내기 단추 없음");
-        ok(!/가나다|라마바/.test(q(e, "#view").textContent), "이름 표시 없음");
-        const link = q(e, '#pn-body a[href$="#/staff"]'); ok(link && link.target === "_blank", "CARES 보안요원 단추");
+        ok(K.moved().staff);
+        const x = K.exportDoc(e.S.data, "t");
+        eq(JSON.stringify(x.partners), JSON.stringify({ asOf: "", src: "", staff: [], moves: [], trainees: { guard: [], screen: [] } }), "이관 뒤 = 요원 · 변동 사항 비움");
+        eq(x.equipment.length, 4, "장비는 그대로");
+        ["staff", "edu", "duty", "vendor"].forEach(tb => { e.w.SemisDeep.partners(tb); go(e, "partners"); ok(!/가나다|라마바|사아자/.test(q(e, "#view").textContent), tb + " 탭에 옛 이름 없음"); });
         ok(q(e, "[data-pv]") && q(e, "#pn-dadd"), "업체 카드 · 점검 증빙 추가 그대로");
-        eq(JSON.stringify(e.w.SemisEvidence.partners("8.2")), JSON.stringify({ ok: false, text: "CARES 보안요원 명부에서 확인" }));
-        eq(e.w.SemisEvidence.partners("5.2").ok, false); eq(e.w.SemisEvidence.partners("1.3").ok, false);
+        ok(!q(e, "#pn-export") && !q(e, "#pn-add"), "요원 추가 · 내보내기 단추 없음");
         eq(e.w.SemisEvidence.partners("3.1").text, e.w.SemisDocs.evid("partners", "license").text, "문서 증빙 항목은 그대로");
-        e.w.SemisDeep.partners("edu"); go(e, "partners"); ok(q(e, '#pn-body a[href$="#/staff"]'), "교육 이력으로 들어와도 같은 안내");
         eq(JSON.stringify(e.S.data.partners), before, "H:drive 원자료 손대지 않음");
-        go(e, "scr-equip"); ok(!q(e, "[data-cares-export]"), "검색장비 화면도 내보내기 단추 없음");
+        go(e, "scr-equip"); ok(!q(e, "[data-cares-export]"), "둘 다 옮긴 뒤 내보내기 단추 없음");
       });
       await ta("MV05 되돌림: CARES 표시가 없어지면 종전 화면 · 다른 연동 묶음은 pubStats 를 읽지 않음", async () => {
         const n = mvCalls.length;
@@ -4544,7 +4538,6 @@ function makeServer(opts = {}) {
         pub = null; await reload();
         ok(!K.moved().ledger && !K.moved().staff);
         go(e, "scr-equip"); ok(q(e, "#eq-add") && qa(e, ".eq-tbl [data-eq]").length === 4);
-        go(e, "partners"); ok(q(e, "#pn-add") && q(e, "[data-ps]"));
         e.w.localStorage.removeItem(K.MOVED_CACHE);
         ok(!/method:\s*"(PATCH|DELETE|PUT)"/.test(read("js/cares.js")), "쓰기 메서드 없음");
         ok(read("js/cares.js").indexOf("staffRoster") < 0 && read("js/cares.js").indexOf("equipLedger") < 0, "비공개 컬렉션(명부 · 대장 원본)은 읽지 않음");
@@ -4774,6 +4767,145 @@ function makeServer(opts = {}) {
         ok(read("css/main.css").indexOf(".scr-duty") > 0 && read("css/main.css").indexOf(".td-row[hidden]") > 0);
         eq(e.errors.length, 0, e.errors.join(" | "));
         A.check = check0; e.w.close();
+      });
+    }
+    /* ── 협력사 · 보안요원 = CARES 열람(v1.138) — 명부는 staffFeed, 근무 배치는 dutyFeed. 시험 자료는 CARES 가 만든 가짜 이름 자료(tests/fixtures/staff-feed.json) ── */
+    {
+      const SX = JSON.parse(read("tests/fixtures/staff-feed.json")), DX = JSON.parse(read("tests/fixtures/duty-feed.json"));
+      const TOK = "cd".repeat(32), calls = [];
+      let staffRes = () => ({ status: 200, body: SX.feed }), dutyFn = null;
+      const T0 = "2026-12-18";
+      const DAYS = [["2026-12-19", "C"], ["2026-12-18", "B"], ["2026-12-17", "A"], ["2026-12-16", "C"]].map(x => ({ date: x[0], crew: x[1] }));
+      const dutyOk = (date) => ({ status: 200, body: Object.assign({}, DX.feed, { date, today: T0, days: DAYS, crew: (DAYS.find(x => x.date === date) || {}).crew || "", has: DAYS.some(x => x.date === date) }) });
+      dutyFn = (b) => dutyOk(b.date || T0);
+      const e = makeEnv(), K = e.w.SemisCares, P = e.w.SemisPartners, SN = e.w.SemisScreen;
+      e.w.print = () => {};
+      const realNow = e.w.Date.now.bind(e.w.Date), OFF = Date.parse(T0 + "T01:37:00Z") - Date.now();
+      e.w.Date.now = () => realNow() + OFF;
+      P.setToday(T0);
+      K._setFetch((url, opts) => {
+        url = String(url);
+        if (url !== K.STAFF_FN && url !== K.DUTY_FN) return fake(url, opts);
+        calls.push({ url, opts, body: JSON.parse(opts.body) });
+        const r = url === K.STAFF_FN ? staffRes() : dutyFn(JSON.parse(opts.body));
+        if (r.net) return Promise.reject(new TypeError("Failed to fetch"));
+        return Promise.resolve({ ok: r.status >= 200 && r.status < 300, status: r.status, json: () => Promise.resolve(JSON.parse(JSON.stringify(r.body || {}))) });
+      });
+      e.S.data.partners = { asOf: "2026-08-10", vendors: [{ id: "v-psc", name: "프로에스콤", kind: "보안검색 · 항공경비" }], staff: [{ id: "old", vid: "v-psc", name: "옛사람", job: "guard", unit: "A반", pos: "대원", regs: {} }] };
+      const nStaff = () => calls.filter(c => c.url === K.STAFF_FN).length;
+      const force = () => K.load({ parts: ["staff"], force: true });
+      const stat = () => qa(e, "#view > .stat-row .stat, #view .page-head ~ .stat-row .stat").map(x => x.querySelector(".stat-label").textContent + "=" + x.querySelector(".stat-value").textContent).join("|");
+      await ta("CS01 명부 읽기: 로그인 세션 · 공개 키로 staffFeed 에만 물음 · 받기 전엔 '불러오는 중' · 메모리에만 · 5분 안에는 다시 묻지 않음", async () => {
+        loginAs(e, "manager", { token: TOK });
+        e.w.SemisDeep.partners("staff"); go(e, "partners");
+        ok(/불러오는 중/.test(q(e, "#pn-body").textContent), "불러오는 중"); ok(!/옛사람/.test(q(e, "#view").textContent));
+        await tick(30);
+        eq(nStaff(), 1);
+        const c = calls.find(x => x.url === K.STAFF_FN);
+        eq(c.url, "https://asia-northeast3-airzeta-security-system.cloudfunctions.net/staffFeed");
+        eq(c.opts.method, "POST"); eq(c.opts.headers["x-semis-token"], TOK); eq(c.opts.headers.apikey, e.w.SemisSync.ANON);
+        ok(qa(e, "#pn-board [data-ps]").length === SX.expect.stats.all, "도착하면 다시 그림");
+        const stores = [e.w.localStorage, e.w.sessionStorage].map(s2 => Object.keys(s2).map(k => s2.getItem(k)).join("\n")).join("\n");
+        ok(stores.indexOf("가갑") < 0 && stores.indexOf("정기교육 이수증 확인") < 0, "브라우저 저장소에 남기지 않음");
+        ok(JSON.stringify(e.S.data).indexOf("가갑") < 0, "H:drive 공용 자료에 넣지 않음");
+        go(e, "dashboard"); go(e, "partners"); await tick(10); eq(nStaff(), 1, "유효기간 안");
+      });
+      await ta("CS02 화면 계산 = CARES 화면 계산 — 정기교육 상태 · 다음 기한 · 집계 · 명부 순서(기대값은 CARES 가 만듦)", async () => {
+        const list = K.staff().data.list;
+        eq(list.length, SX.expect.order.length);
+        list.forEach(m => { const x = P.status(m, SX.expect.today); eq(JSON.stringify({ st: x.st, exp: x.exp }), JSON.stringify(SX.expect.status[m.id]), m.name); });
+        eq(list.slice().sort(P.sortRoster).map(m => m.id).join(), SX.expect.order.join());
+        const t1 = P.stats(); Object.keys(SX.expect.stats).forEach(k => eq(t1[k], SX.expect.stats[k], k));
+      });
+      await ta("CS03 요원 현황 · 교육 이력: 반 · 조 편성(목록 밖 소속은 기타) · 변동 사항 · 교육 중 · 기준일 · 표 순서 · 조치 필요만 · 상세 창 — 추가 · 수정 · 삭제 단추 없음", async () => {
+        loginAs(e, "admin", { token: TOK }); await force();
+        e.w.SemisDeep.partners("staff"); go(e, "partners"); await tick(10);
+        eq(stat(), "보안요원=15|감독자=2|검색요원 자격 유효=6/10|정기교육 조치 필요=7");
+        eq(qa(e, "#pn-board .pn-ch h4").map(x => x.textContent).join(), "A반,B반,C반,기타,A조,B조,C조,일근,기타");
+        ok(/변동 사항/.test(q(e, ".pn-foot").textContent) && /더오/.test(q(e, ".pn-foot").textContent) && /너사/.test(q(e, ".pn-foot").textContent));
+        ok(/CARES · 기준 26\.12\.01 · 12\.\d\d \d\d:\d\d 수정/.test(q(e, ".page-meta").textContent), q(e, ".page-meta").textContent);
+        const link = q(e, '.page-head a[href$="#/staff"]'); ok(link && link.target === "_blank" && /noopener/.test(link.rel));
+        ok(q(e, ".page-head [data-print-btn]"), "인쇄 단추");
+        const noEdit = () => ok(!q(e, "#pn-add") && !q(e, "#pn-body input:not([type=search])") && !qa(e, "#pn-body button, #modal-box button").some(b => /추가|수정|삭제|퇴사/.test(b.textContent)), "편집 단추 없음");
+        noEdit();
+        q(e, '[data-ps="s06"]').click();
+        const mb = q(e, "#modal-box").textContent;
+        ok(/바기/.test(mb) && /C조/.test(mb) && /자격 정지/.test(mb) && /정기교육 이수증 확인/.test(mb), mb); noEdit(); e.S.closeModal();
+        qa(e, "[data-ptab]").find(b => b.dataset.ptab === "edu").click(); await tick(10);
+        eq(qa(e, ".pn-tbl tbody [data-ps]").map(x => x.dataset.ps).join(), SX.expect.order.join(), "CARES 명부 순서"); noEdit();
+        q(e, "#pn-act").click(); eq(qa(e, ".pn-tbl tbody [data-ps]").length, SX.expect.stats.act); q(e, "#pn-act").click();
+        const inp = q(e, "#pn-q"); inp.focus(); inp.value = "A조"; inp.dispatchEvent(new e.w.Event("input", { bubbles: true }));
+        eq(qa(e, ".pn-tbl tbody [data-ps]").map(x => x.dataset.ps).join(), "s02,s03");
+        await P.load(true); ok(q(e, "#pn-q") === inp && inp.value === "A조", "새로 받아도 입력칸 유지"); inp.blur();
+      });
+      await ta("CS04 연결 실패 · 거절: 옛 H:drive 명부로 대신하지 않음 · 다시 시도 · 받은 자료가 있으면 두고 '갱신 실패' · 거절이면 지움 · 계정이 바뀌면 앞 계정 자료를 쓰지 않음 · 업체 탭은 그대로", async () => {
+        e.w.SemisDeep.partners("staff"); staffRes = () => ({ net: true });
+        await force(); go(e, "partners");
+        ok(/갱신 실패/.test(q(e, ".page-meta").textContent) && qa(e, "[data-ps]").length === 15, "마지막 자료 + 갱신 실패");
+        ok(e.w.Date.now() - K.state.parts.staff > 5 * 60000 - 31000, "30초 뒤 다시");
+        loginAs(e, "hq", { token: "ef".repeat(32) });
+        eq(K.staff().data, null, "다른 계정 = 앞 자료 없음"); eq(P.stats().all, 0);
+        go(e, "partners"); await tick(30);
+        ok(/CARES 연결 안 됨 · CARES에 연결하지 못했습니다/.test(q(e, "#pn-body").textContent) && !/옛사람/.test(q(e, "#view").textContent));
+        e.w.SemisDeep.partners("vendor"); go(e, "partners"); ok(q(e, "[data-pv]") && !/요원 /.test(q(e, ".pn-vk").textContent), "업체 탭 그대로");
+        e.w.SemisDeep.partners("staff"); go(e, "partners");
+        staffRes = () => ({ status: 200, body: SX.feed }); q(e, "[data-pn-retry]").click(); await tick(30);
+        eq(qa(e, "[data-ps]").length, 15, "다시 시도 = 읽음");
+        staffRes = () => ({ status: 403, body: { ok: false, error: "role" } }); await force(); go(e, "partners");
+        ok(/이 계정은 보안요원 명부를 볼 수 없습니다/.test(q(e, "#pn-body").textContent) && !K.staff().data, "거절 = 자료 지움");
+        const n = nStaff(); go(e, "partners"); await tick(10); eq(nStaff(), n, "거절은 되묻지 않음");
+        staffRes = () => ({ status: 200, body: SX.feed });
+      });
+      await ta("CS05 근무 배치: 오늘 편성표가 기본 · 날짜(반) 고르면 그 날짜만 물음 · 다른 날엔 '지금' 없음 · 오늘 편성표가 없으면 가장 최근 것 · 날짜 칸 · 이름 → 그 사람의 하루 · 보안검색 현황은 오늘 그대로", async () => {
+        loginAs(e, "manager", { token: TOK });
+        e.w.SemisDeep.partners("duty"); go(e, "partners"); await tick(40);
+        const head = () => q(e, "#scr-duty .card-title").textContent;
+        const on = () => qa(e, "[data-duty-day]").filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.dataset.dutyDay).join();
+        ok(/근무 배치/.test(head()) && /12\.18/.test(head()) && /B반/.test(head()), head());
+        eq(qa(e, "[data-duty-day]").map(b => b.dataset.dutyDay).join(), "2026-12-16,2026-12-17,2026-12-18,2026-12-19"); eq(on(), T0);
+        ok(q(e, "#scr-duty .dy-slots .dy-now"), "오늘 = 지금 표시");
+        const n = calls.length;
+        qa(e, "[data-duty-day]")[1].click(); await tick(40);
+        eq(calls.length, n + 1); eq(JSON.stringify(calls[n].body), '{"date":"2026-12-17"}');
+        ok(/12\.17/.test(head()) && /A반/.test(head())); eq(on(), "2026-12-17");
+        ok(!q(e, "#scr-duty .dy-slots .dy-now") && !q(e, "#scr-duty tr[data-now]") && !q(e, "#scr-duty .dy-note"), "다른 날 = 지금 없음");
+        qa(e, "#scr-duty [data-duty-slot]")[4].click();
+        eq(qa(e, "#scr-duty [data-duty-slot]").findIndex(b => b.getAttribute("aria-pressed") === "true"), 4, "시간대 고르기"); eq(on(), "2026-12-17", "날짜는 그대로");
+        const nb = q(e, "#scr-duty .dy-name"); nb.click(); eq(q(e, "#dy-tl-box .dy-tl-n").textContent, nb.dataset.dutyWho, "그 사람의 하루");
+        const wi = q(e, "#dy-who"); wi.value = "없는사람"; wi.dispatchEvent(new e.w.Event("input", { bubbles: true })); ok(/이 날 편성표에 없습니다/.test(q(e, "#dy-tl-box").textContent)); SN.setDutyWho("");
+        qa(e, "[data-duty-day]")[2].click(); await tick(20); qa(e, "[data-duty-day]")[1].click(); await tick(20); eq(calls.length, n + 1, "읽은 날짜는 5분 기억");
+        const di = q(e, "#dy-date"); eq(di.value, "2026-12-17"); eq(di.min, "2026-10-17"); eq(di.max, "2026-12-25");
+        di.value = "2026-11-02"; di.dispatchEvent(new e.w.Event("change", { bubbles: true })); await tick(40);
+        ok(/이 날짜의 근무편성표가 CARES에 없습니다/.test(q(e, "#scr-duty").textContent));
+        dutyFn = () => ({ net: true }); q(e, "#dy-date").value = "2026-11-03"; q(e, "#dy-date").dispatchEvent(new e.w.Event("change", { bubbles: true })); await tick(40);
+        ok(/CARES 연결 안 됨/.test(head()) && q(e, "[data-duty-retry]") && q(e, "[data-duty-day]"), "실패 = 이 칸만, 날짜는 고를 수 있음");
+        dutyFn = (b) => (b.date ? dutyOk(b.date) : { status: 200, body: Object.assign({}, dutyOk(T0).body, { has: false, crew: "", counts: null, days: DAYS.filter(x => x.date !== T0) }) });
+        SN.setBoardDate(""); await K.load({ parts: ["duty"], force: true }); go(e, "partners"); await tick(60);
+        ok(/12\.17/.test(head()) && /A반/.test(head()), "오늘 편성표 없음 = 가장 최근(앞날 제외) " + head());
+        go(e, "scr-status"); await tick(30);
+        ok(/오늘 근무/.test(q(e, "#scr-duty .card-title").textContent) && !q(e, "#scr-duty .dy-pick") && /아직 CARES에 없습니다/.test(q(e, "#scr-duty").textContent), "보안검색 현황은 오늘만");
+        dutyFn = (b) => dutyOk(b.date || T0); await K.load({ parts: ["duty"], force: true });
+      });
+      await ta("CS06 수검 증빙 · 통합 검색 · 인원 관리 가져오기 = CARES 명부, 아르고에는 업체만(요원 이름 없음)", async () => {
+        await force();
+        const EV = e.w.SemisEvidence.partners;
+        eq(JSON.stringify(EV("8.2")), JSON.stringify({ ok: false, text: "검색요원 자격 유효 6/10" })); eq(EV("5.2").text, "보안요원 15명"); ok(/조치 필요 7명/.test(EV("1.3").text));
+        ok(e.w.SemisSearch.search("바기").some(x => x.title === "바기" && x.route === "partners"), "통합 검색"); ok(!e.w.SemisSearch.search("옛사람").length);
+        K.state.staff = null; K.state.parts.staff = 0; const n = nStaff();
+        eq(JSON.stringify(EV("8.2")), JSON.stringify({ ok: false, text: "CARES 보안요원 명부에서 확인" }), "받기 전"); await tick(20); eq(nStaff(), n + 1, "읽어 둠"); ok(/6\/10/.test(EV("8.2").text));
+        const pp = await P.people(); eq(pp.err, ""); eq(pp.list.length, 15); ok(pp.list.every(x => x.org === "프로에스콤"));
+        const src = read("js/argo.js"), row = src.slice(src.indexOf('partners: { mod: "partners"'), src.indexOf("seclog: { mod:"));
+        ok(row.indexOf("staff") < 0 && row.indexOf("vendors") > 0, "아르고 = 업체만");
+      });
+      await ta("CS07 받은 자료 정리 · 위생: 모양이 틀린 칸은 버림 · 태그는 글자로만 · 화면 모듈은 js/cares.js 를 거침 · 시험 자료에 작성자 · 메일 · 퇴사자 없음 · jsdom 오류 없음", async () => {
+        staffRes = () => ({ status: 200, body: { ok: true, asOf: "x", updatedAt: "y", staff: [null, { id: "a" }, { name: "무번호" }, { id: "z1", name: "<img src=x onerror=1>", job: "zz", regs: { 2026: "x", 20: "2026-01-01" }, init: 5, sup: "boss", no: "3" }], moves: ["x", { unit: "<b>U</b>", inn: "가" }], trainees: "q" } });
+        await force(); const v = K.staff().data;
+        eq(v.list.length, 1); eq(JSON.stringify(v.list[0]), JSON.stringify({ id: "z1", name: "<img src=x onerror=1", job: "screen", unit: "", team: "", pos: "", sup: "", init: { text: "", start: "", end: "" }, ojt: { text: "", start: "", end: "" }, cert: { text: "", start: "", end: "" }, regs: {}, note: "", chk: "", no: null }));
+        eq(v.asOf, ""); eq(v.updatedAt, 0); eq(v.trainees.guard.length, 0);
+        ["staff", "edu"].forEach(tb => { e.w.SemisDeep.partners(tb); go(e, "partners"); ok(!q(e, "#pn-body img"), "태그 실행 없음"); });
+        ok(read("js/partners.js").indexOf("fetch(") < 0 && read("js/partners.js").indexOf("cloudfunctions") < 0);
+        ok(/가짜 이름/.test(SX.note)); const fj = JSON.stringify(SX); ok(fj.indexOf("@") < 0 && fj.indexOf("저장자") < 0 && !SX.feed.staff.some(m => m.name === "너사"));
+        eq(e.errors.length, 0, e.errors.join(" | ")); e.w.close();
       });
     }
     t("SC20 jsdom 오류 없음(화물 보안 블록)", () => eq(e.errors.length, 0, e.errors.join(" | ")));
@@ -11548,12 +11680,10 @@ function makeServer(opts = {}) {
       eq(P.chainExp(b), "2026-02-28", "기간 밖 → 이수일부터 1년");
       eq(P.status({ job: "guard", sup: "", regs: {} }).st, "exempt");
       eq(P.status({ job: "screen", cert: { end: "2025-06-01" }, regs: {} }, "2026-10-08").st, "susp", "만료 → 정지");
-      e.S.data.partners = { vendors: [{ id: "v-psc", name: "협력사A" }], staff: [
-        { id: "s1", vid: "v-psc", name: "가", job: "screen", unit: "검색", pos: "대원", cert: { end: "2025-10-20" }, regs: {} },
-        { id: "s2", vid: "v-psc", name: "나", job: "guard", unit: "A반", pos: "대원", regs: {} }] };
-      eq(P.stats().act, 1, "조치 필요 1");
-      go(e, "partners");
-      eq(qa(e, ".page-head .btn-primary").length, 1, "머리말 강조 버튼 하나");
+      eq(P.stats().all, 0, "명부를 읽기 전 = 0");
+      go(e, "partners"); eq(qa(e, ".page-head .btn-primary").length, 0, "요원 화면 = 열람만");
+      e.w.SemisDeep.partners("vendor"); go(e, "partners");
+      eq(qa(e, ".page-head .btn-primary").length, 1, "업체 · 점검 = 머리말 강조 버튼 하나");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
     await ta("TA04 계약: 상태(진행 · 임박 · 만료 · 자동 연장) · 증빙 6.5 = 상용화주 협약 / 3.1 = 보안 계약", () => {

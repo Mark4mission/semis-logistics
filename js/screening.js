@@ -146,30 +146,42 @@
   /* ── 오늘 근무 (CARES 근무편성표, 2026-12) ──
      CARES 서버 함수가 이 탭의 로그인을 확인하고 오늘 편성표를 준다(내부 직원만 · 이름 포함). 장비 · 점검 묶음과 따로 읽고,
      못 읽어도 이 칸만 '연결 안 됨'. 볼 수 없는 계정(협력업체 · 범위 계정)이면 칸을 그리지 않는다.
-     시간대를 누르면 그 시간 배치, 이름을 누르거나 근무자 찾기에 넣으면 그 사람의 하루. */
+     시간대를 누르면 그 시간 배치, 이름을 누르거나 근무자 찾기에 넣으면 그 사람의 하루.
+     같은 칸을 '협력사 · 보안요원 › 근무 배치'에서도 쓴다(board) — 최근 편성표의 날짜 · 반을 골라 본다. 어느 화면인지는 자리(#scr-duty-slot)의 data-board 로 안다. */
   let dutyPick = null;   // 고른 항공경비 시간대(null = 지금)
   let dutyWho = "";
+  let boardDate = "";    // 근무 배치에서 고른 날짜("" = 오늘, 오늘 편성표가 없으면 가장 최근 것)
+  const onBoard = () => { const el = document.getElementById("scr-duty-slot"); return !!el && el.hasAttribute("data-board"); };
+  function boardDay() {
+    const K = C(), today = K.todayKey();
+    if (boardDate) return boardDate;
+    const d = K.duty();
+    if (d.data && d.data.date === today && !d.data.has) { const x = K.dutyDays().find(y => y.date <= today); if (x) return x.date; }
+    return today;
+  }
+  const dutySrc = (board) => (board ? C().duty(boardDay()) : C().duty());
   const nowHM = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(11, 16);
   const hm1 = (t) => String(t || "").replace(/^0(\d)/, "$1");
   const mdw = (iso) => { const d = new Date(iso + "T00:00:00Z"); return (d.getUTCMonth() + 1) + "." + d.getUTCDate() + " (" + WEEK[d.getUTCDay()] + ")"; };
   const mins = (t) => { const a = String(t).split(":"); return Number(a[0]) * 60 + Number(a[1]); };
-  function dutyHead(meta) {
-    return `<h2 class="card-title">오늘 근무<span class="dc-meta">${meta}</span><span class="spacer"></span>
+  function dutyHead(meta, board) {
+    return `<h2 class="card-title">${board ? "근무 배치" : "오늘 근무"}<span class="dc-meta">${meta}</span><span class="spacer"></span>
       <a class="link-btn" href="${esc(C().DUTY_URL)}" target="_blank" rel="noopener">CARES 근무편성표</a></h2>`;
   }
   function dutyWhoHTML(v) {
     if (!dutyWho) return "";
     const K = C(), tl = K.dutyTimeline(v, dutyWho);
     const list = tl.guard.concat(tl.screen).sort((a, b) => mins(a.from) - mins(b.from));
-    if (!list.length && !tl.roles.length) return `<p class="dy-none">${esc(dutyWho)} — 오늘 편성표에 없습니다.</p>`;
+    if (!list.length && !tl.roles.length) return `<p class="dy-none">${esc(dutyWho)} — ${v.date === K.todayKey() ? "오늘" : "이 날"} 편성표에 없습니다.</p>`;
     return `<div class="dy-tl"><b class="dy-tl-n">${esc(dutyWho)}</b>${tl.roles.map(r => ui.chip(r, "blue")).join(" ")}
       ${list.length ? `<ul>${list.map(e => `<li${e.rest ? ' class="is-rest"' : ""}><span class="mono">${esc(hm1(e.from))}~${esc(hm1(e.to))}</span><span>${esc(e.what)}</span></li>`).join("")}</ul>` : ""}</div>`;
   }
   function dutyBody(v) {
     const K = C(), t = nowHM();
+    const live = v.date === K.todayKey();   // 다른 날 편성표에는 '지금'이 없다
     const slots = v.guard.slots;
-    const slotNow = K.dutySlotAt(v, t), rowNow = K.dutyRowAt(v, t);
-    const slot = dutyPick != null && dutyPick < slots.length ? dutyPick : slotNow >= 0 ? slotNow : (slots.length && mins(t) >= mins(slots[slots.length - 1]) ? slots.length - 1 : 0);
+    const slotNow = live ? K.dutySlotAt(v, t) : -1, rowNow = live ? K.dutyRowAt(v, t) : -1;
+    const slot = dutyPick != null && dutyPick < slots.length ? dutyPick : slotNow >= 0 ? slotNow : (live && slots.length && mins(t) >= mins(slots[slots.length - 1]) ? slots.length - 1 : 0);
     const from = slots[slot] || "", to = slot + 1 < slots.length ? slots[slot + 1] : v.guard.end;
     const c = v.counts, ld = v.lead;
     const stats = ui.stats([
@@ -196,7 +208,7 @@
     const names = K.dutyNames(v);
     return `${stats}
       <div class="seg dy-slots" role="group" aria-label="시간대">${slots.map((s, k) => `<button type="button" class="seg-btn" data-duty-slot="${k}" aria-pressed="${k === slot}">${esc(hm1(s))}${k === slotNow ? '<i class="dy-now">지금</i>' : ""}</button>`).join("")}</div>
-      ${slotNow < 0 ? `<p class="dy-note">지금은 주간 근무 시간(${esc(hm1(slots[0] || ""))}~${esc(hm1(v.guard.end))})이 아닙니다.</p>` : ""}
+      ${live && slotNow < 0 ? `<p class="dy-note">지금은 주간 근무 시간(${esc(hm1(slots[0] || ""))}~${esc(hm1(v.guard.end))})이 아닙니다.</p>` : ""}
       <div class="dy-grid">
         <div class="dy-col"><h3 class="dy-h">항공경비 <span class="mono">${esc(hm1(from))}~${esc(hm1(to))}</span></h3><div class="dy-secs">${guard}</div></div>
         <div class="dy-col"><h3 class="dy-h">검색요원 <span class="mono">${esc(hm1(from))}~${esc(hm1(to))}</span></h3><div class="dy-mcs">${screen}</div></div>
@@ -205,27 +217,67 @@
         <datalist id="dy-names">${names.map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist></div>
       <div id="dy-tl-box">${dutyWhoHTML(v)}</div>`;
   }
-  function dutyHTML() {
+  /* 근무 배치 — 최근 편성표(날짜 · 반) 고르기. 목록에 없는 지난 날짜는 날짜 칸으로 */
+  function dutyPickHTML() {
+    const K = C(), today = K.todayKey(), cur = boardDay();
+    const shift = (n) => K.dayKey(K.dayStartMs(today) + n * 86400000);
+    const chip = (x) => {
+      const [md, w] = mdw(x.date).split(" ");
+      return `<button type="button" class="dy-day" data-duty-day="${esc(x.date)}" aria-pressed="${x.date === cur}"><span class="dy-dd"><span class="mono">${esc(md)}</span> <small>${esc(w)}</small></span><span class="dy-dc"><b>${esc(x.crew ? x.crew + "반" : "-")}</b>${x.date === today ? '<i class="dy-now">오늘</i>' : ""}</span></button>`;
+    };
+    return `<div class="dy-pick"><div class="dy-days" role="group" aria-label="편성표 날짜">${K.dutyDays().reverse().map(chip).join("")}</div>
+      <label class="dy-date"><span>날짜</span><input type="date" id="dy-date" value="${esc(cur)}" min="${esc(shift(-62))}" max="${esc(shift(7))}"></label></div>`;
+  }
+  function dutyHTML(board) {
     const K = C();
     if (!K.duty) return "";
-    const d = K.duty();
-    if (d.hidden) return "";
-    const wrap = (meta, body) => `<section class="card scr-duty" id="scr-duty" aria-label="오늘 근무">${dutyHead(meta)}${body}</section>`;
+    const d = dutySrc(board);
+    const wrap = (meta, body) => `<section class="card scr-duty" id="scr-duty" aria-label="${board ? "근무 배치" : "오늘 근무"}">${dutyHead(meta, board)}${board && !d.hidden ? dutyPickHTML() : ""}${body}</section>`;
+    if (d.hidden) return board ? wrap("", ui.empty(d.code === "login" ? "로그인 후 볼 수 있습니다." : "이 계정은 근무편성표를 볼 수 없습니다.")) : "";
     if (!d.data) {
       if (d.err && !d.loading) return wrap("CARES 연결 안 됨", `<p class="dy-msg">${esc(d.err)}<button type="button" class="link-btn" data-duty-retry>다시 시도</button></p>`);
-      return wrap("불러오는 중", `<div class="scr-wait dy-wait" role="status"><span class="cfe-spin" aria-hidden="true"></span>CARES에서 오늘 근무편성표를 불러오는 중입니다.</div>`);
+      return wrap("불러오는 중", `<div class="scr-wait dy-wait" role="status"><span class="cfe-spin" aria-hidden="true"></span>CARES에서 ${board ? "" : "오늘 "}근무편성표를 불러오는 중입니다.</div>`);
     }
-    const v = d.data;
-    const stamp = v.updatedAt ? " · " + esc(C().hm(v.updatedAt)) + " 수정" : "";
+    const v = d.data, upDay = K.dayKey(v.updatedAt || 0);
+    const stamp = v.updatedAt ? " · " + esc((board && upDay !== K.todayKey() ? K.mdk(upDay) + " " : "") + K.hm(v.updatedAt)) + " 수정" : "";
     const meta = esc(mdw(v.date)) + (v.has ? ` · <b>${esc(v.crew ? v.crew + "반" : "반 미정")}</b>${stamp}` : "") + (d.err ? ' · <span class="dy-stale">갱신 실패</span>' : "");
-    if (!v.has) return wrap(meta, ui.empty("오늘 근무편성표가 아직 CARES에 없습니다."));
+    if (!v.has) return wrap(meta, ui.empty(v.date === K.todayKey() ? "오늘 근무편성표가 아직 CARES에 없습니다." : "이 날짜의 근무편성표가 CARES에 없습니다."));
     return wrap(meta, dutyBody(v));
   }
-  function wireDuty(box) {
+  function pickDay(iso) {
+    boardDate = iso === C().todayKey() ? "" : iso;
+    dutyPick = null;
+    const job = loadBoard();
+    paintDuty();
+    return job;
+  }
+  /* 근무 배치 읽기 — 오늘 묶음(날짜 목록 포함)을 먼저, 고른 날이 오늘이 아니면 그 날짜도 */
+  async function loadBoard(force) {
+    const K = C();
+    await K.load({ parts: ["duty"], force: !!force });
+    const day = boardDay();
+    if (day !== K.todayKey() && !K.duty().hidden) {
+      const job = K.loadDutyDay(day, force);
+      paintDuty();
+      await job;
+    }
+    paintDuty();
+  }
+  const boardHTML = () => `<div id="scr-duty-slot" data-board>${dutyHTML(true)}</div>`;
+  function mountBoard(root) {
+    dutyPick = null;
+    wireDuty($("#scr-duty", root), true);
+    ensureTimer();
+    return loadBoard();
+  }
+  function wireDuty(box, board) {
     if (!box) return;
+    $$("[data-duty-day]", box).forEach(b => b.onclick = () => pickDay(b.dataset.dutyDay));
+    const dt = $("#dy-date", box);
+    if (dt) dt.onchange = () => { if (/^\d{4}-\d{2}-\d{2}$/.test(dt.value)) pickDay(dt.value); };
     $$("[data-duty-slot]", box).forEach(b => b.onclick = () => {
-      const k = Number(b.dataset.dutySlot), d = C().duty().data;
-      dutyPick = d && k === C().dutySlotAt(d, nowHM()) ? null : k;
+      const k = Number(b.dataset.dutySlot), d = dutySrc(board).data;
+      dutyPick = d && d.date === C().todayKey() && k === C().dutySlotAt(d, nowHM()) ? null : k;
       paintDuty();
     });
     $$("[data-duty-who]", box).forEach(b => b.onclick = () => {
@@ -237,30 +289,30 @@
     const inp = $("#dy-who", box);
     if (inp) inp.oninput = () => { dutyWho = ui.searchValue(inp.value); paintDutyWho(); };
     const rt = $("[data-duty-retry]", box);
-    if (rt) rt.onclick = () => { C().load({ parts: ["duty"], force: true }).then(paintDuty); paintDuty(); };
+    if (rt) rt.onclick = () => { if (board) loadBoard(true); else C().load({ parts: ["duty"], force: true }).then(paintDuty); paintDuty(); };
   }
   function paintDutyWho() {
-    const box = document.getElementById("dy-tl-box"), d = C().duty().data;
+    const box = document.getElementById("dy-tl-box"), d = dutySrc(onBoard()).data;
     if (box && d) box.innerHTML = dutyWhoHTML(d);
   }
   /* 오늘 근무 칸만 다시 — 근무자 찾기 입력 중이면 입력칸은 그대로 두고 나머지만 바꾼다(한글 조합 보호) */
   function paintDuty() {
     if (typeof document === "undefined" || !document) return;
-    const box = document.getElementById("scr-duty");
-    const html = dutyHTML();
+    const box = document.getElementById("scr-duty"), board = onBoard();
+    const html = dutyHTML(board);
     if (box) {
       const keep = document.activeElement && document.activeElement.id === "dy-who" ? document.activeElement : null;
       if (!html) { box.remove(); return; }
       const tmp = document.createElement("div");
       tmp.innerHTML = html;
       const next = tmp.firstElementChild;
-      if (keep && next && $("#dy-who", next)) { ui.repaintKeep(box, next.innerHTML, keep); wireDuty(box); return; }
+      if (keep && next && $("#dy-who", next)) { ui.repaintKeep(box, next.innerHTML, keep); wireDuty(box, board); return; }
       box.replaceWith(next);
-      wireDuty(next);
+      wireDuty(next, board);
       return;
     }
     const slot = document.getElementById("scr-duty-slot");
-    if (slot && html) { slot.innerHTML = html; wireDuty(slot.firstElementChild); }
+    if (slot && html) { slot.innerHTML = html; wireDuty(slot.firstElementChild, board); }
   }
 
   /* ── 검색 라인 배치 ── */
@@ -479,6 +531,7 @@
     if (timer || typeof setInterval === "undefined") return;
     timer = setInterval(() => {
       const r = route();
+      if (typeof document !== "undefined" && !document.hidden && onBoard()) { loadBoard(); return; }   // 협력사 · 보안요원 › 근무 배치
       if ((r !== MOD && r !== "dashboard") || (typeof document !== "undefined" && document.hidden)) return;
       const onDuty = !C().duty().hidden && !!(document.getElementById("scr-duty-slot") || document.getElementById("td-duty"));
       if (!document.getElementById("scr-body") && !document.getElementById("dash-scr") && !onDuty) return;
@@ -703,6 +756,6 @@
 
   SeMIS.registerModule(MOD, { title: TITLE, render });
   window.SemisScreen = { dashHTML, opsHTML, mountDash, paintDash, summary, monthBars, refresh, dashInner, metaText, todayInsp, todayEnv, paintToday, todoItems, logRows,
-    dutyHTML, paintDuty, todayDuty, paintTodayDuty, dutyRowOk, setDutyWho(n) { dutyWho = String(n || ""); }, setDutyPick(k) { dutyPick = k == null ? null : Number(k); },
+    dutyHTML, paintDuty, boardHTML, mountBoard, loadBoard, setBoardDate(d) { boardDate = d || ""; }, todayDuty, paintTodayDuty, dutyRowOk, setDutyWho(n) { dutyWho = String(n || ""); }, setDutyPick(k) { dutyPick = k == null ? null : Number(k); },
     setLogTab(k) { logTab = k === "issue" ? "issue" : "today"; } };
 })();

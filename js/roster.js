@@ -146,18 +146,17 @@
       SeMIS.save(); closeModal(); SeMIS.renderView();
     };
   }
-  function importPartners() {
-    const pv = isObj(D().partners) ? D().partners : {};
-    const vn = {}; arrOf(pv.vendors).forEach(v => { if (v && v.id) vn[v.id] = norm(v.name); });
+  async function importPartners() {
+    const r = window.SemisPartners ? await SemisPartners.people() : { list: [], err: "협력사 화면을 쓸 수 없습니다" };
+    if (r.err) { toast("보안요원 명부를 읽지 못했습니다 — " + r.err, true); return; }
     const add = [];
-    arrOf(pv.staff).filter(s => s && !s.left && norm(s.name) && vn[s.vid]).forEach(s => {
-      const org = vn[s.vid];
-      if (people().some(p => p.org === org && nkey(p.name) === nkey(s.name)) || add.some(p => p.org === org && nkey(p.name) === nkey(s.name))) return;
-      add.push({ id: uid("lp"), name: norm(s.name).slice(0, 20), org: org.slice(0, 30), part: "", emp: "", gender: "", title: norm(s.pos || "").slice(0, 20), left: "", note: "" });
+    r.list.filter(s => norm(s.name)).forEach(s => {
+      if (people().some(p => p.org === s.org && nkey(p.name) === nkey(s.name)) || add.some(p => p.org === s.org && nkey(p.name) === nkey(s.name))) return;
+      add.push({ id: uid("lp"), name: norm(s.name).slice(0, 20), org: s.org.slice(0, 30), part: "", emp: "", gender: "", title: norm(s.pos || "").slice(0, 20), left: "", note: "" });
     });
     if (!add.length) { toast("새로 가져올 사람이 없습니다."); return; }
     const byOrg = {}; add.forEach(p => { byOrg[p.org] = (byOrg[p.org] || 0) + 1; });
-    confirmModal("협력사 · 보안요원 명단에서 " + add.length + "명을 가져올까요? (" + Object.keys(byOrg).map(o => o + " " + byOrg[o]).join(", ") + ")", () => {
+    confirmModal("CARES 보안요원 명부에서 " + add.length + "명을 가져올까요? (" + Object.keys(byOrg).map(o => o + " " + byOrg[o]).join(", ") + ")", () => {
       P().people = people().concat(add); SeMIS.save(); toast(add.length + "명을 넣었습니다."); SeMIS.renderView();
     });
   }

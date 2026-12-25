@@ -1325,6 +1325,12 @@
     wire(box.parentNode);
     if (SeMIS.renderNav) try { SeMIS.renderNav(); } catch (e) { /* 메뉴 배지만 영향 */ }
   }
+  /* 연결 화면의 자료가 늦게 도착했을 때(CARES 보안요원 명부) — 입력 중이면 건드리지 않는다 */
+  function refreshEv() {
+    if (routeNow() !== MOD) return;
+    const box = document.getElementById("au-body"), a = document.activeElement;
+    if (box && !(a && box.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) paint();
+  }
   function render(root) {
     if (sel && !byId(sel)) sel = "";
     const canW = SeMIS.canEdit();
@@ -1402,7 +1408,7 @@
     isReq, relOf, evMid, docsOf,
     sopTokens, sopJoin, sopKey, sopDoc, sopHref, sopForm,
     setMaster(m) { master = validMaster(m) ? m : null; masterErr = ""; masterWait = null; },
-    dashHTML, mountDash, dashData, open: openAudit, form: auditForm, checkForm, findingForm,
+    dashHTML, mountDash, dashData, refreshEv, open: openAudit, form: auditForm, checkForm, findingForm,
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
     getState() { return { tab, sel, query, bodyF, stF, fq, fStF, fBodyF, ckSec, ckSt }; },
     setState(o) {
