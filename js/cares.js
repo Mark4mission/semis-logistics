@@ -1,14 +1,17 @@
 /* CARES 연동 계층 — CARES(Firebase/Firestore) 보안검색장비 데이터를 REST로 읽기만 한다(쓰기 없음). 화물 보안 허브 · 대시보드 공용.
    공개 컬렉션만: equipments · repairLogs · inspectionLogs · sensorLogs · sensorThresholds · hazStats(월 집계) · pubStats(장비 대장 대수 · 이관 표시).
    deployLogs · locationStates · 원본 hazFinds 는 비공개라 읽지 않음. 웹 키는 공용 DB(semis_logi_store "caresCfg")에서 받는다.
-   근무편성표(이름 포함)는 공개 읽기가 아니라 CARES 서버 함수 dutyFeed 로만 받는다 — H:drive 로그인 세션을 함수가 H:drive DB 에 물어 확인(내부 직원만). */
+   이름이 든 자료(근무편성표 · 보안요원 명부)는 공개 읽기가 아니라 CARES 서버 함수 dutyFeed · staffFeed 로만 받는다 —
+   H:drive 로그인 세션을 함수가 H:drive DB 에 물어 확인(편성표 = 내부 직원, 명부 = manager 이상). */
 "use strict";
 
 (() => {
   const PROJECT = "airzeta-security-system";
   const FS_DOCS = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents";
   const CARES_URL = "https://airzeta-security-system.web.app";
-  const DUTY_FN = "https://asia-northeast3-" + PROJECT + ".cloudfunctions.net/dutyFeed";   // CARES 근무편성표 — 오늘(KST)만
+  const FN_BASE = "https://asia-northeast3-" + PROJECT + ".cloudfunctions.net/";
+  const DUTY_FN = FN_BASE + "dutyFeed";     // CARES 근무편성표 — 오늘(KST), 본문 { date } 면 그 날짜
+  const STAFF_FN = FN_BASE + "staffFeed";   // CARES 보안요원 명부 · 자격 · 교육 이력(재직 요원)
   const KEY_CACHE = "semisl:caresKey";
   const ENV_CACHE = "semisl:caresEnv";   // 환경센서 24시간 기록(측정값만, 이 브라우저에만)
   const MOVED_CACHE = "semisl:caresMoved";   // 장비 대장 · 보안요원 이관 여부(마지막으로 확인한 값, 이 브라우저에만)
@@ -95,12 +98,12 @@
   /* 상태 · 캐시 — Firestore 문서 읽기를 줄이려고 묶음별로 따로 갱신. 같은 묶음 동시 요청은 한 번만 보낸다.
      live 60초(장비 · 센서 최신값 · 오늘 점검) · repairs 10분(고장·수리 투영 · 임계치) · history 15분(12주 점검 · 정기점검)
      env 5분(환경센서 24시간, 화물보안 대시보드만) · haz 10분(위해물품 월 집계) */
-  const st = { ts: 0, ver: 0, err: null, loading: false, parts: { live: 0, repairs: 0, history: 0, env: 0, haz: 0, moved: 0, duty: 0 },
+  const st = { ts: 0, ver: 0, err: null, loading: false, parts: { live: 0, repairs: 0, history: 0, env: 0, haz: 0, moved: 0, duty: 0, staff: 0 },
     equips: [], repairs: [], inspections: [], todayIns: [], periodic: [], sensors: {}, thresholds: {}, env: [], haz: [], errs: {},
-    moved: readMoved(), duty: null, dutyCode: "" };
-  const TTL = { live: TTL_MS, repairs: 10 * 60000, history: 15 * 60000, env: 5 * 60000, haz: 10 * 60000, moved: 10 * 60000, duty: 5 * 60000 };
-  const ALL_PARTS = ["live", "repairs", "history"];   // env · haz · moved · duty 는 따로 요청할 때만(load({ parts: ["env"] }))
-  const KNOWN_PARTS = ALL_PARTS.concat(["env", "haz", "moved", "duty"]);
+    moved: readMoved(), duty: null, dutyCode: "", dutyList: [], dutyDays: {}, staff: null, staffCode: "", staffBy: "" };
+  const TTL = { live: TTL_MS, repairs: 10 * 60000, history: 15 * 60000, env: 5 * 60000, haz: 10 * 60000, moved: 10 * 60000, duty: 5 * 60000, staff: 5 * 60000 };
+  const ALL_PARTS = ["live", "repairs", "history"];   // env · haz · moved · duty · staff 는 따로 요청할 때만(load({ parts: ["env"] }))
+  const KNOWN_PARTS = ALL_PARTS.concat(["env", "haz", "moved", "duty", "staff"]);
   const inflight = {};
   const listeners = [];
   const why = (r) => r.status === "rejected" ? ((r.reason && r.reason.message) || "실패") : null;
@@ -138,39 +141,98 @@
   }
   const moved = () => ({ ledger: !!st.moved.ledger, staff: !!st.moved.staff, stats: st.moved.ledger });
 
-  /* ── 근무편성표(2026-12) — 오늘 근무 ──
-     CARES 서버 함수 dutyFeed 가 이 탭의 로그인 세션(x-semis-token)을 H:drive DB 에 물어 확인하고 오늘(KST) 편성표를 준다(이름 포함).
-     내부 직원 계정만 — 협력업체 · 서명 · 범위 계정은 함수가 403(role). 받은 자료는 메모리에만(브라우저 저장소에 남기지 않음).
-     실패해도 다른 CARES 묶음과 연동 키에는 영향이 없다. 화면 계산(지금 근무 · 근무자 찾기)은 CARES 화면과 같은 방식 — 시험 DU02. */
-  const DUTY_ERR = { auth: "H:drive 로그인을 확인하지 못했습니다", role: "이 계정은 볼 수 없습니다", hdrive: "로그인 확인 서버가 응답하지 않습니다",
-    busy: "요청이 많습니다 — 잠시 뒤 다시", cares: "CARES 응답 오류", origin: "허용되지 않은 주소" };
-  const DUTY_QUIET = ["login", "role"];   // 다시 물어도 같은 답 — 30초 재시도 안 함
-  async function fetchDuty() {
-    const A = window.SemisSync && SemisSync.auth;
-    const tok = A && A.token ? A.token() : "";
-    const me = A && A.session ? A.session() : null;
-    if (!tok || !me || me.kind !== "user") { st.duty = null; st.dutyCode = "login"; st.errs.duty = "로그인 필요"; return; }
+  /* ── 이름이 든 자료(2026-12) — 근무편성표 · 보안요원 명부 ──
+     CARES 서버 함수가 이 탭의 로그인 세션(x-semis-token)을 H:drive DB 에 물어 확인하고 자료를 준다.
+     볼 수 없는 계정(협력업체 · 서명 · 범위 계정, 명부는 일반 사용자도)은 함수가 403(role). 받은 자료는 메모리에만(브라우저 저장소에 남기지 않음).
+     실패해도 다른 CARES 묶음과 연동 키에는 영향이 없다. */
+  const FN_ERR = { auth: "H:drive 로그인을 확인하지 못했습니다", role: "이 계정은 볼 수 없습니다", hdrive: "로그인 확인 서버가 응답하지 않습니다",
+    busy: "요청이 많습니다 — 잠시 뒤 다시", cares: "CARES 응답 오류", origin: "허용되지 않은 주소", date: "볼 수 없는 날짜입니다" };
+  const FN_QUIET = ["login", "role"];   // 다시 물어도 같은 답 — 30초 재시도 안 함
+  const authTok = () => {
+    const A = window.SemisSync && SemisSync.auth, me = A && A.session ? A.session() : null;
+    return (me && me.kind === "user" && A.token && A.token()) || "";
+  };
+  /* 함수에 묻기 → { d, by } 또는 { code, err, by } (by = 물어본 세션) */
+  async function askFn(url, body) {
+    const tok = authTok();
+    if (!tok) return { code: "login", err: "로그인 필요", by: "" };
     let code = "";
     try {
       const fx = F();
       if (!fx) throw new Error("오프라인");
-      const res = await fx(DUTY_FN, { method: "POST", headers: { "Content-Type": "application/json", "x-semis-token": tok, apikey: SemisSync.ANON }, body: "{}" });
+      const res = await fx(url, { method: "POST", headers: { "Content-Type": "application/json", "x-semis-token": tok, apikey: SemisSync.ANON }, body: JSON.stringify(body || {}) });
       let d = null;
       try { d = await res.json(); } catch (e) { d = null; }
       if (!res.ok || !d || d.ok !== true) {
-        code = (d && typeof d.error === "string" && DUTY_ERR[d.error]) ? d.error : "http";
+        code = (d && typeof d.error === "string" && Object.prototype.hasOwnProperty.call(FN_ERR, d.error)) ? d.error : "http";
+        const A = SemisSync.auth;
         if (code === "auth" && A.check) { try { A.check(); } catch (e) { /* 세션 확인은 동기화 쪽이 처리 */ } }
-        throw new Error(DUTY_ERR[code] || ("CARES 응답 " + res.status));
+        throw new Error(FN_ERR[code] || ("CARES 응답 " + res.status));
       }
-      st.duty = cleanDuty(d);
-      st.dutyCode = "";
-      st.errs.duty = null;
+      return { d, by: tok };
     } catch (e) {
-      st.dutyCode = code || "net";
-      if (code === "role") st.duty = null;
-      st.errs.duty = code ? ((e && e.message) || "연동 실패") : "CARES에 연결하지 못했습니다";
+      return { code: code || "net", err: code ? ((e && e.message) || "연동 실패") : "CARES에 연결하지 못했습니다", by: tok };
     }
   }
+
+  /* 오늘 편성표 — 화면 계산(지금 근무 · 근무자 찾기)은 CARES 화면과 같은 방식(시험 DU03) */
+  async function fetchDuty() {
+    const r = await askFn(DUTY_FN);
+    if (r.d) { st.duty = cleanDuty(r.d); st.dutyList = cleanDays(r.d.days); st.dutyCode = ""; st.errs.duty = null; return; }
+    if (FN_QUIET.indexOf(r.code) >= 0) { st.duty = null; st.dutyList = []; st.dutyDays = {}; }
+    st.dutyCode = r.code; st.errs.duty = r.err;
+  }
+  /* 다른 날짜의 편성표 — 날짜마다 5분 기억. 오늘은 duty 묶음을 그대로 쓴다 */
+  const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+  const isToday = (iso) => !isDay(iso) || iso === todayKey();
+  function loadDutyDay(iso, force) {
+    if (isToday(iso)) return load({ parts: ["duty"], force: !!force });
+    const e0 = st.dutyDays[iso], mine = e0 && e0.by === authTok();
+    if (mine && e0.job) return e0.job;
+    if (mine && !force && e0.at && Date.now() - e0.at < (e0.err && FN_QUIET.indexOf(e0.code) < 0 ? 30000 : TTL.duty)) return Promise.resolve(st);
+    const e = st.dutyDays[iso] = { data: mine ? e0.data : null, err: null, code: "", at: 0, by: authTok(), job: null };
+    e.job = askFn(DUTY_FN, { date: iso }).then(r => {
+      e.job = null; e.at = Date.now(); e.by = r.by; e.code = r.code || ""; e.err = r.err || null;
+      if (r.d) { e.data = cleanDuty(r.d); st.dutyList = cleanDays(r.d.days); }
+      else if (FN_QUIET.indexOf(r.code) >= 0) e.data = null;
+      return st;
+    });
+    return e.job;
+  }
+  /* 최근 편성표 날짜 · 반(최근 것부터) */
+  const cleanDays = (v) => dArr(v).slice(0, 12).filter(x => x && isDay(x.date)).map(x => ({ date: String(x.date), crew: ["A", "B", "C"].indexOf(x.crew) >= 0 ? x.crew : "" }));
+  const dutyDays = () => st.dutyList.slice();
+
+  /* 보안요원 명부 — 원본은 CARES(프로에스콤 입력), H:drive 는 열람만 */
+  async function fetchStaff() {
+    const r = await askFn(STAFF_FN);
+    if (r.d) { st.staff = cleanStaff(r.d); st.staffCode = ""; st.errs.staff = null; }
+    else {
+      if (FN_QUIET.indexOf(r.code) >= 0 || st.staffBy !== r.by) st.staff = null;
+      st.staffCode = r.code; st.errs.staff = r.err;
+    }
+    st.staffBy = r.by;
+  }
+  function cleanStaff(d) {
+    const day = (v) => (isDay(v) ? String(v) : "");
+    const span = (v) => ({ text: dStr(v && v.text, 40), start: day(v && v.start), end: day(v && v.end) });
+    const names = (v) => dArr(v).map(x => dStr(x)).filter(Boolean).slice(0, 40);
+    const tr = d.trainees || {};
+    return {
+      asOf: day(d.asOf), updatedAt: Number(d.updatedAt) > 0 ? Number(d.updatedAt) : 0,
+      list: dArr(d.staff).filter(x => x && typeof x === "object" && dStr(x.id, 80) && dStr(x.name)).slice(0, 500).map(x => {
+        const regs = {}, rg = x.regs && typeof x.regs === "object" ? x.regs : {};
+        Object.keys(rg).forEach(y => { if (/^\d{4}$/.test(y) && isDay(rg[y])) regs[y] = String(rg[y]); });
+        return { id: dStr(x.id, 80), name: dStr(x.name), job: x.job === "guard" ? "guard" : "screen", unit: dStr(x.unit, 10), team: dStr(x.team, 10), pos: dStr(x.pos, 10),
+          sup: x.sup === "sup" || x.sup === "plan" ? x.sup : "", init: span(x.init), ojt: span(x.ojt), cert: span(x.cert), regs,
+          note: dStr(x.note, 200), chk: dStr(x.chk, 200), no: Number.isInteger(x.no) ? x.no : null };
+      }),
+      moves: dArr(d.moves).slice(0, 20).map(m => ({ unit: dStr(m && m.unit), inn: names(m && m.inn), out: names(m && m.out), join: names(m && m.join), quit: names(m && m.quit) })),
+      trainees: { guard: names(tr.guard), screen: names(tr.screen) }
+    };
+  }
+  /* 읽은 세션이 지금 세션과 다르면(계정이 바뀐 탭) 없는 것으로 본다 */
+  const staff = () => ({ data: st.staffBy && st.staffBy === authTok() ? st.staff : null, err: st.errs.staff || null, code: st.staffCode || "", loading: !!inflight.staff, at: st.parts.staff || 0 });
   const dStr = (v, n) => (typeof v === "string" || typeof v === "number" ? String(v) : "").replace(/\s+/g, " ").trim().slice(0, n || 20);
   const dArr = (v) => (Array.isArray(v) ? v : []);
   const HM_RE = /^\d{2}:\d{2}$/;
@@ -271,11 +333,17 @@
     splitNm(v.lead.ot).forEach(add);
     return out;
   }
-  const duty = () => ({ data: st.duty, err: st.errs.duty || null, code: st.dutyCode || "", loading: !!inflight.duty, at: st.parts.duty || 0,
-    hidden: DUTY_QUIET.indexOf(st.dutyCode) >= 0 });
+  /* iso 를 주면 그 날짜 편성표(loadDutyDay 로 읽은 것), 없거나 오늘이면 오늘 */
+  function duty(iso) {
+    if (isToday(iso)) return { data: st.duty, err: st.errs.duty || null, code: st.dutyCode || "", loading: !!inflight.duty, at: st.parts.duty || 0,
+      hidden: FN_QUIET.indexOf(st.dutyCode) >= 0 };
+    const e0 = st.dutyDays[iso], e = e0 && e0.by === authTok() ? e0 : null;
+    return { data: e ? e.data : null, err: e ? e.err : null, code: e ? e.code : "", loading: !e || !!e.job, at: e ? e.at : 0, hidden: !!e && FN_QUIET.indexOf(e.code) >= 0 };
+  }
 
   /* CARES 이관 파일 — 장비 대장 + 보안검색 · 항공경비 위탁업체(프로에스콤) 요원 명부 · 교육 이력 · 변동 사항.
-     CARES '장비 대장 · 보안요원 › H:drive 자료 가져오기'가 읽는다(kind · v). 구입가(대외비)는 넣지 않는다. */
+     CARES '장비 대장 · 보안요원 › H:drive 자료 가져오기'가 읽는다(kind · v). 구입가(대외비)는 넣지 않는다.
+     명부가 이미 CARES 로 옮겨졌으면(moved().staff) 요원 · 변동 사항은 비운다 — 여기 남은 것은 이관 전 자료라 CARES 의 새 명부를 덮어쓰면 안 된다. */
   function exportDoc(data, nowISO) {
     const d = data || {};
     const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -287,7 +355,7 @@
       o.logs = A(x.logs).filter(isObj).map(l => ({ date: l.date || "", kind: l.kind || "", text: l.text || "" }));
       return o;
     });
-    const pv = isObj(d.partners) ? d.partners : {};
+    const pv = !moved().staff && isObj(d.partners) ? d.partners : {};
     const vids = A(pv.vendors).filter(v => isObj(v) && (/프로에스콤/.test(String(v.name || "")) || /보안검색|경비/.test(String(v.kind || "")))).map(v => v.id);
     const staff = A(pv.staff).filter(s => isObj(s) && s.id && (!vids.length || !s.vid || vids.indexOf(s.vid) >= 0)).map(s => {
       const o = {};
@@ -333,6 +401,8 @@
         await fetchMoved();
       } else if (p === "duty") {
         await fetchDuty();
+      } else if (p === "staff") {
+        await fetchStaff();
       } else if (p === "haz") {
         try { st.haz = (await fsList("hazStats", 60)).filter(d => /^\d{4}-\d{2}$/.test(d.id)).sort((a, b) => a.id.localeCompare(b.id)); st.errs.haz = null; }
         catch (e) { st.errs.haz = (e && e.message) || "연동 실패"; }
@@ -356,7 +426,8 @@
     st.parts[p] = Date.now();
     /* 실패한 묶음은 유효기간을 기다리지 않고 30초 뒤 다시 읽는다 */
     const failed = p === "live" ? st.err : p === "repairs" ? st.errs.repairs : p === "history" ? st.errs.inspections : p === "haz" ? st.errs.haz
-      : p === "moved" ? st.errs.moved : p === "duty" ? (DUTY_QUIET.indexOf(st.dutyCode) < 0 && st.errs.duty) : st.errs.env;
+      : p === "moved" ? st.errs.moved : p === "duty" ? (FN_QUIET.indexOf(st.dutyCode) < 0 && st.errs.duty)
+      : p === "staff" ? (FN_QUIET.indexOf(st.staffCode) < 0 && st.errs.staff) : st.errs.env;
     if (failed) st.parts[p] = Date.now() - TTL[p] + 30000;
   }
   /* 묶음을 읽었지만 실패해 쓸 자료가 없음 — 화면은 0건 대신 '불러오지 못함'을 보여야 한다 */
@@ -366,9 +437,11 @@
     if (p === "env") return !!st.errs.env && !st.env.length;
     if (p === "haz") return !!st.errs.haz && !st.haz.length;
     if (p === "duty") return !!st.errs.duty && !st.duty;
+    if (p === "staff") return !!st.errs.staff && !staff().data;
     return !!st.err && !st.equips.length;
   }
-  const stale = (p) => !st.parts[p] || Date.now() - st.parts[p] >= TTL[p] || (p === "duty" && st.dutyCode === "login");   // 로그인 전에 물었던 것은 로그인 뒤 바로 다시
+  const stale = (p) => !st.parts[p] || Date.now() - st.parts[p] >= TTL[p]
+    || (p === "duty" && st.dutyCode === "login") || (p === "staff" && st.staffBy !== authTok());   // 로그인 전에 물었던 것 · 다른 계정으로 읽은 것은 바로 다시
   /* load()            세 묶음 모두(유효기간 안이면 그대로)
      load(true)        세 묶음 모두 새로
      load({ parts, force })  parts: 필요한 묶음, force: true | 새로 읽을 묶음 배열 */
@@ -721,8 +794,9 @@
     dayKey, todayKey, dayStartMs, lastDays, hm, mdk, fmtMs, fmtDur, HAZ_CATS, hazMonth, hazSeries, ymKST, HAZ_URL: CARES_URL + "/#/hazard",
     moved, exportDoc, MOVED_CACHE, LEDGER_URL: CARES_URL + "/#/ledger", STAFF_URL: CARES_URL + "/#/staff",
     duty, dutySlotAt, dutyRowAt, dutyGuardAt, dutyScreenAt, dutyTimeline, dutyNames, DUTY_FN, DUTY_URL: CARES_URL + "/#/duty",
-    _setFetch(fn) { fetchImpl = fn; }, _reset() { st.ts = 0; st.err = null; st.loading = false; st.parts = { live: 0, repairs: 0, history: 0, env: 0, haz: 0, moved: 0, duty: 0 }; st.errs = {};
+    dutyDays, loadDutyDay, staff, STAFF_FN,
+    _setFetch(fn) { fetchImpl = fn; }, _reset() { st.ts = 0; st.err = null; st.loading = false; st.parts = { live: 0, repairs: 0, history: 0, env: 0, haz: 0, moved: 0, duty: 0, staff: 0 }; st.errs = {};
       st.equips = []; st.repairs = []; st.inspections = []; st.todayIns = []; st.periodic = []; st.sensors = {}; st.thresholds = {}; st.env = []; st.haz = []; st.moved = readMoved(); apiKey = null;
-      st.duty = null; st.dutyCode = ""; }
+      st.duty = null; st.dutyCode = ""; st.dutyList = []; st.dutyDays = {}; st.staff = null; st.staffCode = ""; st.staffBy = ""; }
   };
 })();

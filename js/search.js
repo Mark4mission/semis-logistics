@@ -558,6 +558,9 @@ const SemisSearch = (() => {
     els[active].scrollIntoView({ block: "nearest" });
   }
 
+  /* 자료가 늦게 도착했을 때(CARES 명부) — 열려 있고 결과를 고르는 중이 아니면 같은 검색어로 다시 */
+  function refresh() { if (isOpen() && active < 0 && terms(lastQ).length) renderPop(lastQ); }
+
   let debTimer = null;
   function init() {
     wrap = document.getElementById("hdr-search-wrap");
@@ -600,7 +603,7 @@ const SemisSearch = (() => {
     if (S().registerSupport) S().registerSupport("search", { open: openPalette });
   }
 
-  return { init, search, searchAll, register, terms, open: openPalette, close: closePalette, isOpen, homeItems, ask: askArgo, openResult, focusOf,
+  return { init, search, searchAll, register, refresh, terms, open: openPalette, close: closePalette, isOpen, homeItems, ask: askArgo, openResult, focusOf,
     rememberOpen, recentOpen, recentQ, rememberQ, forgetQ, kindOf, choOf, altsOf, SYN, KIND_TONE, hl, snip, scoreOf };
 })();
 

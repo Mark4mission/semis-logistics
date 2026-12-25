@@ -1,0 +1,557 @@
+{
+ "note": "가짜 이름 — CARES staffFeed 응답과 CARES 화면 계산 기대값 (CARES functions/src/staffView.ts · src/staff.ts 에서 생성)",
+ "feed": {
+  "ok": true,
+  "v": 1,
+  "asOf": "2026-12-01",
+  "updatedAt": 1766000000000,
+  "staff": [
+   {
+    "id": "s01",
+    "name": "가갑",
+    "job": "screen",
+    "unit": "검색",
+    "team": "",
+    "pos": "팀장",
+    "sup": "sup",
+    "init": {
+     "text": "20.03.02~03.06",
+     "start": "2020-03-02",
+     "end": "2020-03-06"
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "26.07.07",
+     "start": "2026-07-07",
+     "end": "2026-07-07"
+    },
+    "regs": {},
+    "note": "",
+    "chk": "",
+    "no": 1
+   },
+   {
+    "id": "s02",
+    "name": "나을",
+    "job": "screen",
+    "unit": "검색",
+    "team": "A조",
+    "pos": "조장",
+    "sup": "",
+    "init": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "ojt": {
+     "text": "25.04.01~04.30",
+     "start": "2025-04-01",
+     "end": "2025-04-30"
+    },
+    "cert": {
+     "text": "26.05.18",
+     "start": "2026-05-18",
+     "end": "2026-05-18"
+    },
+    "regs": {},
+    "note": "",
+    "chk": "",
+    "no": 2
+   },
+   {
+    "id": "s03",
+    "name": "다병",
+    "job": "screen",
+    "unit": "검색",
+    "team": "A조",
+    "pos": "대원",
+    "sup": "",
+    "init": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "26.02.02",
+     "start": "2026-02-02",
+     "end": "2026-02-02"
+    },
+    "regs": {},
+    "note": "",
+    "chk": "",
+    "no": 5
+   },
+   {
+    "id": "s04",
+    "name": "라정",
+    "job": "screen",
+    "unit": "검색",
+    "team": "B조",
+    "pos": "대원",
+    "sup": "",
+    "init": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "25.12.29",
+     "start": "2025-12-29",
+     "end": "2025-12-29"
+    },
+    "regs": {},
+    "note": "",
+    "chk": "",
+    "no": 4
+   },
+   {
+    "id": "s05",
+    "name": "마무",
+    "job": "screen",
+    "unit": "검색",
+    "team": "B조",
+    "pos": "대원",
+    "sup": "",
+    "init": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "25.12.09",
+     "start": "2025-12-09",
+     "end": "2025-12-09"
+    },
+    "regs": {},
+    "note": "",
+    "chk": "",
+    "no": 3
+   },
+   {
+    "id": "s06",
+    "name": "바기",
+    "job": "screen",
+    "unit": "검색",
+    "team": "C조",
+    "pos": "대원",
+    "sup": "",
+    "init": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "25.09.20",
+     "start": "2025-09-20",
+     "end": "2025-09-20"
+    },
+    "regs": {},
+    "note": "",
+    "chk": "정기교육 이수증 확인",
+    "no": 6
+   },
+   {
+    "id": "s07",
+    "name": "사경",
+    "job": "screen",
+    "unit": "검색",
+    "team": "일근",
+    "pos": "대원",
+    "sup": "",
+    "init": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "25.02.22",
+     "start": "2025-02-22",
+     "end": "2025-02-22"
+    },
+    "regs": {},
+    "note": "",
+    "chk": "",
+    "no": 7
+   },
+   {
+    "id": "s08",
+    "name": "아신",
+    "job": "screen",
+    "unit": "검색",
+    "team": "D조",
+    "pos": "대원",
+    "sup": "",
+    "init": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "regs": {},
+    "note": "전입 예정",
+    "chk": "",
+    "no": 8
+   },
+   {
+    "id": "s09",
+    "name": "자임",
+    "job": "screen",
+    "unit": "검색",
+    "team": "C조",
+    "pos": "대원",
+    "sup": "",
+    "init": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "24.11.15",
+     "start": "2024-11-15",
+     "end": "2024-11-15"
+    },
+    "regs": {
+     "2025": "2025-11-10",
+     "2026": "2026-11-20"
+    },
+    "note": "",
+    "chk": "",
+    "no": 9
+   },
+   {
+    "id": "s10",
+    "name": "차계",
+    "job": "screen",
+    "unit": "검색",
+    "team": "C조",
+    "pos": "대원",
+    "sup": "",
+    "init": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "24.11.15",
+     "start": "2024-11-15",
+     "end": "2024-11-15"
+    },
+    "regs": {
+     "2025": "2025-03-01"
+    },
+    "note": "",
+    "chk": "",
+    "no": 10
+   },
+   {
+    "id": "g01",
+    "name": "카감",
+    "job": "guard",
+    "unit": "A반",
+    "team": "",
+    "pos": "반장",
+    "sup": "sup",
+    "init": {
+     "text": "26.03.29",
+     "start": "2026-03-29",
+     "end": "2026-03-29"
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "regs": {},
+    "note": "",
+    "chk": "",
+    "no": 1
+   },
+   {
+    "id": "g02",
+    "name": "타독",
+    "job": "guard",
+    "unit": "A반",
+    "team": "",
+    "pos": "대원",
+    "sup": "",
+    "init": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "regs": {},
+    "note": "",
+    "chk": "",
+    "no": 2
+   },
+   {
+    "id": "g03",
+    "name": "파티",
+    "job": "guard",
+    "unit": "B반",
+    "team": "",
+    "pos": "조장",
+    "sup": "plan",
+    "init": {
+     "text": "26.01.08",
+     "start": "2026-01-08",
+     "end": "2026-01-08"
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "regs": {},
+    "note": "",
+    "chk": "",
+    "no": 3
+   },
+   {
+    "id": "g04",
+    "name": "하통",
+    "job": "guard",
+    "unit": "C반",
+    "team": "",
+    "pos": "대원",
+    "sup": "",
+    "init": {
+     "text": "면제",
+     "start": "",
+     "end": ""
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "regs": {},
+    "note": "",
+    "chk": "",
+    "no": 4
+   },
+   {
+    "id": "g05",
+    "name": "거삼",
+    "job": "guard",
+    "unit": "일근반",
+    "team": "",
+    "pos": "대원",
+    "sup": "",
+    "init": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "ojt": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "cert": {
+     "text": "-",
+     "start": "",
+     "end": ""
+    },
+    "regs": {},
+    "note": "",
+    "chk": "",
+    "no": 5
+   }
+  ],
+  "moves": [
+   {
+    "unit": "A반",
+    "inn": [
+     "타독"
+    ],
+    "out": [],
+    "join": [],
+    "quit": []
+   },
+   {
+    "unit": "B반",
+    "inn": [],
+    "out": [],
+    "join": [],
+    "quit": [
+     "너사"
+    ]
+   }
+  ],
+  "trainees": {
+   "guard": [
+    "더오"
+   ],
+   "screen": [
+    "러육",
+    "머칠"
+   ]
+  }
+ },
+ "expect": {
+  "today": "2026-12-18",
+  "order": [
+   "s01",
+   "s02",
+   "s03",
+   "s05",
+   "s04",
+   "s06",
+   "s09",
+   "s10",
+   "s07",
+   "s08",
+   "g01",
+   "g02",
+   "g03",
+   "g04",
+   "g05"
+  ],
+  "status": {
+   "s01": {
+    "st": "ok",
+    "exp": "2027-07-06"
+   },
+   "s02": {
+    "st": "ok",
+    "exp": "2027-05-17"
+   },
+   "s03": {
+    "st": "soon",
+    "exp": "2027-02-01"
+   },
+   "s04": {
+    "st": "win",
+    "exp": "2026-12-28"
+   },
+   "s05": {
+    "st": "grace",
+    "exp": "2026-12-08"
+   },
+   "s06": {
+    "st": "susp",
+    "exp": "2026-09-19"
+   },
+   "s07": {
+    "st": "lapsed",
+    "exp": "2026-02-21"
+   },
+   "s08": {
+    "st": "none",
+    "exp": ""
+   },
+   "s09": {
+    "st": "ok",
+    "exp": "2027-11-14"
+   },
+   "s10": {
+    "st": "lapsed",
+    "exp": "2026-02-28"
+   },
+   "g01": {
+    "st": "ok",
+    "exp": "2027-03-28"
+   },
+   "g02": {
+    "st": "exempt",
+    "exp": ""
+   },
+   "g03": {
+    "st": "win",
+    "exp": "2027-01-07"
+   },
+   "g04": {
+    "st": "exempt",
+    "exp": ""
+   },
+   "g05": {
+    "st": "exempt",
+    "exp": ""
+   }
+  },
+  "stats": {
+   "all": 15,
+   "guard": 5,
+   "screen": 10,
+   "sup": 2,
+   "plan": 1,
+   "act": 7,
+   "qual": 6,
+   "chk": 1
+  }
+ }
+}

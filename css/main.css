@@ -2424,6 +2424,19 @@ html.ct-viewing { overflow: hidden; }
 .dy-slots .seg-btn { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); }
 .dy-now { font-style: normal; font-family: var(--font, inherit); font-size: max(var(--fs-min), .7rem); font-weight: 700; padding: 0 5px; border-radius: 4px; background: var(--accent-soft); color: #92400e; line-height: 1.6; }
 .dy-note { margin: 0 0 8px; font-size: max(var(--fs-min), .82rem); color: var(--text-3); }
+/* 근무 배치(협력사 · 보안요원) — 편성표 날짜 · 반 고르기 */
+.dy-pick { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px 16px; margin: 0 0 14px; }
+.dy-days { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.dy-day { display: flex; flex-direction: column; gap: 1px; min-width: 78px; min-height: 48px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.dy-dd { font-size: max(var(--fs-min), .8rem); color: var(--text-3); white-space: nowrap; }
+.dy-dc { display: flex; align-items: center; gap: 5px; font-size: .9rem; white-space: nowrap; }
+.dy-day[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary); }
+.dy-day:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .dy-day:hover { border-color: var(--primary); } }
+.dy-date { display: flex; flex-direction: column; gap: 3px; margin-left: auto; font-size: max(var(--fs-min), .8rem); color: var(--text-3); }
+.dy-date input { min-height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font: inherit; font-size: .9rem; color: var(--text); }
+@container (max-width: 560px) { .scr-duty .card-title { flex-wrap: wrap; row-gap: 6px; }
+  .dy-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); width: 100%; } .dy-day { min-width: 0; padding: 5px 8px; } .dy-date { margin-left: 0; flex-direction: row; align-items: center; gap: 8px; } }
 .dy-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 6px; }
 @container (min-width: 860px) { .dy-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 24px; } }
 .dy-col { min-width: 0; }
@@ -2460,7 +2473,7 @@ html.ct-viewing { overflow: hidden; }
 .dy-tl li.is-rest { color: var(--text-3); }
 .dy-none { margin: 0; font-size: .88rem; color: var(--text-3); }
 @media print {
-  .dy-find, #dy-tl-box:empty, .dy-now { display: none !important; }
+  .dy-find, #dy-tl-box:empty, .dy-now, .dy-pick { display: none !important; }
   .dy-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 12px; }
   .dy-secs { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
   .dy-mcs { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) !important; gap: 8px; }
@@ -6296,6 +6309,13 @@ a.dkb-t:hover, a.dkb-t:focus-visible { color: var(--primary-dark); text-decorati
 .pn-mv small { margin-right: 4px; color: var(--text-3); }
 .pn-tbl td, .pn-tbl th { white-space: nowrap; }
 .pn-tbl tr.is-click { cursor: pointer; }
+/* 인쇄 — 교육 이력 10칸이 A4 세로 폭에 다 들어가게 */
+@media print {
+  #pn-act:not([aria-pressed="true"]) { display: none !important; }
+  .pn-tbl { width: 100%; font-size: 7.6pt; }
+  .pn-tbl td, .pn-tbl th { padding: 3px 4px !important; font-size: 7.6pt !important; letter-spacing: -.2px; }
+  .pn-tbl .chip, .pn-tbl .badge { padding: 0 4px; min-height: 0; font-size: 7.2pt; }
+}
 .pn-vendors { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-bottom: 18px; align-items: start; }
 .pn-v { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 14px 16px; }
 .pn-vh { display: flex; align-items: center; gap: 8px; }
