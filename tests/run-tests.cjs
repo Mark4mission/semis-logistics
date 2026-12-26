@@ -13318,7 +13318,7 @@ function makeServer(opts = {}) {
       eq(W.aiNeed({ d: "□ (일시): 1", base: { docs: [{ url: "u", name: "공문.pdf" }], pics: [], sum: [] } }) + "|" + W.aiNeed({ d: "□ (일시): 1", base: { docs: [], pics: [{ url: "u", cap: "지적" }], sum: [] } }), "att|", "첨부 공문 · 현장 사진은 아님");
       go(e, "weekly");
       const btn = q(e, '[data-wkai="cur|' + key + '"]');
-      ok(btn && btn.classList.contains("wk-aiq-l") && btn.nextElementSibling && btn.nextElementSibling.classList.contains("wk-inc") && btn.nextElementSibling.querySelector(".wk-ib-p").getAttribute("aria-pressed") === "true", "꼭 넣기(+) 단추 왼쪽");
+      ok(btn && btn.classList.contains("wk-aiq-l") && btn.nextElementSibling && btn.nextElementSibling.classList.contains("wk-inc") && btn.nextElementSibling.querySelector(".wk-pin") && !btn.nextElementSibling.querySelector(".wk-ib-p"), "꼭 넣은 표시 왼쪽");
       const its = qa(e, "#wk-sheet .wk-it.can");
       ok(its.length > 2 && its.every(x => x.querySelector("[data-wkai]")), "모든 항목에 단추(왼쪽 · 오른쪽 칸)");
       ok(qa(e, '#wk-sheet [data-wkai^="cur|"]').some(x => !x.classList.contains("wk-aiq-l")) && qa(e, '#wk-sheet [data-wkai^="prev|"]').length > 0, "짧은 항목은 강조 없음 · 전주 칸도");
@@ -13453,7 +13453,7 @@ function makeServer(opts = {}) {
       ok(rep.over && rep.cur.items.filter(x => x.inc && x.forced).length === 7 && !rep.cur.items.some(x => x.forced && x.out === "1장 분량"), "한 장을 넘어도 꼭 넣기는 그대로 — 경고만");
       go(e, "weekly");
       ok(!!q(e, ".wk-over"), "한 장 넘음 경고");
-      eq(qa(e, "#wk-sheet [data-wki^='cur|'] .wk-ib-p.is-on").length, 7, "화면 금주 칸에 꼭 넣은 7개(+ 켜짐)");
+      eq(qa(e, "#wk-sheet [data-wki^='cur|'] .wk-inc .wk-pin").length, 7, "화면 금주 칸에 꼭 넣은 7개(표시)");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
@@ -13595,7 +13595,7 @@ function makeServer(opts = {}) {
       eq(qa(e, "#wk-off tbody tr").length, 6, "넣지 않은 항목(전주 1 · 금주 5)");
       ok(/칸마다 5개까지/.test(q(e, "#wk-off").textContent) && /근태 · 개인 일정/.test(q(e, "#wk-off").textContent), "사유");
       e.w.SemisWeekly.setItem(WK, "cur", "t:t3", { sel: 1 }); go(e, "weekly");
-      ok(q(e, '.wk-it[data-wki="cur|t:t3"] .wk-ib-p.is-on[aria-pressed="true"]'), "꼭 넣은 표시(+ 켜짐)");
+      ok(q(e, '.wk-it[data-wki="cur|t:t3"] .wk-inc .wk-pin') && !q(e, '.wk-it[data-wki="cur|t:t3"] .wk-ib-p'), "꼭 넣은 표시(+ 없음)");
       ok(q(e, '#wk-sheet[data-mcol="prev"]') && qa(e, "[data-wkm]").length === 2, "좁은 화면 칸 고르기(전주 실시 먼저)");
       q(e, '[data-wkm="cur"]').click(); eq(q(e, "#wk-sheet").dataset.mcol, "cur");
       q(e, "#wk-prev").click();
@@ -13971,6 +13971,9 @@ function makeServer(opts = {}) {
       const extra = ["불시 보안 점검 대응", "항공보안 불시 평가 수검", "보안검색 장비 고장 조치"].map(x => P(kp(x)));
       eq(rep.prev.items.filter(x => x.inc).length + "|" + extra.filter(x => x.inc).length + "|" + extra.filter(x => !x.inc).map(x => x.out).join() + "|" + extra.some(x => x.plan),
         "9|2|계획 외 2개까지|false", "계획 7건은 5개 제한 밖 · 계획에 없던 일은 2건까지 자동으로(나머지는 넣지 않은 항목)");
+      { go(e, "weekly");
+        const pm = (x) => qa(e, `[data-wkk="prev|${x.key}"]`).map(b => b.dataset.wkact).join("");
+        ok(rep.prev.items.filter(x => x.plan).every(x => pm(x) === "m") && extra.every(x => pm(x) === "pm"), "단추: 계획 항목은 늘 싣는 항목이라 − 만 · 계획에 없던 일은 + · −"); }
       const ord = rep.prev.secs.flatMap(s => s.items.map(x => x.plan ? x.plan.i : 99));
       ok(rep.prev.secs.every(s => { const o = s.items.map(x => (x.plan ? x.plan.i : 99)); return o.join() === o.slice().sort((a, b) => a - b).join(); }), "분류 안에서 계획 순서 먼저 · 계획에 없던 일은 뒤 " + ord.join());
       const tl = W.SECS.flatMap(s => W.colLines(rep.prev, s.id)).filter(x => x.k === "title").map(x => x.x);
@@ -14292,63 +14295,71 @@ function makeServer(opts = {}) {
       ok(!rep.cur.items.find(x => x.t === "AEO 심사 자료 · 실행 요청") && rep.cur.items.find(x => x.key === k60).inc, "되돌리기");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
-    t("WK23 꼭 넣기 + · 빼기 − (v1.131): 제목 오른쪽 단추(본문 · 넣지 않은 항목 표) · 누르면 바로 반영 · 되돌리기 · 직접 넣은 항목은 + 고정 · 꼭 넣은 이어짐은 전주 칸에도 · 단추는 고치기 창을 열지 않음 · 마감 보고 · 인쇄에는 없음 · '계획' 표시 없음", () => {
+    t("WK23 꼭 넣기 + · 빼기 − (v1.131 · 할 수 있는 단추만): 자동 선별 항목은 + · − 둘 다 · 꼭 넣은 · 직접 넣은 · 이어지는 항목은 − 만 · 직접 뺀 · 근태 · 금주로 이어진 항목은 + 만 · 누르면 바로 반영 · 되돌리기 · 단추는 고치기 창을 열지 않음 · 마감 보고 · 인쇄에는 없음 · '계획' 표시 없음", () => {
       const e = wkEnv("hq", { fx: true, sl: true, ln: true, today: "2026-12-05" }); const W = e.w.SemisWeekly, D = e.S.data;
       go(e, "weekly");
-      const its = qa(e, "#wk-sheet .wk-it.can");
-      ok(its.length > 2 && its.every(x => x.querySelector('.wk-t .wk-inc [data-wkact="p"]') && x.querySelector('.wk-t .wk-inc [data-wkact="m"]')), "모든 항목 제목 줄에 + · −");
-      ok(!q(e, "#wk-sheet .wk-plan") && !q(e, "#wk-sheet .wk-pin"), "'계획' 표시 · 옛 꼭 넣기 표시 없음");
+      ok(!q(e, "#wk-sheet .wk-plan") && !q(e, "#wk-sheet .wk-pin"), "'계획' 표시 · 꼭 넣은 표시 없음");
       const it = (c, k) => W.report(WK)[c].items.find(x => x.key === k);
       const btn = (scope, c, k, a) => q(e, scope + ' [data-wkk="' + c + "|" + k + '"][data-wkact="' + a + '"]');
+      /* 그 항목에 보이는 단추 — "pm" 둘 다 · "p" + 만 · "m" − 만 */
+      const has = (env, scope, c, k) => qa(env, scope + ' [data-wkk="' + c + "|" + k + '"]').map(b => b.dataset.wkact).join("");
       const noForm = () => !q(e, '#modal-box [data-wkf="inc"]');
-      /* 본문 + — 꼭 넣기 켜고 끄기 */
+      /* 화면 전체 — 단추는 누르면 실제로 달라지는 것만 */
+      const sweep = (env, msg) => { const rep = env.w.SemisWeekly.report(WK); let n = 0;
+        ["prev", "cur"].forEach(c => rep[c].items.forEach(x => { n++;
+          const want = x.inc ? (x.sel === 1 || !x.auto || x.plan || x.carry ? "m" : "pm") : x.sel === -1 || /근태|금주로 이어짐/.test(x.out) ? "p" : "pm";
+          eq(has(env, x.inc ? "#wk-sheet" : "#wk-off", c, x.key), want, msg + " · " + c + " " + x.t + " (" + (x.out || "넣음") + ")"); }));
+        ok(n > 5, msg); };
+      sweep(e, "처음");
+      ok(!q(e, "[data-wkact][aria-pressed], [data-wkact][aria-disabled]"), "켜진 채 · 막힌 채 남는 단추 없음");
+      /* 본문 + — 꼭 넣기로 정하면 + 는 사라지고 표시만 */
       const a1 = W.report(WK).cur.items.find(x => x.inc && x.auto && x.sel !== 1 && !x.forced);
       ok(a1, "자동으로 넣은 항목");
       btn("#wk-sheet", "cur", a1.key, "p").click();
-      ok(it("cur", a1.key).sel === 1 && btn("#wk-sheet", "cur", a1.key, "p").getAttribute("aria-pressed") === "true" && noForm(), "+ = 꼭 넣기(창은 열리지 않음)");
-      btn("#wk-sheet", "cur", a1.key, "p").click();
-      ok(!it("cur", a1.key).sel && btn("#wk-sheet", "cur", a1.key, "p").getAttribute("aria-pressed") === "false", "다시 누르면 자동 선별");
+      ok(it("cur", a1.key).sel === 1 && has(e, "#wk-sheet", "cur", a1.key) === "m" && q(e, '#wk-sheet [data-wki="cur|' + a1.key + '"] .wk-inc .wk-pin') && noForm(), "+ = 꼭 넣기 → 표시 · − 만(창은 열리지 않음)");
+      qa(e, "#toast-wrap .toast-act").pop().click();
+      ok(!it("cur", a1.key).sel && has(e, "#wk-sheet", "cur", a1.key) === "pm" && !q(e, "#wk-sheet .wk-pin"), "꼭 넣기 되돌리기");
       /* 본문 − — 넣지 않은 항목으로 · 되돌리기 */
       btn("#wk-sheet", "cur", a1.key, "m").click();
       ok(!it("cur", a1.key).inc && it("cur", a1.key).out === "직접 뺌", "− = 보고서에서 빼기");
-      ok(!q(e, '#wk-sheet [data-wki="cur|' + a1.key + '"]') && q(e, '#wk-off tr[data-wki="cur|' + a1.key + '"]'), "넣지 않은 항목 표로");
+      ok(!q(e, '#wk-sheet [data-wki="cur|' + a1.key + '"]') && has(e, "#wk-off", "cur", a1.key) === "p", "넣지 않은 항목 표로 — 이미 뺐으므로 + 만");
       ok(/뺐습니다/.test(q(e, "#toast-wrap").textContent), "알림");
       qa(e, "#toast-wrap .toast-act").pop().click();
       ok(it("cur", a1.key).inc && !it("cur", a1.key).sel && q(e, '#wk-sheet [data-wki="cur|' + a1.key + '"]'), "되돌리기");
-      /* 넣지 않은 항목 표 — 제목 칸 오른쪽 + · − */
+      /* 넣지 않은 항목 표 — 자리가 나면 자동으로 들어올 항목은 + · − */
       const orow = qa(e, "#wk-off tbody tr").find(tr => /칸마다 5개까지/.test(tr.textContent));
-      ok(orow && orow.querySelector('[data-role="title"] .wk-inc [data-wkact="p"]') && orow.querySelector('[data-role="title"] .wk-inc [data-wkact="m"]'), "표에도 + · −");
       const oi = orow.dataset.wki.indexOf("|"), oc = orow.dataset.wki.slice(0, oi), ok2 = orow.dataset.wki.slice(oi + 1);
       eq(orow.querySelector('[data-role="title"]').textContent, orow.querySelector('[data-role="title"] .wk-otl > span').textContent, "단추는 글자를 더하지 않음");
       btn("#wk-off", oc, ok2, "m").click();
-      ok(it(oc, ok2).sel === -1 && btn("#wk-off", oc, ok2, "m").getAttribute("aria-pressed") === "true" && /직접 뺌/.test(q(e, '#wk-off tr[data-wki="' + oc + "|" + ok2 + '"]').textContent) && noForm(), "표 − = 빼 두기(켜짐 · 사유 직접 뺌)");
-      btn("#wk-off", oc, ok2, "m").click();
-      ok(!it(oc, ok2).sel && !it(oc, ok2).inc, "다시 누르면 풀림(자동 선별)");
+      ok(it(oc, ok2).sel === -1 && has(e, "#wk-off", oc, ok2) === "p" && /직접 뺌/.test(q(e, '#wk-off tr[data-wki="' + oc + "|" + ok2 + '"]').textContent) && noForm(), "표 − = 빼 두기 → − 는 사라짐(사유 직접 뺌)");
+      sweep(e, "빼 둔 뒤");
       btn("#wk-off", oc, ok2, "p").click();
-      ok(it(oc, ok2).sel === 1 && it(oc, ok2).inc && q(e, '#wk-sheet [data-wki="' + oc + "|" + ok2 + '"]') && /넣었습니다/.test(q(e, "#toast-wrap").textContent), "표 + = 보고서에 넣기(꼭 넣기)");
+      ok(it(oc, ok2).sel === 1 && it(oc, ok2).inc && has(e, "#wk-sheet", oc, ok2) === "m" && /넣었습니다/.test(q(e, "#toast-wrap").textContent), "표 + = 보고서에 넣기(꼭 넣기)");
       /* 근태 · 개인 일정도 + 로 넣음 */
       const lv = W.report(WK).cur.items.find(x => !x.inc && x.auto && x.base.c0 === "off");
-      ok(lv, "근태 항목");
+      ok(lv && has(e, "#wk-off", "cur", lv.key) === "p", "근태 항목은 + 만");
       btn("#wk-off", "cur", lv.key, "p").click();
       ok(it("cur", lv.key).inc, "근태도 + 로 넣음");
-      /* 금주로 이어진 일 — 전주 칸에서 + 면 전주 칸에도 짧게 */
+      /* 고치기 창에서 자동 선별로 되돌리면 + · − 가 다시 둘 다 */
+      W.setItem(WK, "cur", a1.key, { sel: 1 }); W.setItem(WK, "cur", a1.key, { sel: 0 }); go(e, "weekly");
+      sweep(e, "자동 선별로");
+      /* 금주로 이어진 일 — 금주 칸은 늘 싣는 항목이라 − 만, 전주 칸 표에서는 + 만(누르면 전주 칸에도 짧게) */
       { const e2 = wkEnv("hq", { today: "2026-12-05" }); const W2 = e2.w.SemisWeekly; go(e2, "weekly");
         const cr = W2.report(WK).prev.items.find(x => x.out === "금주로 이어짐");
         ok(cr, "금주로 이어짐 항목");
+        sweep(e2, "이어짐");
+        eq(has(e2, "#wk-off", "prev", cr.key) + "|" + has(e2, "#wk-sheet", "cur", cr.key), "p|m");
         q(e2, '#wk-off [data-wkk="prev|' + cr.key + '"][data-wkact="p"]').click();
         const p2 = W2.report(WK).prev.items.find(x => x.key === cr.key), c2 = W2.report(WK).cur.items.find(x => x.key === cr.key);
         ok(p2.inc && p2.brief && c2 && c2.inc, "전주 칸에 짧게 · 금주 칸에도 그대로");
         eq(e2.errors.length, 0, e2.errors.join("|")); e2.w.close(); }
-      /* 직접 넣은 항목 — + 는 켜진 채 고정, − 는 빼기(지우지 않음) */
+      /* 직접 넣은 항목 — 늘 들어가므로 + 없음, − 는 빼기(지우지 않음) */
       const mid = W.addItem(WK, "cur", { c: "etc", t: "직접 넣은 일", d: "□ (내용): 시험" });
       go(e, "weekly");
-      const mp = btn("#wk-sheet", "cur", "m:" + mid, "p");
-      ok(mp && mp.getAttribute("aria-disabled") === "true" && mp.getAttribute("aria-pressed") === "true", "직접 넣은 항목 + 고정");
-      mp.click();
-      ok(it("cur", "m:" + mid).inc && noForm(), "눌러도 그대로 · 창 안 열림");
+      eq(has(e, "#wk-sheet", "cur", "m:" + mid), "m", "직접 넣은 항목은 − 만");
       btn("#wk-sheet", "cur", "m:" + mid, "m").click();
       ok(!it("cur", "m:" + mid).inc && D.weeklyReports[WK].cur.add.some(x => x.id === mid), "직접 항목 − = 빼기(지우지 않음)");
-      ok(btn("#wk-off", "cur", "m:" + mid, "m").getAttribute("aria-pressed") === "true", "표에서 − 켜짐");
+      eq(has(e, "#wk-off", "cur", "m:" + mid), "p", "표에서는 + 만");
       btn("#wk-off", "cur", "m:" + mid, "p").click();
       ok(it("cur", "m:" + mid).inc && !it("cur", "m:" + mid).sel, "표 + = 다시 넣기");
       /* 인쇄 · 마감 보고에는 단추 없음, 제목을 누르면 고치기 창 */

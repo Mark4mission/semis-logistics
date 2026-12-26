@@ -961,7 +961,7 @@
   }
   function pickCol(v, keep) {
     v.items.forEach(it => {
-      it.inc = false; it.out = ""; it.forced = it.sel === 1 || (!it.auto && it.sel !== -1) || (!!it.plan && it.sel !== -1);
+      it.inc = false; it.out = ""; it.pool = false; it.forced = it.sel === 1 || (!it.auto && it.sel !== -1) || (!!it.plan && it.sel !== -1);
       it.figs = figsOf(it); it.figOn = it.figs.length > 0;
       if (it.sel === -1) it.out = it.auto && it.base.c0 === "off" ? it.base.why : "직접 뺌";
       else if (it.auto && it.base.c0 === "off" && it.sel !== 1 && !it.plan) it.out = it.base.why;
@@ -979,7 +979,9 @@
       return;
     }
     const forced = v.items.filter(it => it.forced);
+    /* pool = 자동 선별 대상 — 넣을지 뺄지 아직 정하지 않은 항목(+ · − 단추가 둘 다 뜻이 있다) */
     const pool = v.items.filter(it => !it.forced && !it.out).sort(rankSort);
+    pool.forEach(it => { it.pool = true; });
     const chosen = forced.slice();
     /* 지난 보고 계획이 전주 칸을 다 채워도 계획에 없던 일을 실을 자리 PLAN_EXTRA 개는 남긴다 */
     const cap = v.c === "prev" && forced.some(it => it.plan) ? Math.max(MAX_ITEMS, forced.length + PLAN_EXTRA) : MAX_ITEMS;
@@ -2087,31 +2089,26 @@
     if (b && (b.docs.length || b.pics.some(p => p && !p.cap)) && !b.sum.some(x => /^공문:/.test(x))) return "att";
     return "";
   }
-  /* + 꼭 넣기 · − 빼기 — 본문(넣은 항목)과 '보고서에 넣지 않은 항목' 표 공통. off = 넣지 않은 항목 표.
-     본문: + = 꼭 넣기 켜고 끄기(직접 넣은 항목은 늘 넣으므로 켜진 채 고정) · − = 보고서에서 빼기.
-     표: + = 보고서에 넣기(꼭 넣기) · − = 빼 두기(자동으로 다시 넣지 않음) 켜고 끄기 */
+  /* + 넣기 · − 빼기 — 본문(넣은 항목)과 '보고서에 넣지 않은 항목' 표 공통. off = 넣지 않은 항목 표.
+     누르면 달라지는 단추만 보인다: 아직 정하지 않은 자동 선별 항목(it.pool)은 + · − 둘 다, 이미 정해진 항목은 반대쪽 하나만 —
+     본문의 꼭 넣은 · 직접 넣은 · 지난 보고 계획 · 이어지는 항목은 − 만, 표의 직접 뺀 · 근태 · 금주로 이어진 항목은 + 만.
+     꼭 넣기 · 빼기를 자동 선별로 되돌리기 = 항목을 눌러 고치기 창 */
+  const incCan = (it, off) => (off ? { p: true, m: !!it.pool } : { p: !!it.pool, m: true });
   function incBtns(c, it, off) {
-    const k = esc(c + "|" + it.key), man = !it.auto;
-    const pOn = !off && (it.sel === 1 || man), pFix = !off && man, mOn = !!off && it.sel === -1;
-    const pT = off ? "보고서에 넣기(꼭 넣기)" : pFix ? "직접 넣은 항목 — 늘 넣습니다" : pOn ? "꼭 넣기 풀기(자동 선별)" : "꼭 넣기";
-    const mT = off ? (mOn ? "빼 두기 풀기(자동 선별)" : "빼 두기 — 자동으로 다시 넣지 않음") : "보고서에서 빼기";
-    const b = (a, on, t, ic, fix) => `<button type="button" class="wk-ib wk-ib-${a}${on ? " is-on" : ""}" data-wkact="${a}" data-wkk="${k}" aria-pressed="${on}"${fix ? ' aria-disabled="true"' : ""} aria-label="${esc(t)}" data-hint="${esc(t)}">${icon(ic, 13)}</button>`;
-    return `<span class="wk-inc">${b("p", pOn, pT, "plus", pFix)}${b("m", mOn, mT, "minus", false)}</span>`;
+    const k = esc(c + "|" + it.key), can = incCan(it, off);
+    const b = (a, t, ic) => `<button type="button" class="wk-ib wk-ib-${a}" data-wkact="${a}" data-wkk="${k}" aria-label="${esc(t)}" data-hint="${esc(t)}">${icon(ic, 13)}</button>`;
+    return `<span class="wk-inc">${!off && it.sel === 1 ? pinHTML() : ""}${can.p ? b("p", off ? "보고서에 넣기" : "꼭 넣기", "plus") : ""}${can.m ? b("m", off ? "빼 두기 — 자동으로 넣지 않음" : "보고서에서 빼기", "minus") : ""}</span>`;
   }
+  const pinHTML = () => `<span class="wk-pin" data-hint="꼭 넣은 항목">${icon("pin", 13)}<span class="sr-only">꼭 넣음</span></span>`;
   /* +/− 누름 — 바꾼 뒤 되돌리기(보고서 기록 통째로) */
   function incAct(btn) {
-    if (btn.getAttribute("aria-disabled") === "true" || !canW(wk)) return;
+    if (!canW(wk)) return;
     const k = btn.dataset.wkk, i = k.indexOf("|"), c = k.slice(0, i), key = k.slice(i + 1), off = !!btn.closest("#wk-off");
-    const w = wk, it = findItem(report(w)[c], key);
-    if (!it) return;
-    const sel = it.sel === 1 || it.sel === -1 ? it.sel : 0;
-    const p = btn.dataset.wkact === "p";
-    const next = p ? (off ? (it.auto ? 1 : 0) : sel === 1 ? 0 : 1) : (off ? (sel === -1 ? 0 : -1) : -1);
-    if (next === sel && !(p && off)) return;
+    const w = wk, it = findItem(report(w)[c], key), act = btn.dataset.wkact;
+    if (!it || !incCan(it, off)[act]) return;
     const all = isObj(D()[KEY]) ? D()[KEY] : null, before = all && isObj(all[w]) ? clone(all[w]) : null;
-    if (!setItem(w, c, key, { sel: next })) return;
-    const msg = p ? (off ? "보고서에 넣었습니다." : next === 1 ? "꼭 넣기로 정했습니다." : "꼭 넣기를 풀었습니다.")
-      : off ? (next === -1 ? "빼 두었습니다." : "빼 두기를 풀었습니다.") : "보고서에서 뺐습니다.";
+    if (!setItem(w, c, key, { sel: act === "m" ? -1 : it.auto ? 1 : 0 })) return;
+    const msg = act === "p" ? (off ? "보고서에 넣었습니다." : "꼭 넣기로 정했습니다.") : off ? "빼 두었습니다." : "보고서에서 뺐습니다.";
     toast(msg, false, { label: "되돌리기", run: () => { const a = D()[KEY]; if (before) a[w] = before; else Reflect.deleteProperty(a, w); SeMIS.save(); SeMIS.renderView(); } });
     SeMIS.renderView();
   }
@@ -2120,8 +2117,8 @@
     /* 고칠 수 있으면 모든 항목(왼쪽 · 오른쪽 칸 같게), 길거나 AI 만 읽을 첨부가 있으면 강조 */
     const need = canW ? aiNeed(it) : "";
     const ai = canW ? `<button type="button" class="wk-aiq${need ? " wk-aiq-l" : ""}" data-wkai="${esc(c + "|" + it.key)}" data-hint="${need === "long" ? "내용이 깁니다 — 이 항목만 AI로 핵심만 줄이기" : need === "att" ? "첨부 공문 · 그림을 AI가 읽고 요약하기" : "이 항목만 AI로 다듬기"}" aria-label="이 항목만 AI로 다듬기">AI</button>` : "";
-    /* 꼭 넣기 · 빼기 = 제목 오른쪽 + · − (열람만이면 꼭 넣은 표시만) */
-    const pin = canW ? incBtns(c, it, false) : it.sel === 1 ? `<span class="wk-pin" data-hint="꼭 넣은 항목">${icon("pin", 13)}<span class="sr-only">꼭 넣음</span></span>` : "";
+    /* 꼭 넣은 표시 · 넣기 · 빼기 = 제목 오른쪽 (열람만이면 꼭 넣은 표시만) */
+    const pin = canW ? incBtns(c, it, false) : it.sel === 1 ? pinHTML() : "";
     const src = it.auto ? `<span class="wk-src" data-hint="${esc((it.ed ? "가져와 고친 항목 · " : "가져온 항목 · ") + (it.base.when || ""))}">${icon(it.base.src === "task" ? "check" : "calendar", 14)}</span>` : "";
     return `<div class="wk-it${canW ? " can" : ""}"${attrs}><div class="wk-t"><span class="wk-n">${i + 1}.</span><span class="wk-tt">${esc(clean(it.t))}${stSpan(it, "wk-")}</span>${ai}${pin}${src}</div>`
       + detailLines(it.d).map(l => (l ? `<div class="wk-ln wk-${indCls(l)}">${esc(l.trim())}</div>` : '<div class="wk-ln wk-gap"></div>')).join("") + figsHTML(it, "wk-", false) + "</div>";

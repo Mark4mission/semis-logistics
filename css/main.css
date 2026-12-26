@@ -7917,11 +7917,11 @@ html.skc-cmp-open { overflow: hidden; }
 .wk-inc + .wk-src { margin-left: 4px; }
 .wk-ib { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text-3); cursor: pointer; }
 .wk-ib .ico { width: 13px; height: 13px; }
-@media (hover: hover) and (pointer: fine) { .wk-ib:not([aria-disabled="true"]):hover { border-color: var(--primary); color: var(--primary); } .wk-ib-m:not(.is-on):hover { border-color: #d99a9a; color: #b91c1c; } }
+@media (hover: hover) and (pointer: fine) { .wk-ib:hover { border-color: var(--primary); color: var(--primary); } .wk-ib-m:hover { border-color: #d99a9a; color: #b91c1c; } }
 .wk-ib:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
-.wk-ib-p.is-on { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
-.wk-ib-m.is-on { border-color: #e3b3b3; background: #fff4f4; color: #b91c1c; }
-.wk-ib[aria-disabled="true"] { cursor: default; opacity: .7; }
+/* 꼭 넣은 표시는 + 자리에, 표에서는 − 가 없어도 + 자리가 그대로(줄마다 단추가 같은 세로줄) */
+.wk-inc .wk-pin { justify-content: center; width: 22px; margin-left: 0; }
+.wk-otl .wk-inc { min-width: 47px; }
 .wk-otl { display: flex; align-items: center; gap: 8px; }
 .wk-otl > span:first-child { min-width: 0; }
 .wk-otl .wk-inc { margin-left: auto; }
@@ -7968,6 +7968,8 @@ html.skc-cmp-open { overflow: hidden; }
   .wk-fg img { height: 96px; max-width: 140px; }
   .wk-aiq { height: 28px; min-width: 36px; }
   .wk-ib { width: 30px; height: 28px; }
+  .wk-inc .wk-pin { width: 30px; }
+  .wk-otl .wk-inc { min-width: 63px; }
   .wk-vzf { grid-template-columns: 1fr; }
   .wk-vzpv { width: 100%; }
 }
