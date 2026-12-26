@@ -3,7 +3,7 @@
 
 const SeMIS = (() => {
 
-  const VERSION = "1.141.0";
+  const VERSION = "1.142.0";
   const APP_NAME = "H:drive";
   const APP_ALIAS = "ARGOS (Air-cargo Risk & Guard Operations System)";
   /* 데이터 캐시는 탭 sessionStorage 에만(탭 닫기·로그아웃 시 소멸). 화면 설정(LS_UI)만 localStorage */
@@ -2888,7 +2888,7 @@ const SeMIS = (() => {
     { id: "desk", title: "접수 카운터", text: () => roleRank() >= 3
       ? "이수증 · 공문 · 점검 결과 같은 파일을 올리면 내용을 읽고 저장할 곳을 제안합니다. 확인한 뒤 '이대로 저장'을 누르면 각 화면에 들어갑니다."
       : "이수증 · 공문 · 점검 결과 같은 파일을 올리면 안전보안파트가 확인한 뒤 알맞은 화면에 정리합니다. 처리 상태는 '내가 올린 문서'에서 봅니다." },
-    { id: "argo", title: "아르고 · AI 도우미", text: () => "모르는 것은 말로 물어보세요. 예: '이번 주 일정 알려줘', '보안교육 화면 어디 있어?'" }
+    { id: "argo", title: "아르고 · AI 도우미", text: () => "모르는 것은 말로 물어보세요. 예: '이번 주 일정 알려줘', '보안교육 화면 어디 있어?' 화면 오른쪽 아래 부엉이를 누르면 지금 화면을 도와드립니다." }
   ];
   let tourAt = -1, tourSteps = [], tourBack = null;
   function tourTarget(id) {

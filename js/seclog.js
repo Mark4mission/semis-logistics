@@ -385,7 +385,7 @@
       ${whoText(t) ? `<div class="sl-who">${icon("user", 14)}<span>${esc(whoText(t))}</span></div>` : ""}
       <div class="sl-card-s"><span class="sl-dot" aria-hidden="true"></span><span>${esc(state)}</span></div>
       ${sub ? `<div class="sl-card-sub">${esc(sub)}</div>` : ""}
-      <div class="sl-card-f">${evTags(t)}<span class="spacer"></span>${btn}</div>
+      <div class="sl-card-f">${evTags(t)}${!s.event && window.SemisAssist ? SemisAssist.taskTag(t.id, s.cur.k) : ""}<span class="spacer"></span>${btn}</div>
     </section>`;
   }
 

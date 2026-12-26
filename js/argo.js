@@ -1483,7 +1483,7 @@
     items: () => (canUse() ? [{ title: TITLE, sub: "AI 도우미 — 사용법 · 자료 찾기 · 등록", text: [TITLE, "도우미", "AI", "질문", "물어보기"], route: "", pick: () => open() }] : [])
   });
 
-  window.SemisArgo = { open, close, isOpen, send, ask, toggleAuto, autoRun, sugCols, toDesk, runTool, undo, diff, invert, md, slim, capJSON, records, status, find, catalog, userContent, history, prepFile, addFiles,
+  window.SemisArgo = { open, close, isOpen, send, ask, call, errText, toggleAuto, autoRun, sugCols, toDesk, runTool, undo, diff, invert, md, slim, capJSON, records, status, find, catalog, userContent, history, prepFile, addFiles,
     TOOL_MIN, W, COLS, importers, get conv() { return C0(); }, get busy() { return busy; }, get pending() { return pendingFiles; }, latestUndo, goOk,
     setToday(t) { fixedToday = isISO(t) ? t : ""; }, _reset() { conv = null; convKey = ""; pendingFiles = []; kept = {}; fseq = 0; busy = false; root = null; }, get kept() { return kept; } };
 })();

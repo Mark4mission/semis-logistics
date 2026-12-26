@@ -3,7 +3,7 @@
    실행: npm test  (jsdom 필요: npm install)
    구성: [C] 코어(해시·계정·메뉴·정규화·권한·라우터·예정 모듈)
          [D] 대시보드·공지·현황판  [S] 시스템 설정  [M] 이식 모듈 스모크(일정·회의록·연락망·검색)
-         [Y] 동기화  [CF] 보고 체계도(탭·뷰어·편집)  [FP] 개정 PDF 비교  [SC] 화물 보안(CARES 연동)  [DU] 오늘 근무(CARES 근무편성표)  [FV] 첨부 뷰어  [CR] 위기대응 담당자  [IM] 한글 입력 보호  [FL] 운항 현황  [AU] 수검 대응 센터  [V] v1.9 비주얼(일정 폼·팔레트·설명 말풍선·허브 배너·3D 히어로)  [SEC] 서버 보안(비공개 파일·살균·CSP)  [PT] 순찰일지  [SK] 자체 보안점검(수준관리지침 별표 · HWPX)  [UP] 점검 표시 · 다가오는 점검  [CM] v1.29 화면 정돈  [CN] v1.30 편집 모드 · 모바일 접기  [ED] v1.39 보안교육 이수 등록(배포용)  [TA] v1.41 점검교육 · 수검 자료  [DK] v1.47 메인 데스크  [UI] v1.48 지원 카드 · 공통 패널 · 부엉이  [AR] v1.49 아르고 AI 도우미  [DS] v1.55 문서 · 규정 검색  [OP] v1.91 이전 판 정리  [PV] v1.56–1.57 첨부 미리보기(암호 · XLS · HWP)  [FR] v1.81 운항 실시간 · 지도 제자리 갱신 · 처음 화면 · v1.82 지상 이동  [RM] v1.137 회의실 예약현황 창  [W] 릴리스 위생(버전 스탬프·문자열 잔재)
+         [Y] 동기화  [CF] 보고 체계도(탭·뷰어·편집)  [FP] 개정 PDF 비교  [SC] 화물 보안(CARES 연동)  [DU] 오늘 근무(CARES 근무편성표)  [FV] 첨부 뷰어  [CR] 위기대응 담당자  [IM] 한글 입력 보호  [FL] 운항 현황  [AU] 수검 대응 센터  [V] v1.9 비주얼(일정 폼·팔레트·설명 말풍선·허브 배너·3D 히어로)  [SEC] 서버 보안(비공개 파일·살균·CSP)  [PT] 순찰일지  [SK] 자체 보안점검(수준관리지침 별표 · HWPX)  [UP] 점검 표시 · 다가오는 점검  [CM] v1.29 화면 정돈  [CN] v1.30 편집 모드 · 모바일 접기  [ED] v1.39 보안교육 이수 등록(배포용)  [TA] v1.41 점검교육 · 수검 자료  [DK] v1.47 메인 데스크  [UI] v1.48 지원 카드 · 공통 패널 · 부엉이  [AR] v1.49 아르고 AI 도우미  [DS] v1.55 문서 · 규정 검색  [OP] v1.91 이전 판 정리  [PV] v1.56–1.57 첨부 미리보기(암호 · XLS · HWP)  [FR] v1.81 운항 실시간 · 지도 제자리 갱신 · 처음 화면 · v1.82 지상 이동  [RM] v1.137 회의실 예약현황 창  [AA] v1.142 아르고 비서  [W] 릴리스 위생(버전 스탬프·문자열 잔재)
    ═══════════════════════════════════════════════════════ */
 "use strict";
 const fs = require("fs");
@@ -12,7 +12,7 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 
 const ROOT = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/room.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/sprep.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/contactin.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/safecheck.js", "js/weekly.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js"];
+const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/room.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/sprep.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/contactin.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/safecheck.js", "js/weekly.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js", "js/argo-assist.js"];
 const ALL_JS = FILES.map(f => read(f)).join("\n;\n");
 const HTML = read("index.html").replace(/<script[\s\S]*?<\/script>/g, "");
 
@@ -22468,6 +22468,180 @@ function makeServer(opts = {}) {
       const c = read("css/main.css");
       ok(/\.room-rail \{ display: none;/.test(c) && /\.app\.panel-collapsed \.room-rail \{ display: flex; \}/.test(c));
       ok(/dialog\.pnl\.pnl-room \{ width: calc\(100vw - 40px\);[^}]*100dvh - 36px/.test(c));
+    });
+  }
+
+  /* ══════════ [AA] 아르고 비서(v1.142) — 먼저 말하기 · 대신 하기 ══════════ */
+  {
+    const T = "2026-12-28";
+    const evt = (id, title, start, x) => Object.assign({ id, title, start, end: start, memo: "", memoHtml: "", allDay: !(x && x.time), time: "", timeEnd: "", color: "blue", assignee: "", vehicle: false, room: false,
+      reminders: [], repeat: { freq: "none", until: "" }, done: false, doneFrom: "", doneDates: [], undoneDates: [], priv: false, owner: "", autoDefer: false, autoExtend: false }, x || {});
+    const aaEnv = (role, o) => {
+      o = o || {};
+      const e = makeEnv(), D = e.S.data, A = e.w.SemisAssist;
+      Object.defineProperty(e.w.SemisSync, "status", { get: () => e.sync || "online", configurable: true });
+      e.w.SemisSync.isStale = () => false;
+      const lg = (tid, date) => ({ id: "l" + tid + date, tid, date, time: "09:00", by: "이도윤", checks: [], result: "ok", note: "", action: "", files: [], rounds: [] });
+      D.seclogCfg = Object.assign({}, D.seclogCfg, { since: "2026-12-14" });
+      D.seclog = [];
+      for (let i = 14; i <= 27; i++) { if (!(o.gap && i === 26)) D.seclog.push(lg("t-daily", "2026-12-" + i)); D.seclog.push(lg("t-uld", "2026-12-" + i), Object.assign(lg("t-patrol", "2026-12-" + i), { rounds: [{ t: "10:00", by: "이도윤" }] })); }
+      D.seclog.push(lg("t-daily", T), lg("t-hazmat", "2026-12-08"), lg("t-surprise", "2026-05-12"), lg("t-appoint", "2026-02-02"));
+      if (o.done) D.seclog.push(lg("t-regular", "2026-12-20"), lg("t-selfaudit", "2026-12-20"));
+      D.tasks = o.tasks || []; D.schedules = o.schedules || [];
+      e.S.normalizeData();
+      D.training.people = []; D.training.records = [];
+      A.setToday(T, "09:05"); A.start();
+      loginAs(e, role || "hq", { fresh: true });
+      e.S.setNavPref({ tourDone: 1, aa: o.aa || {} });
+      e.A = A;
+      e.at = (r) => { go(e, r); A.st.at = A.st.ready = Date.now() - 2000; A.st.acted = false; A.st.typed = 0; const f = e.w.document.activeElement; if (f && f.id === "login-pw") f.blur(); A.tick(); };   // 화면을 연 지 2초 뒤(jsdom 은 숨은 로그인 칸에 초점을 남겨 둔다)
+      e.bub = () => { const b = q(e, ".aa-bub"); return b && b.classList.contains("on") ? b : null; };
+      e.head = () => (e.bub() ? e.bub().querySelector("h2").textContent : "");
+      e.badge = () => { const n = q(e, ".aa-n"); return n.hidden ? "" : n.textContent; };
+      e.until = async (re) => { for (let i = 0; i < 60 && !re.test(e.head()); i++) await tick(10); ok(re.test(e.head()), "말풍선: " + (e.head() || "없음")); return e.bub(); };
+      e.press = (w) => { const b = Array.from(e.bub().querySelectorAll("button")).find(x => x.textContent.indexOf(w) >= 0); ok(b, "단추 " + w); b.click(); };
+      return e;
+    };
+    const three = [evt("s1", "협력사 간담회", "2026-10-14", { time: "14:00", timeEnd: "15:00", room: true, assignee: "김가온", color: "green" }), evt("s2", "협력사 간담회(11월)", "2026-11-11", { time: "14:00", timeEnd: "15:00", room: true, assignee: "김가온", color: "green" }),
+      evt("s3", "협력사 간담회", "2026-12-09", { time: "14:00", timeEnd: "15:00", room: true, assignee: "김가온", color: "green" })];
+
+    t("AA01 반복 규칙: 매주 · 2주 · 매월 n째 요일 · 매월 같은 날 · 분기 — 세 번이 안 맞으면 짐작하지 않음", () => {
+      const A = aaEnv().A, p = (...d) => A.pattern(d, T);
+      let r = p("2026-12-07", "2026-12-14", "2026-12-21"); eq([r.freq, r.next, r.label].join(), "weekly,2026-12-28,매주 월요일");
+      r = p("2026-11-25", "2026-12-09", "2026-12-23"); eq([r.freq, r.next].join(), "2week,2027-01-06");
+      r = p("2026-10-14", "2026-11-11", "2026-12-09"); eq([r.freq, r.nth, r.dow, r.next].join(), "monthlyNth,2,3,2027-01-13");
+      r = p("2026-10-05", "2026-11-05", "2026-12-05"); eq([r.freq, r.next, r.label].join(), "monthly,2027-01-05,매월 5일");
+      r = p("2026-04-02", "2026-07-02", "2026-10-01"); eq([r.freq, r.nth, r.dow, r.next].join(), "quarterlyNth,1,4,2027-01-07");
+      eq(p("2026-10-14", "2026-11-11"), null, "두 번으로는 부족");
+      eq(p("2026-10-14", "2026-11-20", "2026-12-09"), null, "규칙 없음");
+      eq(A.bare("제3회 협력사 간담회(11월)"), A.bare("협력사 간담회"), "회차 · 달은 떼고 견줌");
+    });
+    t("AA02 일정 짐작: 지난 세 번의 시간 · 담당 · 회의실, 이미 잡힌 일정 · 반복 일정은 중복 안내, 남의 비공개 일정은 쓰지 않음", () => {
+      const e = aaEnv("hq", { schedules: three }), A = e.A;
+      let g = A.guess("협력사 간담회", T);
+      eq([g.n, g.set.time, g.set.timeEnd, g.set.assignee, g.set.room, g.set.vehicle, g.set.color, g.pat.next].join(), "3,14:00,15:00,김가온,true,false,green,2027-01-13");
+      eq(A.guess("처음 넣는 일정", T), null); eq(A.guess("협", T), null, "한 글자");
+      e.S.data.schedules.push(evt("s9", "협력사 간담회", "2027-01-13", { time: "14:00" }));
+      g = A.guess("협력사 간담회", T); eq([g.dup.id, g.at].join(), "s9,2027-01-13", "이미 잡힘");
+      e.S.data.schedules = [evt("r1", "주간 회의", "2026-12-07", { time: "10:00", repeat: { freq: "weekly", until: "" } })];
+      g = A.guess("주간 회의", T); ok(g.rep && g.dup.id === "r1", "반복 일정");
+      e.S.data.schedules = three.map(x => Object.assign({}, x, { priv: true, owner: "someone-else" }));
+      eq(A.guess("협력사 간담회", T), null, "남의 비공개 일정");
+    });
+    await ta("AA03 '필요할 때만'(처음 값): 용건이 있으면 먼저 말하고 같은 용건은 하루 한 번, 다음 날 다시", async () => {
+      const e = aaEnv("hq");
+      eq(e.A.mode(), "need");
+      e.at("inspection");
+      let b = await e.until(/분기 점검 2건, 기한이 3일 남았습니다/);
+      ok(/정기 보안점검 기록/.test(b.textContent) && /12\.31\(목\)까지/.test(b.textContent), b.textContent);
+      e.press("닫기"); b = q(e, ".aa-bub [data-a=close]"); if (e.bub()) b.click();
+      ok(!e.bub());
+      e.at("schedule"); await tick(20); ok(!e.bub() && !e.badge(), "용건 없는 화면은 조용");
+      e.at("inspection"); await tick(20); ok(!e.bub() && !e.badge(), "같은 날 다시 말하지 않음");
+      e.A.setToday("2026-12-29", "09:05"); e.at("schedule"); e.at("inspection"); await e.until(/기한이 2일/);
+      eq(e.errors.length, 0, e.errors.join(" | "));
+    });
+    await ta("AA04 조용히 · 적극적 · 오늘은 그만 · 이 안내 끄기", async () => {
+      let e = aaEnv("hq", { aa: { mode: "quiet" } });
+      e.at("inspection"); await tick(20); ok(!e.bub(), "말하지 않음"); eq(e.badge(), "2", "숫자만");
+      q(e, ".aa-owl").click(); await e.until(/무엇을 도와/); ok(/이 화면 정리/.test(e.bub().textContent));
+      e.press("적극적"); eq(e.S.navPrefs().aa.mode, "active");
+      q(e, ".aa-bub [data-a=close]").click();
+      e.at("schedule"); await e.until(/정리해 드릴까요/);
+      e = aaEnv("hq"); e.at("inspection"); await e.until(/분기 점검/);
+      q(e, ".aa-bub [data-a=mute]").click(); eq(e.S.navPrefs().aa.mute, T);
+      e.S.setNavPref({ aa: Object.assign({}, e.S.navPrefs().aa, { seen: {} }) });
+      e.at("dashboard"); await tick(20); ok(!e.bub() && !e.badge(), "오늘은 그만");
+      e.A.setToday("2026-12-29", "09:05"); e.at("dashboard"); e.at("inspection"); await e.until(/분기 점검/);
+      q(e, ".aa-bub [data-a=never]").click(); eq(e.S.navPrefs().aa.off.join(), "inspection");
+      e.A.setToday("2026-12-30", "09:05"); e.at("schedule"); e.at("inspection"); await tick(20); ok(!e.bub() && !e.badge(), "끈 안내");
+    });
+    await ta("AA05 말하지 않는 때: 입력 · 조작 중, 창이 열림, 동기화 전, 위협전화 · SERP 화면과 실상황, 로그인 전", async () => {
+      const e = aaEnv("hq"), A = e.A, quiet = async (m) => { await tick(20); ok(!e.bub(), m); };
+      e.sync = "init"; e.at("inspection"); await quiet("동기화 전"); e.sync = "";
+      go(e, "inspection"); A.st.at = A.st.ready = Date.now() - 2000; A.st.typed = Date.now(); A.tick(); await quiet("입력 중"); eq(e.badge(), "2", "대신 숫자");
+      A.st.typed = 0; A.st.acted = true; A.tick(); await quiet("화면을 쓰기 시작함");
+      A.st.acted = false; q(e, "#modal-overlay").classList.remove("hidden"); A.tick(); await quiet("창이 열림"); q(e, "#modal-overlay").classList.add("hidden");
+      const run = e.w.SemisThreat.activeRun; e.w.SemisThreat.activeRun = () => ({ start: new Date(Date.now() - 36e5).toISOString() });
+      A.tick(); await quiet("실상황"); eq(e.badge(), "", "숫자도 없음"); e.w.SemisThreat.activeRun = run;
+      e.at("threat"); ok(q(e, "#aa").hidden, "위협전화 화면"); e.at("serp"); ok(q(e, "#aa").hidden, "SERP 화면");
+      e.at("inspection"); ok(!q(e, "#aa").hidden); await e.until(/분기 점검/);
+      const n = makeEnv(); n.w.SemisAssist.start(); n.w.SemisAssist.tick(); ok(q(n, "#aa").hidden, "로그인 전");
+    });
+    await ta("AA06 대신 하기: 보여 준 뒤 누를 때만 할 일로 등록 · 카드 표시 · 되돌리기, 등록한 점검은 하루 전까지 조용", async () => {
+      const e = aaEnv("hq"), D = e.S.data;
+      e.at("inspection"); await e.until(/분기 점검 2건/);
+      eq(D.tasks.length, 0, "누르기 전에는 저장 없음");
+      e.press("2건 등록");
+      eq(D.tasks.length, 2); ok(D.tasks.every(x => x.due === "2026-12-31" && /^seclog\|/.test(x.ref) && !x.done), JSON.stringify(D.tasks));
+      ok(/2건을 등록했습니다/.test(e.head())); eq(qa(e, ".sl-card .aa-pill").length, 2, "카드 표시");
+      e.press("되돌리기"); eq(D.tasks.length, 0); eq(qa(e, ".sl-card .aa-pill").length, 0);
+      e.press("2건 등록"); eq(D.tasks.length, 2);
+      eq(e.A.needOf("inspection"), null, "등록해 둔 동안 조용");
+      e.A.setToday("2026-12-30", "09:05"); eq(e.A.needOf("inspection").keys.filter(k => k.indexOf("c:") === 0).length, 2, "마감 하루 전 다시");
+      eq(e.errors.length, 0, e.errors.join(" | "));
+    });
+    await ta("AA07 권한: 관리자(manager)에게는 등록 단추 없음, 직원 · 협력업체 · 메뉴 범위 계정은 볼 수 있는 화면의 용건만", async () => {
+      const e = aaEnv("manager"); e.at("inspection"); const b = await e.until(/분기 점검/);
+      ok(!/등록해 드릴까요|건 등록/.test(b.textContent) && /바로 기록/.test(b.textContent), b.textContent);
+      ["user", "vendor"].forEach(r => { const u = aaEnv(r); eq(u.A.dashRows(T).filter(x => /점검|할 일|수검/.test(x.label)).length, 0, r); });
+      const s = aaEnv("user"); scopedAs(s, "user", { home: true, m: { phonebook: "r" } }); s.at("dashboard"); await tick(20);
+      ok(!s.bub() && s.A.dashRows(T).length === 0, "범위 계정");
+      const h = aaEnv("hq"), jb = () => { h.A.menu(); };
+      h.S.data.menus.filter(m => m.module === "minutes").forEach(m => { m.hidden = true; });
+      h.at("schedule"); jb(); await h.until(/무엇을/); h.press("찾는 업무로"); await h.until(/찾으시는/);
+      ok(!/회의록/.test(h.bub().textContent) && /일정 등록/.test(h.bub().textContent), "숨긴 메뉴는 권하지 않음");
+    });
+    await ta("AA08 아침 정리: 한 번에 모아 차례로 — 빠진 일일 점검 · 기한 지난 할 일 · 마감 점검", async () => {
+      const e = aaEnv("hq", { gap: true, tasks: [{ id: "k1", t: "보고서 제출", due: "2026-12-20", done: false, who: [] }] });
+      eq(e.A.dashRows(T).map(r => r.id).join(), "tasks,gaps,checks");
+      e.at("dashboard"); await e.until(/챙길/);
+      e.press("차례로 보기"); let b = await e.until(/기한이 지난 할 일이 1건/); eq(b.querySelector(".aa-step").textContent, "1/3");
+      e.press("다음"); b = await e.until(/빠진 일일 점검이 1건/); ok(/12\.26\(토\)/.test(b.textContent)); eq(e.S.currentRoute(), "inspection");
+      e.press("다음"); await e.until(/분기 점검 2건/); e.press("마침"); await e.until(/모두 확인/);
+      const n = aaEnv("hq", { done: true }); n.at("dashboard"); await tick(20); ok(!n.bub() && !n.badge(), "용건이 없으면 나오지 않음");
+    });
+    await ta("AA09 일정 채우기: 제목을 적으면 제안 → 채우기 → 반복 제안, 저장은 사람이 · 고친 칸은 그대로", async () => {
+      const e = aaEnv("hq", { schedules: three }), v = (id) => q(e, "#modal-box #" + id);
+      const open = async (day) => { go(e, "schedule"); e.w.SemisCalendar.eventForm(null, day); await tick(5); };
+      const type = (s) => { v("f-title").value = s; v("f-title").dispatchEvent(new e.w.Event("input", { bubbles: true })); };
+      await open(T); if (!e.A.st.form) ok(false, "등록 창을 알아보지 못함");
+      v("f-start").value = v("f-start").defaultValue; type("협력사 간담회"); await tick(800); await e.until(/지난 3번과 같게 채울까요/);
+      eq([v("f-time").value, v("f-assignee").value, v("f-allday").checked].join(), [v("f-time").defaultValue, "", true].join(), "누르기 전에는 그대로"); e.press("채우기");
+      eq([v("f-time").value, v("f-timeend").value, v("f-assignee").value, v("f-room").checked, v("f-allday").checked].join(), "14:00,15:00,김가온,true,false");
+      eq(e.S.data.schedules.length, 3, "저장하지 않음");
+      e.S.closeModal(); await tick(5); eq(e.A.st.form, null, "창을 닫으면 물러남");
+      e.S.setNavPref({ aa: {} }); await open("2027-01-20"); v("f-assignee").value = "이도윤"; type("협력사 간담회"); await tick(800); await e.until(/채울까요/); e.press("채우기");
+      eq([v("f-start").value, v("f-assignee").value].join(), "2027-01-20,이도윤", "고른 날짜 · 적은 담당자는 바꾸지 않음");
+      e.S.closeModal(); const x = '<img src=x onerror="window.__x=1">간담';
+      e.S.data.schedules = [evt("q1", x, "2027-01-05")]; await open(T); type(x); await tick(800); await e.until(/앞으로 잡힌 같은 일정/);
+      ok(!e.bub().querySelector("img") && e.bub().textContent.indexOf("<img src=x") >= 0, "제목의 태그는 글자로만");
+    });
+    t("AA10 안내문 · 말풍선: 이름 · 기한만 담고, 자료의 글자는 태그로 실행되지 않음", () => {
+      const e = aaEnv("hq", { schedules: [] });
+      const s = e.A.noteText([{ name: "박서진", dept: "", course: "DGR", d: "2027-01-12" }, { name: "윤서아", dept: "", course: "초기", d: "2026-12-20" }], T);
+      ok(/박서진 : DGR, 2027\.01\.12까지/.test(s) && /윤서아 : 초기, 2026\.12\.20 기한 경과/.test(s) && /문의: 안전보안파트/.test(s), s);
+      ok(!/[\w.-]+@|\d{2,3}-\d{3,4}/.test(s), "연락처 없음");
+      const src = read("js/argo-assist.js");
+      ok(/esc\(o\.h\)/.test(src) && /esc\(o\.p\)/.test(src) && /<b>\$\{esc\(a\)\}<\/b><small>\$\{esc\(b\)\}/.test(src), "이스케이프");
+    });
+    await ta("AA11 AI 는 단추를 누를 때만: 먼저 말하기 · 채우기 · 안내문은 서버를 부르지 않음, 정리는 한 번", async () => {
+      const e = aaEnv("hq", { schedules: three }), calls = [];
+      e.w.fetch = async (u) => { calls.push(String(u)); return { ok: false, status: 500, json: async () => ({}), text: async () => "" }; };
+      e.at("dashboard"); await e.until(/챙길|분기/); e.at("inspection"); await tick(20); e.at("schedule"); await tick(20);
+      eq(calls.filter(u => /argo/.test(u)).length, 0, "규칙만으로 판단");
+      let asked = 0; e.w.SemisArgo.call = async () => { asked++; return { ok: true, text: "이번 주 일정은 3건입니다." }; };
+      e.A.menu(); await e.until(/무엇을/); eq(asked, 0);
+      const ai = Array.from(e.bub().querySelectorAll("button")).filter(b => b.querySelector(".aa-ai")).map(b => b.textContent);
+      ok(ai.some(x => /이 화면 정리/.test(x)) && ai.some(x => /직접 물어보기/.test(x)), "AI 표시 " + ai.join());
+      e.press("이 화면 정리"); await tick(30); eq(asked, 1);
+    });
+    t("AA12 화면: 인쇄에 나오지 않음 · 동작 줄이기 · 시트(700)와 토스트(900)보다 아래 · main.js 앞에서 읽음", () => {
+      const c = read("css/assist.css"), h = read("index.html");
+      ok(/@media print \{ \.aa \{ display: none !important; \}/.test(c) && /prefers-reduced-motion/.test(c));
+      ok(Array.from(c.matchAll(/z-index: (\d+)/g)).every(m => Number(m[1]) < 700));
+      ok(h.indexOf("js/argo-assist.js") > h.indexOf("js/argo.js") && h.indexOf("js/argo-assist.js") < h.indexOf("js/main.js") && h.indexOf("css/assist.css") > 0);
+      ok(!/(전화|이메일|token|password)/i.test(read("js/argo-assist.js").replace(/전화\|번호|위협전화/g, "")), "민감한 자료를 다루지 않음");
     });
   }
 
