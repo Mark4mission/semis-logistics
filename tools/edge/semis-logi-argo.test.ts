@@ -224,3 +224,31 @@ Deno.test("주간업무보고 AI 다듬기(mode weekly): 안전보안파트 이�
   r = await post({ mode: "weekly", merge: true, items: Array.from({ length: 7 }, (_, i) => ({ key: "k" + i })) });
   assertEquals([r.status, (await r.json()).detail], [400, "merge"], "합치기는 6건까지");
 });
+
+Deno.test("주간업무보고 AI 보고서 작성(mode weekly · draft): 두 칸 후보 26개까지 · 고르기 / 합치기 / 빼기 · keep 은 빼지 못함 · 다른 칸 합치기 막음", async () => {
+  begin = { ok: true, rank: 3, role: "hq", name: "파트", used: 3, limit: 200 };
+  const items = [
+    { key: "p1", col: "전주 실시", title: "합동 훈련 실시", in: true }, { key: "p2", col: "전주 실시", title: "합동 훈련 결과 보고", in: true },
+    { key: "p3", col: "전주 실시", title: "서류 전달", in: true }, { key: "p4", col: "전주 실시", title: "계획했던 점검", in: true, keep: true },
+    { key: "c5", col: "금주 계획", title: "정기 심사", in: true }, { key: "c6", col: "금주 계획", title: "기관 회의", in: false },
+  ];
+  const ans = { items: [
+    { key: "p1", merge: ["p2", "c5", "p1", "모름"], title: "유관기관 합동 훈련", lines: ["□ (결과): 이상 없음"] },
+    { key: "c5", title: "정기 심사 대응", lines: ["□ (목적): 인증 유지"] },
+    { key: "p1", title: "두 번 쓴 답", lines: ["x"] },
+  ], drop: [{ key: "p3", why: "단순 서류 전달" }, { key: "p4", why: "빼면 안 됨" }, { key: "p2", why: "이미 합침" }, { key: "없음", why: "x" }] };
+  ai = () => new Response(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(ans) }], usage: { input_tokens: 10, output_tokens: 5 } }), { status: 200 });
+  calls.length = 0;
+  let r = await post({ mode: "weekly", draft: true, items });
+  const d = await r.json();
+  assertEquals([d.ok, d.items.map((x: { key: string; merge: string[] }) => x.key + ":" + x.merge.join("+")), d.drop], [true, ["p1:p2", "c5:"], [{ key: "p3", why: "단순 서류 전달" }]]);
+  const b = aiCalls()[0].body as { system: { text: string }[]; max_tokens: number; messages: { content: { text: string }[] }[]; tools?: unknown };
+  assertEquals([b.system.length, b.max_tokens, "tools" in b], [2, 6000, false], "작성 지침은 기본 지침 뒤에");
+  const sent = JSON.parse(b.messages[0].content[0].text);
+  assertEquals([sent.draft, sent.items[0].in, sent.items[3].keep, sent.items[5].in], [true, true, true, false]);
+  r = await post({ mode: "weekly", draft: true, items: Array.from({ length: 26 }, (_, i) => ({ key: "k" + i })) });
+  assertEquals((await r.json()).error, "ai_format", "아는 key 가 없는 답");
+  r = await post({ mode: "weekly", draft: true, items: Array.from({ length: 27 }, (_, i) => ({ key: "k" + i })) });
+  assertEquals([r.status, (await r.json()).detail], [400, "items"], "26개까지");
+  assertEquals(M.parseDraft("JSON 아님", items), null);
+});

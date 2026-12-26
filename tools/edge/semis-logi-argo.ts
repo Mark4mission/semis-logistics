@@ -5,7 +5,7 @@
    - 도구는 브라우저가 실행한다: 이 함수는 Claude 응답(text · tool_use)을 돌려주고, 화면이 tool_result 를 붙여 다시 부른다(한 질문에 왕복 최대 5회).
      읽기 자료는 브라우저가 이미 권한대로 받은 것, 쓰기는 공용 DB 권한표(RLS)가 다시 확인한다.
    - 대화 내용은 저장 · 기록하지 않는다. 토큰 수만 semis_logi_argo_meter() 로 더한다.
-   - body.mode "weekly" = 주간업무보고 AI 다듬기(도구 없는 JSON 한 번 · 안전보안파트 이상 · 같은 사용량 한도). merge true = 같은 칸 2~6건을 한 항목으로 합치기.
+   - body.mode "weekly" = 주간업무보고 AI 다듬기(도구 없는 JSON 한 번 · 안전보안파트 이상 · 같은 사용량 한도). merge true = 같은 칸 2~6건을 한 항목으로 합치기 · draft true = 두 칸 후보 26개까지에서 고르기 · 합치기 · 쓰기(보고서 작성).
    - 비밀값: ANTHROPIC_API_KEY. 모델: ARGO_MODEL → claude-haiku-5-5(저가) → claude-sonnet-5-5 → 폴백(모델 없음 404 · 붐빔 500 · 529 때).
      토큰 수는 계정별 semis_logi_argo_meter + 기능 · 모델별 semis_logi_ai_meter(서비스 권한)로 센다.
    - 배포: Supabase MCP deploy_edge_function (verify_jwt false — 위의 세션 확인으로 대신), 파일 index.ts(이 파일) + argo-guide.ts. 이 파일이 원본. */
@@ -416,6 +416,7 @@ Deno.serve(async (req: Request) => {
 
 /* ── 주간업무보고 AI 다듬기(body.mode "weekly") — 도구 없이 JSON 한 번, 안전보안파트 이상. 입력 · 답은 화면이 사람 확인 뒤 반영 ── */
 const WEEKLY_MAX_ITEMS = 12, WEEKLY_MAX_CHARS = 60000, WEEKLY_TOKENS = 3500, WEEKLY_MERGE_MAX = 6;
+const WEEKLY_DRAFT_ITEMS = 26, WEEKLY_DRAFT_TOKENS = 6000;
 const WEEKLY_MAX_IMGS = 6, WEEKLY_IMG_CHARS = 1_400_000, WEEKLY_IMGS_CHARS = 6_000_000;
 const WEEKLY_SYSTEM = `당신은 에어제타 인천화물팀 안전보안파트의 주간업무보고(경영진 보고)를 다듬는 편집자입니다.
 입력은 JSON {"items":[{ key, col(전주 실시 | 금주 계획), sec(안전 | 보안 | 기타), status(완료 · 진행 · 예정 · 결과 · 지연 · 보류 또는 빈 값), title, lines(지금 세부 줄), facts(일정 메모 · 회의 결정 · 할 일 기록 등 참고), docs([{ name, text }] 첨부 공문 글), imgs(그 항목 메모에 붙인 그림 수) }]} 입니다.
@@ -454,12 +455,20 @@ const WEEKLY_SYSTEM = `당신은 에어제타 인천화물팀 안전보안파트
 
 [출력]
 - JSON 하나만: {"items":[{"key":"입력 key","title":"…","lines":["□ (일시): …","…","□ (주요 내용)","○ …"]}]} — 입력 순서 그대로, 설명 · 코드 블록 없이.`;
+/* 보고서 작성(body.draft) — 두 칸의 후보 전체에서 보고할 것을 고르고 · 같은 건은 합치고 · 문장을 쓴다. 위 지침 뒤에 붙는다 */
+const WEEKLY_DRAFT_SYSTEM = `[보고서 작성 — 이번 요청]
+입력 JSON 에 "draft": true 가 있으면 items 는 두 칸(전주 실시 · 금주 계획)의 후보 전체입니다. in 이 true 면 지금 보고서에 실린 항목, false 면 자리가 모자라 빠진 항목, keep 이 true 면 담당자가 꼭 넣기로 정한 항목입니다.
+- 고르기: 칸마다 본부장이 알아야 할 것만 5건까지 남깁니다. 정부 · 공항 · 외부 기관의 수검 · 점검 · 회의, 사고 · 지적과 개선, 규정 · 인증 · 기한이 걸린 일, 훈련 · 교육 결과, 비용 · 인력 · 장비 변동이 먼저입니다. 단순 서류 전달 · 파트 안의 일상 업무 · 개인 용무는 뺍니다.
+- in 이 true 인 항목은 빼야 할 까닭이 분명할 때만 뺍니다. keep 이 true 인 항목은 빼지 않습니다. 빼는 항목은 drop 에 까닭(15자 안팎)과 함께 적습니다. in 이 false 인 항목은 자리가 있고 보고할 만할 때만 items 에 넣고, 아니면 아무 데도 적지 않습니다.
+- 합치기: 같은 칸에서 한 행사 · 점검 · 과제를 준비 · 진행 · 결과로 나눈 항목은 하나로 씁니다. 대표 항목의 key 를 쓰고 나머지 key 는 merge 에 적습니다. 주제가 다르면 합치지 않습니다. 다른 칸의 항목은 합치지 않습니다.
+- 두 칸에 같은 건이 있으면 전주 실시에는 한 일 · 결과, 금주 계획에는 앞으로 할 일만 나눠 씁니다.
+- 출력은 이 형식의 JSON 하나만: {"items":[{"key":"…","merge":["…"],"title":"…","lines":["□ (일시): …"]}],"drop":[{"key":"…","why":"…"}]} — 합칠 것이 없으면 merge 는 빈 배열, 뺄 것이 없으면 drop 은 빈 배열.`;
 const ctl = (v: unknown, n: number): string => (typeof v === "string" ? v : "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").slice(0, n);
 const ctls = (v: unknown, k: number, n: number): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, k).map((x) => ctl(x, n)) : []);
 type WImg = { key: string; media_type: string; data: string };
 /* 항목 글은 items, 메모 그림(JPEG/PNG base64)은 imgs 로 따로 — 글 크기 한도와 그림 한도를 나눠 센다 */
-export function cleanWeekly(raw: unknown): { items: Record<string, unknown>[]; imgs: WImg[] } | string {
-  if (!Array.isArray(raw) || !raw.length || raw.length > WEEKLY_MAX_ITEMS) return "items";
+export function cleanWeekly(raw: unknown, draft = false): { items: Record<string, unknown>[]; imgs: WImg[] } | string {
+  if (!Array.isArray(raw) || !raw.length || raw.length > (draft ? WEEKLY_DRAFT_ITEMS : WEEKLY_MAX_ITEMS)) return "items";
   const out: Record<string, unknown>[] = [], imgs: WImg[] = [];
   let total = 0, imgChars = 0;
   for (const it of raw) {
@@ -478,7 +487,7 @@ export function cleanWeekly(raw: unknown): { items: Record<string, unknown>[]; i
       }
     }
     const o = { key, col: ctl(it.col, 10), sec: ctl(it.sec, 10), status: ctl(it.status, 10), title: ctl(it.title, 200), lines: ctls(it.lines, 12, 300), facts: ctls(it.facts, 12, 300),
-      docs: Array.isArray(it.docs) ? it.docs.filter(isObj).slice(0, 2).map((d) => ({ name: ctl(d.name, 120), text: ctl(d.text, 3000) })) : [], imgs: n };
+      docs: Array.isArray(it.docs) ? it.docs.filter(isObj).slice(0, 2).map((d) => ({ name: ctl(d.name, 120), text: ctl(d.text, 3000) })) : [], imgs: n, ...(draft ? { in: it.in === true, keep: it.keep === true } : {}) };
     total += JSON.stringify(o).length;
     out.push(o);
   }
@@ -493,15 +502,43 @@ export function parseWeekly(text: string, keys: string[]): { key: string; title:
   return d.items.filter(isObj).filter((x) => keys.includes(String(x.key))).map((x) => ({ key: String(x.key), title: ctl(x.title, 200),
     lines: (Array.isArray(x.lines) ? x.lines : []).filter((l: unknown) => typeof l === "string").slice(0, 8).map((l: string) => ctl(l, 300)) }));
 }
+/* 보고서 작성 답 — 아는 key 만, 한 key 는 한 번만(대표 · 합침 · 빼기 가운데 하나). keep 은 빼지 못한다 */
+export function parseDraft(text: string, items: Record<string, unknown>[]): { items: { key: string; merge: string[]; title: string; lines: string[] }[]; drop: { key: string; why: string }[] } | null {
+  const by = new Map(items.map((x) => [String(x.key), x]));
+  const base = parseWeekly(text, [...by.keys()]);
+  if (!base) return null;
+  const d = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as { items: unknown[]; drop?: unknown };
+  const merges = new Map<string, unknown>();
+  d.items.filter(isObj).forEach((x) => { if (!merges.has(String(x.key))) merges.set(String(x.key), x.merge); });
+  const heads = new Set(base.map((x) => x.key)), used = new Set<string>(), out: { key: string; merge: string[]; title: string; lines: string[] }[] = [];
+  for (const x of base) {
+    if (used.has(x.key)) continue;
+    used.add(x.key);
+    const col = by.get(x.key)!.col;
+    const merge = ctls(merges.get(x.key), 8, 120).filter((k) => by.has(k) && !heads.has(k) && !used.has(k) && by.get(k)!.col === col);
+    merge.forEach((k) => used.add(k));
+    out.push({ key: x.key, merge: [...new Set(merge)], title: x.title, lines: x.lines });
+  }
+  const drop: { key: string; why: string }[] = [];
+  for (const x of (Array.isArray(d.drop) ? d.drop : []).filter(isObj)) {
+    const k = String(x.key), o = by.get(k);
+    if (!o || used.has(k) || o.keep === true) continue;
+    used.add(k);
+    drop.push({ key: k, why: ctl(x.why, 60) });
+  }
+  return { items: out, drop };
+}
 async function weeklyPolish(body: Record<string, unknown>, tok: string, apiKey: string, origin: string, me: Record<string, unknown>): Promise<Response> {
-  const cw = cleanWeekly(body.items);
+  const draft = body.draft === true && body.merge !== true;
+  const cw = cleanWeekly(body.items, draft);
   if (typeof cw === "string") return json({ ok: false, error: cw === "too_large" ? "too_large" : "bad_request", detail: cw }, cw === "too_large" ? 413 : 400, origin);
   const items = cw.items, merge = body.merge === true;
   /* 합치기(merge) — 같은 칸 2~6건을 한 항목으로: 답은 첫 항목 key 하나 */
   if (merge && (items.length < 2 || items.length > WEEKLY_MERGE_MAX)) return json({ ok: false, error: "bad_request", detail: "merge" }, 400, origin);
-  const content: Blk[] = [{ type: "text", text: JSON.stringify(merge ? { merge: true, items } : { items }) }];
+  const content: Blk[] = [{ type: "text", text: JSON.stringify(merge ? { merge: true, items } : draft ? { draft: true, items } : { items }) }];
   cw.imgs.forEach((m) => { content.push({ type: "text", text: "[그림] key=" + m.key }); content.push({ type: "image", source: { type: "base64", media_type: m.media_type, data: m.data } }); });
-  const payload = { max_tokens: WEEKLY_TOKENS, system: [{ type: "text", text: WEEKLY_SYSTEM, cache_control: { type: "ephemeral" } }],
+  const payload = { max_tokens: draft ? WEEKLY_DRAFT_TOKENS : WEEKLY_TOKENS,
+    system: [{ type: "text", text: WEEKLY_SYSTEM, cache_control: { type: "ephemeral" } }, ...(draft ? [{ type: "text", text: WEEKLY_DRAFT_SYSTEM }] : [])],
     messages: [{ role: "user", content }] };
   const envModel = Deno.env.get("ARGO_MODEL");
   const models = envModel ? [envModel, ...AI_MODELS.filter((m) => m !== envModel)] : AI_MODELS.slice();
@@ -525,6 +562,11 @@ async function weeklyPolish(body: Record<string, unknown>, tok: string, apiKey: 
   await rpc(tok, "semis_logi_argo_meter", { p_in: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0), p_out: u.output_tokens || 0, p_cache: u.cache_read_input_tokens || 0 });
   await meter(model, u);
   const text = (d.content || []).filter((b) => b && b.type === "text").map((b) => String(b.text || "")).join("\n");
+  if (draft) {
+    const dr = parseDraft(text, items);
+    if (!dr || (!dr.items.length && !dr.drop.length)) return json({ ok: false, error: "ai_format" }, 502, origin);
+    return json({ ok: true, items: dr.items, drop: dr.drop, model, used: me.used, limit: me.limit }, 200, origin);
+  }
   const out = parseWeekly(text, merge ? [String(items[0].key)] : items.map((x) => String(x.key)));
   if (!out || (merge && !out.length)) return json({ ok: false, error: "ai_format" }, 502, origin);
   return json({ ok: true, items: out, model, used: me.used, limit: me.limit }, 200, origin);
