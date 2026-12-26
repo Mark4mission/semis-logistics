@@ -887,13 +887,15 @@
     });
     return autos;
   }
+  /* 고친 값의 꼭 넣기(1) · 빼기(-1) · 자동 선별(0) — 옛 c: "off" 는 빼기 */
+  const selOf = (o) => (!isObj(o) ? 0 : o.sel === 1 || o.sel === -1 ? o.sel : o.c === "off" ? -1 : 0);
   /* 칸의 모든 후보 = 자동 항목(+ 고친 값) + 직접 넣은 항목. 고정 자료(fix)가 있으면 원천 대신 그것으로 — opt.live 는 고정을 무시(다시 고정할 때) */
   function colView(wk, c, opt) {
     opt = opt || {};
     const [from, to] = rangeOf(wk, c);
     const src = colSrc(wk, c);
     const fx = opt.live ? null : fixOf(wk);
-    /* 이어지는 일은 지난주 '금주 계획'에서 고친 제목 · 내용 · 꼭 넣기를 이어받는다(이 칸에서 고치기 전까지, 상태는 새로 계산) */
+    /* 이어지는 일은 지난주 '금주 계획'에서 고친 제목 · 내용 · 꼭 넣기 · 빼기를 이어받는다(이 칸에서 고치기 전까지, 상태는 새로 계산) */
     /* 이번 주 전주 칸(왼쪽)에서 고친 값이 먼저 — 없으면 지난주 금주 계획(전주 칸이 이어받기 전 그대로) */
     const last = c === "cur" ? colOwn(recOf(addDays(wk, -7)), "cur") : null, left = c === "cur" ? colSrc(wk, "prev").ov : null;
     const items = [];
@@ -912,12 +914,18 @@
     autos.forEach((a, i) => {
       let o = isObj(src.ov[a.key]) ? src.ov[a.key] : null, inhOv = null;
       const from0 = a.cont && !o ? (left && isObj(left[a.key]) ? left[a.key] : last && isObj(last.ov) && isObj(last.ov[a.key]) ? last.ov[a.key] : null) : null;
-      if (from0) { inhOv = clone(from0); delete inhOv.s; delete inhOv.o; o = inhOv; }
+      if (from0) {
+        inhOv = clone(from0); delete inhOv.s; delete inhOv.o;
+        /* 꼭 넣기 · 빼기는 누른 칸에만 — 전주 칸에서 정한 것은 넘기지 않고, 지난주 '금주 계획'에서 정한 것만 잇는다 */
+        const ls = selOf(last && isObj(last.ov) ? last.ov[a.key] : null);
+        if (inhOv.c === "off") delete inhOv.c;
+        if (ls) inhOv.sel = ls; else delete inhOv.sel;
+        o = inhOv;
+      }
       const dOwn = !src.inh && !inhOv && !!o && typeof o.d === "string";
       o = o || {};
       const pl = isObj(a.plan) ? a.plan : null;
-      let sel = o.sel === 1 || o.sel === -1 ? o.sel : 0;
-      if (o.c === "off" && !sel) sel = -1;
+      const sel = selOf(o);
       const cat = okSec(o.c) ? o.c : pl && okSec(pl.c) ? pl.c : a.c0 === "off" ? "etc" : a.c0;
       const s = okSt(o.s) ? o.s : "", st = s === "none" ? "" : s || a.st0;
       const t = typeof o.t === "string" ? o.t : pl && pl.t ? pl.t : a.t0;
