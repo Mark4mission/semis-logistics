@@ -12,7 +12,7 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 
 const ROOT = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/room.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/sprep.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/contactin.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/safecheck.js", "js/weekly.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js", "js/argo-assist.js"];
+const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/room.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/sprep.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/contactin.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/safecheck.js", "js/weekcase.js", "js/weekly.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js", "js/argo-assist.js"];
 const ALL_JS = FILES.map(f => read(f)).join("\n;\n");
 const HTML = read("index.html").replace(/<script[\s\S]*?<\/script>/g, "");
 
@@ -13535,7 +13535,7 @@ function makeServer(opts = {}) {
       ok(q(e, '#wk-off tr[data-wkcat="saf"]') && /안전점검 지적 사항 개선 조치/.test(q(e, '#wk-off tr[data-wkcat="saf"]').textContent), "미완료 지적 개선 = 금주 계획 후보");
       q(e, '[data-wkof="cat|off"]').click();
       ok(rows().length >= 1 && rows().every(tr => tr.dataset.wkcat === "off") && /\d+ \/ \d+건/.test(q(e, "#wk-ocnt").textContent), "분야 거르기");
-      q(e, '[data-wkof="cat|off"]').click(); eq(rows().length, qa(e, "#wk-off tbody tr").length, "다시 누르면 풀림");
+      q(e, '[data-wkof="cat|off"]').click(); eq(rows().length, qa(e, '#wk-off tbody tr:not([data-wkcat="off"])').length, "다시 누르면 풀림 — 보고 제외는 처음에 접어 둠");
       q(e, '[data-wkof="why|low"]').click(); ok(rows().length >= 1 && rows().every(tr => tr.dataset.wkwhy === "low"), "사유 거르기");
       q(e, '[data-wkof="why|"]').click();
       const qi = q(e, "#wk-oq"); qi.value = "경찰대"; qi.dispatchEvent(new e.w.Event("input", { bubbles: true }));
@@ -13832,17 +13832,17 @@ function makeServer(opts = {}) {
         { id: "hub-sec", seq: 5, type: "group", label: "화물 보안", ico: "shield" }] } });
       const wm = env2.S.data.menus.find(m => m.module === "weekly");
       ok(wm && wm.parent === "hub-bbs" && wm.seq > 4 && wm.seq < 5, JSON.stringify(wm));
-      ok(!/옥정훈|심성민|최상일|김홍석/.test(read("js/weekly.js")), "코드에 실명 없음");
+      ok(!/옥정훈|심성민|최상일|김홍석/.test(read("js/weekly.js") + read("js/weekcase.js")), "코드에 실명 없음");
       eq(e.errors.length + env2.errors.length, 0, e.errors.concat(env2.errors).join("|")); e.w.close(); env2.w.close();
     });
 
-    await ta("WK09 AI 다듬기: 보고서 항목 + 보완 자료 + 첨부 공문 글을 아르고 Edge(mode weekly)로 · 고른 것만 반영 · (일시) 줄 되살림 · 연락처 · 상태 말 지움 · 되돌리기 · 고치기 창 한 항목 · 오류 문구", async () => {
+    await ta("WK09 AI 보고서 작성: 후보 항목 + 보완 자료 + 첨부 공문 글을 아르고 Edge(mode weekly · draft)로 · 고른 것만 반영 · (일시) 줄 되살림 · 연락처 · 상태 말 지움 · 되돌리기 · 고치기 창 한 항목 · 오류 문구", async () => {
       const e = wkEnv("hq", { fx: true, today: "2026-12-05" }); const W = e.w.SemisWeekly;
       e.Sync.auth._set("a".repeat(64));
       e.w.SemisFileAuth.resolve = async (u) => u;
       e.w.SemisDocRead.pdfText = async () => "서울지방항공청 공문 — 12월 15일부터 화물터미널 항공보안 감독 실시. 담당 010-9999-8888";
       const reqs = [];
-      let reply = (b) => ({ ok: true, items: b.items.map(x => ({ key: x.key, title: x.title + " 다듬음 (완료)", lines: x.key === "t:t3" ? ["□ (내용): 서류 6종 제출 예정 010-1234-5678"] : x.lines.concat(["□ (향후): 결과 공유 예정"]) })) });
+      let reply = (b) => ({ ok: true, items: b.items.map(x => ({ key: x.key, title: x.title + " 다듬음 (완료)", lines: /ACC3/.test(x.title) ? ["□ (내용): 서류 6종 제출 예정 010-1234-5678"] : x.lines.concat(["□ (향후): 결과 공유 예정"]) })) });
       e.w.fetch = async (url, init) => {
         if (String(url).indexOf("/functions/v1/semis-logi-argo") >= 0) { const b = JSON.parse(init.body); reqs.push({ b, h: init.headers }); const r = reply(b); return { ok: r.ok !== false, status: r.ok === false ? 429 : 200, json: async () => r }; }
         if (/\/storage\/v1\/object\//.test(String(url))) return { ok: true, status: 200, blob: async () => new e.w.Blob([new Uint8Array([37, 80, 68, 70])], { type: "application/pdf" }) };
@@ -13852,11 +13852,12 @@ function makeServer(opts = {}) {
       q(e, "#wk-ai").click();
       for (let i = 0; i < 40 && !q(e, "#modal-box .wk-ai"); i++) await tick(5);
       const b = reqs[0].b, h = reqs[0].h;
-      ok(b.mode === "weekly" && b.items.length === 10 && h["x-semis-token"] === "a".repeat(64), "보고서에 넣은 10개 · 세션 토큰");
-      const dk = b.items.find(x => x.key === "a:" + W.tkey("항공보안 감독 대비 회의"));
+      ok(b.mode === "weekly" && b.draft === true && b.items.filter(x => x.in).length === 10 && h["x-semis-token"] === "a".repeat(64), "보고서에 넣은 10개 · 세션 토큰");
+      ok(b.items.some(x => !x.in && x.title === "특별보안검색" && !x.docs.length) && !b.items.some(x => /연차/.test(x.title)), "자리가 모자라 빠진 후보는 함께 · 근태는 보내지 않음");
+      const dk = b.items.find(x => x.title === "항공보안 감독 대비 회의");
       ok(dk.col === "금주 계획" && dk.sec === "보안" && dk.status === "예정" && dk.lines[0] === "□ (일시): 12월 9일(수) 10:00" && dk.facts.indexOf("□ (근거): 감독계획 통보") >= 0, JSON.stringify(dk));
       ok(dk.docs.length === 1 && dk.docs[0].name === "감독계획 통보" && /12월 15일부터/.test(dk.docs[0].text) && !/9999/.test(dk.docs[0].text), "첨부 공문 글(연락처 지움)");
-      eq(qa(e, "#modal-box .wk-ai-it").length, 10, "바뀐 항목 미리 보기");
+      eq(qa(e, "#modal-box .wk-ai-it").length, 10, "바뀐 항목 미리 보기(칸이 차 있으면 새로 넣지 않음)");
       const i3 = qa(e, "#modal-box [data-wai]").findIndex(x => /ACC3/.test(x.closest(".wk-ai-it").textContent));
       ok(/□ \(기한\): 12월 11일\(금\)/.test(qa(e, "#modal-box .wk-ai-it")[i3].querySelector(".wk-ai-n").textContent), "(기한) 줄 되살림");
       ok(!/1234-5678/.test(q(e, "#modal-box").textContent) && !/다듬음 \(완료\)/.test(q(e, "#modal-box").textContent), "연락처 · 상태 말 지움");
@@ -14435,6 +14436,135 @@ function makeServer(opts = {}) {
       ok(await W.fixWeek(WK, { quick: true }), "고정");
       W.setItem(WK, "prev", k, { sel: 1 }); press("#wk-sheet", "prev", "m");
       eq(W.report(WK).stage + " " + st(), "fix prev:out:-1 cur:in:0", "고정한 보고도 누른 칸에서만");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    /* ── 보고 건 묶기 · 보고 제외 · AI 보고서 작성(v1.143.0) ── */
+    const CS_SCH = () => [
+      { id: "c1", title: "유관기관 합동 대테러 훈련 준비회의", start: "2026-12-01", end: "2026-12-01", allDay: false, time: "14:00", color: "blue" },
+      { id: "c2", title: "[TA] 유관기관 합동 대테러 훈련", start: "2026-12-03", end: "2026-12-03", allDay: false, time: "10:00", color: "red", memo: "장소: 화물터미널 B동" },
+      { id: "c3", title: "유관기관 합동 대테러 훈련 결과 보고", start: "2026-12-08", end: "2026-12-08", allDay: true, color: "blue" },
+      { id: "c4", title: "정기 보안점검 수검", start: "2026-12-09", end: "2026-12-09", allDay: true, color: "red" },
+      { id: "c5", title: "파트장 연차", start: "2026-12-10", end: "2026-12-10", allDay: true, color: "blue" }];
+    const csEnv = (today) => { const e = wkEnv("hq", { today: today || "2026-12-05" }); e.S.data.schedules = CS_SCH(); return e; };
+    const inT = (v) => v.items.filter(x => x.inc).map(x => x.t);
+
+    t("WK28 보고 제외: 근태 · 사람 이름/전화만 적은 메모 · 앱 개발 메모는 보고서와 후보에서 빠지고 사유를 남김 · 건강검진 · 교육은 근태가 아님 · 개인 할 일", () => {
+      const e = csEnv(); const C = e.w.SemisWeekCase, W = e.w.SemisWeekly;
+      e.S.data.tasks = [{ id: "t9", t: "홍길동 010-1234-5678", due: "2026-12-10", who: ["가"] }];
+      const nz = (x) => C.noise(Object.assign({ title: "" }, x));
+      ["파트장 연차", "오전 반차", "병원 진료"].forEach(x => eq(nz({ title: x }), "근태 · 개인 일정", x));
+      eq(nz({ title: "홍길동 010-1234-5678", task: true }) + "|" + nz({ title: "[dev] 화면 고치기", task: true }) + "|" + nz({ title: "보안 점검표 제출", task: true }), "개인 메모|앱 개발 메모|");
+      ["특수 건강검진 대상자 통보", "항공보안 감독 대비 회의", "전 직원 안전교육", "현장 안전점검"].forEach(x => ok(!nz({ title: x }), x));
+      const rep = W.report(WK), off = rep.cur.out.filter(x => x.base && x.base.c0 === "off").map(x => x.t);
+      ok(off.length === 2 && !inT(rep.cur).concat(inT(rep.prev)).some(x => /연차|홍길동/.test(x)), off.join("|"));
+      go(e, "weekly");
+      ok(qa(e, '#wk-off tbody tr[data-wkcat="off"]').length === 2 && qa(e, '#wk-off tbody tr[data-wkcat="off"]').every(tr => tr.hidden), "처음에는 접어 둠");
+      q(e, '[data-wkof="cat|off"]').click();
+      ok(qa(e, '#wk-off tbody tr[data-wkcat="off"]').every(tr => !tr.hidden), "'보고 제외'를 누르면 보임");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("WK29 같은 건 묶기: 준비 · 실시 = 전주 한 항목(단계 줄) · 결과 보고 = 금주 '… 결과 보고' · 다른 일은 따로 · 묶음 표시 · 이름 판별(비슷한 말만 같은 일은 묶지 않음)", () => {
+      const e = csEnv(); const C = e.w.SemisWeekCase, W = e.w.SemisWeekly;
+      const rep = W.report(WK), p = rep.prev.items.filter(x => /합동 대테러 훈련/.test(x.t)), c = rep.cur.items.filter(x => /합동 대테러 훈련/.test(x.t));
+      eq(p.length + "|" + c.length, "1|1", "칸마다 한 항목");
+      eq(p[0].t, "유관기관 합동 대테러 훈련", "보낸 곳 머리표를 뺀 본 일정 이름");
+      ok(p[0].base.mem.length === 2 && /□ \(일시\): 12월 3일\(목\)/.test(p[0].d) && /□ \(장소\): 화물터미널 B동/.test(p[0].d) && /준비회의/.test(p[0].d), p[0].d);
+      ok(/결과 보고/.test(c[0].t) && /12월 8일/.test(c[0].d), c[0].t + " / " + c[0].d);
+      ok(inT(rep.cur).includes("정기 보안점검 수검"), "다른 일은 따로");
+      const D0 = 20000, n = (k, title, s) => ({ k, title, s: D0 + s, e: D0 + s, oc: [] });
+      const cl = (l, o) => C.cluster(l, o).map(x => x.mem.map(y => y.k).sort().join("+")).sort().join(" ");
+      eq(cl([n("a", "위험성평가 교육", 0), n("b", "위험성평가 결과 보고", 6), n("c", "화재 대응 훈련", 1), n("d", "보안 장비 점검", 2)]), "a+b");
+      eq(cl([n("a", "위험성평가 교육", 0), n("b", "위험성평가 결과 보고", 6)], { split: new Set(["b"]) }), "", "따로 뗀 일정은 묶지 않음");
+      eq(cl([n("a", "화재 대응 훈련", 0), n("b", "보안 장비 점검", 6)], { join: { a: "a", b: "a" } }), "a+b", "손으로 합친 일정");
+      eq(cl([n("a", "위험성평가 교육", 0), n("b", "위험성평가 결과 보고", 60)]), "", "두 달 떨어진 일은 다른 건");
+      go(e, "weekly");
+      const hint = q(e, '#wk-sheet .wk-it[data-wki="prev|' + p[0].key + '"] .wk-src');
+      ok(hint && /일정 2건을 묶은 항목/.test(hint.dataset.hint), "묶음 표시");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    await ta("WK30 따로 떼기: 고치기 창의 '묶인 일정' → [따로 떼기] · 되돌리기 · 다음 보고에도 이어짐 · 고정한 보고에서도 · 합친 항목을 고치면 그 글이 남음 · 합치기 기록은 다음 주까지", async () => {
+      const e = csEnv(); const W = e.w.SemisWeekly, D = e.S.data;
+      const pv = (wk) => W.report(wk || WK).prev.items.filter(x => /합동 대테러 훈련/.test(x.t));
+      const openIt = () => { go(e, "weekly"); q(e, '#wk-sheet .wk-it[data-wki="prev|' + pv()[0].key + '"]').click(); };
+      openIt();
+      eq(qa(e, "#modal-box .wk-meml li").length, 2, "묶인 일정 2건");
+      const bt = qa(e, "#modal-box .wk-meml li").find(x => /준비회의/.test(x.textContent)).querySelector("[data-wkmem]");
+      bt.click();
+      eq(pv().map(x => x.t).sort().join("|"), "유관기관 합동 대테러 훈련|유관기관 합동 대테러 훈련 준비회의", "두 항목으로");
+      qa(e, "#toast-wrap .toast-act").pop().click();
+      ok(pv().length === 1 && !D.weeklyReports[WK], "되돌리기");
+      /* 합친 항목을 고침 — 그 글이 남고 계속 한 항목 */
+      W.setItem(WK, "prev", pv()[0].key, { t: "유관기관 합동 훈련 실시" });
+      let r = W.report(WK).prev.items.filter(x => /합동/.test(x.t));
+      ok(r.length === 1 && r[0].t === "유관기관 합동 훈련 실시" && r[0].base.mem.length === 2, r.map(x => x.t).join("|"));
+      /* 고정한 보고에서 떼기 */
+      D.weeklyReports = {};
+      ok(await W.fixWeek(WK, { quick: true }), "고정");
+      eq(pv().length, 1, "고정한 보고도 한 항목");
+      ok(W.splitItem(WK, K(e, "유관기관 합동 대테러 훈련 준비회의")), "떼기");
+      eq(W.report(WK).stage + "|" + pv().length, "fix|2", "고정한 자료에서 나눔");
+      /* 손으로 합친 일정 — 다음 주 보고에서도 한 건 */
+      D.weeklyReports = {};
+      D.schedules = [
+        { id: "m1", title: "화재 대응 훈련", start: "2026-12-09", end: "2026-12-09", allDay: true, color: "red" },
+        { id: "m2", title: "소방 설비 점검 회의", start: "2026-12-10", end: "2026-12-10", allDay: true, color: "red" }];
+      const N = "2026-12-13", cnt = () => W.report(N).prev.items.filter(x => /화재 대응|소방 설비/.test(x.t)).length;
+      eq(cnt(), 2, "처음에는 두 건");
+      ok(W.joinItems(WK, W.report(WK).cur.items), "합치기 기록");
+      eq(cnt(), 1, "다음 보고에서도 한 건");
+      W.splitItem(N, K(e, "소방 설비 점검 회의"));
+      eq(cnt(), 2, "다시 떼면 두 건");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    await ta("WK31 연기 · 이어짐: 끝에 (연기)를 적은 일정 = 상태 연기 + 옮긴 날짜 · 지난 보고에서 따로 계획한 두 일정이 한 건이 되면 전주 칸에 한 번만 · 메모 줄바꿈(memoHtml)대로 주요 내용", async () => {
+      const e = csEnv(); const W = e.w.SemisWeekly, D = e.S.data;
+      D.schedules = [
+        { id: "d1", title: "비상 대피 훈련 (연기)", start: "2026-12-02", end: "2026-12-02", allDay: true, color: "red" },
+        { id: "d2", title: "비상 대피 훈련", start: "2026-12-16", end: "2026-12-16", allDay: true, color: "red" }];
+      const it = W.report(WK).prev.items.find(x => /비상 대피/.test(x.t));
+      eq(it.t + "|" + it.st, "비상 대피 훈련|post");
+      ok(/12월 16일\(수\)/.test(it.d), it.d);
+      const e2 = W.memoText({ memo: "점검 내용: 1층2층 이상 없음", memoHtml: "<p>점검 내용:</p><ul><li>1층</li><li>2층 이상 없음</li></ul>" });
+      ok(e2.split("\n").length >= 2 && /1층\n/.test(e2), JSON.stringify(e2));
+      eq(W.memoText({ memo: "한 줄 메모" }), "한 줄 메모", "메모 서식이 없으면 그대로");
+      D.schedules = CS_SCH();
+      const k1 = K(e, "유관기관 합동 대테러 훈련 준비회의"), k2 = K(e, "[TA] 유관기관 합동 대테러 훈련");
+      /* 지난 보고(11.22~12.05)는 두 일정을 따로 실은 채 고정 */
+      const P = "2026-11-29";
+      W.setToday("2026-11-28"); W.splitItem(P, k1);
+      eq(W.report(P).cur.items.filter(x => x.inc && [k1, k2].includes(x.key)).length, 2, "지난 보고 계획 두 건");
+      ok(await W.fixWeek(P, { quick: true }), "지난 보고 고정");
+      delete D.weeklyReports[P].grp; W.setToday("2026-12-05");
+      const p = W.report(WK).prev.items.filter(x => /합동 대테러 훈련/.test(x.t));
+      ok(p.length === 1 && p[0].inc && p[0].plan, p.map(x => x.t + ":" + x.inc).join("|"));
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("WK32 AI 보고서 작성 답 정리: 모르는 key · 다른 칸 합치기 · 꼭 넣은 항목 빼기는 버림 · 자리(칸마다 5개)만큼만 새로 넣기 · 합친 항목은 원래 항목 빼기 + 다음 주 기록 · 민감보안정보 첨부는 보내지 않음", () => {
+      const e = wkEnv("hq", { fx: true, today: "2026-12-05" }); const W = e.w.SemisWeekly, D = e.S.data;
+      const key = (c, re) => W.report(WK)[c].items.find(x => re.test(x.t)).key;
+      W.setItem(WK, "cur", key("cur", /ACC3/), { sel: 1 });
+      const list = W.draftList(W.report(WK)), id = (re, c) => list.find(x => re.test(x.it.t) && (!c || x.c === c)).id;
+      ok(list.filter(x => x.inc).length === 10 && list.some(x => !x.inc) && !list.some(x => /연차/.test(x.it.t)), list.map(x => x.id + x.it.t).join("|"));
+      const a = id(/감독 대비 회의/), b = id(/위해물품/), c = id(/ACC3/), d = id(/K-9/, "cur"), g = id(/협의회/, "prev"), sb = id(/특별보안검색/);
+      let rows = W.draftRows(list, { items: [
+        { key: a, merge: [b, g, "모름"], title: "항공보안 감독 대비", lines: ["□ (목적): 감독 대응 준비 예정"] },
+        { key: d, title: "경찰대 합동 순찰", lines: ["□ (목적): 취약 시간 순찰 예정"] },
+        { key: sb, title: "특별보안검색 시행", lines: ["□ (대상): EIK 예정"] },
+        { key: "없음", title: "x", lines: [] }], drop: [{ key: c, why: "중요도 낮음" }, { key: "없음", why: "x" }] });
+      eq(rows.map(r => r.x.id + ":" + (r.drop ? "drop" : r.merge.map(y => y.id).join("+") + (r.add ? "add" : ""))).join(" "), a + ":" + b + " " + d + ":add", "합친 자리 하나만큼만 새로");
+      W.draftApply(WK, rows);
+      const rep = W.report(WK), ct = inT(rep.cur);
+      ok(ct.length === 5 && ct.includes("항공보안 감독 대비") && ct.includes("경찰대 합동 순찰") && !ct.some(x => /위해물품/.test(x)), ct.join("|"));
+      ok(/□ \(일시\): 12월 9일\(수\) 10:00/.test(rep.cur.items.find(x => x.t === "항공보안 감독 대비").d), "(일시) 줄 되살림");
+      eq(Object.keys(D.weeklyReports[WK].grp.join).length, 2, "다음 보고에서도 한 건");
+      rows = W.draftRows(W.draftList(W.report(WK)), { items: [], drop: [{ key: "모름", why: "x" }] });
+      eq(rows.length, 0);
+      ok(/docs-ssi/.test(read("js/weekly.js")) && /SSI_RE\.test\(t\)/.test(read("js/weekly.js")), "민감보안정보 첨부 제외");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
   }
