@@ -14406,6 +14406,37 @@ function makeServer(opts = {}) {
       ok(!q(e, "[data-wkact]") && q(e, "#wk-sheet .wk-pin"), "마감한 보고 = 단추 없음(꼭 넣은 표시만)");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
+    await ta("WK27 꼭 넣기 · 빼기는 누른 칸에만(Mark 12-26): 두 주에 걸친 일을 전주 칸에서 빼도 · 넣어도 금주 칸은 그대로 · 금주 칸에서 빼면 금주만 · 제목은 계속 이어받음 · 지난주 '금주 계획'에서 뺀 일은 계속 빠짐 · 고정한 보고도 같음", async () => {
+      const e = wkEnv("hq", { today: "2026-12-05" }); const W = e.w.SemisWeekly, D = e.S.data, k = K(e, "위험성 평가");
+      const it = (c, wk) => W.report(wk || WK)[c].items.find(x => x.key === k);
+      const st = () => ["prev", "cur"].map(c => { const x = it(c); return c + ":" + (x.inc ? "in" : "out") + ":" + x.sel; }).join(" ");
+      const press = (scope, c, a) => { go(e, "weekly"); q(e, scope + ' [data-wkk="' + c + "|" + k + '"][data-wkact="' + a + '"]').click(); };
+      eq(st(), "prev:out:0 cur:in:0", "처음 — 전주 칸은 금주로 이어짐");
+      press("#wk-off", "prev", "p");
+      eq(st(), "prev:in:1 cur:in:0", "전주 칸에 넣기 — 금주 칸은 자동 그대로");
+      press("#wk-sheet", "prev", "m");
+      eq(st(), "prev:out:-1 cur:in:0", "전주 칸에서 빼기 — 금주 칸에는 그대로 남음");
+      ok(q(e, '#wk-sheet [data-wki="cur|' + k + '"]'), "화면 금주 칸에도 남음");
+      W.setItem(WK, "prev", k, { t: "위험성 평가(고친 제목)" });
+      eq(it("cur").t + "|" + st(), "위험성 평가(고친 제목)|prev:out:-1 cur:in:0", "제목은 이어받고 빼기는 이어받지 않음");
+      W.setItem(WK, "prev", k, { sel: 1 });
+      press("#wk-sheet", "cur", "m");
+      eq(st(), "prev:in:1 cur:out:-1", "금주 칸에서 빼기 — 전주 칸은 그대로");
+      /* 옛 자료 c: "off"(빼기)도 전주 칸에만 */
+      D.weeklyReports = { [WK]: { prev: { own: true, ov: { [k]: { c: "off" } }, add: [] } } };
+      eq(st(), "prev:out:-1 cur:in:0", "옛 빼기 값");
+      /* 지난주 '금주 계획'에서 뺀 일 — 이번 주에도 빠진 채, 전주 칸에서 다시 넣어도 금주 칸은 그대로 */
+      D.weeklyReports = { "2026-11-29": { cur: { own: true, ov: { [k]: { sel: -1 } }, add: [] } } };
+      eq(st(), "prev:out:-1 cur:out:-1", "지난주에 뺀 일은 계속 빠짐");
+      W.setItem(WK, "prev", k, { sel: 1 });
+      eq(st(), "prev:in:1 cur:out:-1", "전주 칸에만 다시 넣음");
+      /* 기준일이 지나 고정한 보고 */
+      D.weeklyReports = {};
+      ok(await W.fixWeek(WK, { quick: true }), "고정");
+      W.setItem(WK, "prev", k, { sel: 1 }); press("#wk-sheet", "prev", "m");
+      eq(W.report(WK).stage + " " + st(), "fix prev:out:-1 cur:in:0", "고정한 보고도 누른 칸에서만");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
   }
 
   /* ══════════ [DK] v1.47 메인 데스크 (문서 접수 · AI 판독 · 확인 후 반영) ══════════ */
