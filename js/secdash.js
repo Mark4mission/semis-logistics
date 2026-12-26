@@ -432,7 +432,7 @@
   const usrPane = () => (window.SemisUsr && SemisUsr.sdOk() ? SemisUsr.sdPane() : "");
   function trendHTML(hold) {
     const usr = usrPane();
-    const parts = hold != null ? { equip: hold, usr } : { equip: equipCard(), insp: inspCard(), haz: window.SemisHaz ? SemisHaz.sdCard() : "", env: envCard(), usr };
+    const parts = hold != null ? { equip: hold, usr } : { equip: equipCard(), insp: inspCard(), haz: window.SemisHaz ? SemisHaz.sdCard() : "", env: C().envOn() ? envCard() : "", usr };
     const tabs = TREND.filter(([k]) => parts[k]);
     if (!tabs.some(([k]) => k === trendTab)) trendTab = tabs[0][0];
     return `<section class="card sd-trend" aria-label="추이 분석">
@@ -444,7 +444,7 @@
   function bodyHTML() {
     const s = C().state;
     const usr = !!(window.SemisUsr && SemisUsr.sdOk());
-    if (!s.ts && !s.err) return usr ? trendHTML(wait("CARES에서 장비 · 점검 · 센서 기록을 불러오는 중입니다.")) : wait("CARES에서 장비 · 점검 · 센서 기록을 불러오는 중입니다.");
+    if (!s.ts && !s.err) return usr ? trendHTML(wait("CARES에서 장비 · 점검 기록을 불러오는 중입니다.")) : wait("CARES에서 장비 · 점검 기록을 불러오는 중입니다.");
     if (s.err && !s.equips.length) {
       const box = ui.empty("CARES에 연결하지 못했습니다. (" + s.err + ")", '<button type="button" class="btn btn-ghost btn-sm" data-sd-retry>다시 시도</button>');
       return usr ? trendHTML(box) : `<section class="card">${box}</section>`;

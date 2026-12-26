@@ -1,6 +1,6 @@
 /* 검색장비 관리(라우트 scr-equip) — 장비 대장(DATA.equipment) + CARES 상태 · 고장 · 점검(읽기 전용, S/N 매칭). 탭: 장비 대장 · 고장·수리 이력 · 가동 분석.
    장비 대장 이관(2026-12): CARES 에 대장이 생기면(SemisCares.moved().ledger) 이 화면의 대장은 등록 · 수정을 닫고 CARES 운용 장비 · 대수만 보여 준다.
-   DATA.equipment 는 지우지 않는다(이관 전 자료 — 관리자가 [CARES 이관 파일]로 내보낸다).
+   이관은 끝났다(22대, 2026-12-26 확인) — 내보내기 단추는 뺐다. DATA.equipment 는 지우지 않는다(구입가는 여기에만 있다).
    DATA.equipment = [{ id, type, name, serial, location, vendor, installed, mfgDate, lifeYears, replaceDue(비면 도입일 + 내용연수), price, cert, status, logs[{id,date,kind,text,by}], note }]
    구입가(price)는 대외비(canConfid) — hq 이상만 보이고 입력. */
 "use strict";
@@ -29,19 +29,6 @@
   /* 장비 대장 원본이 CARES 로 옮겨졌는지 */
   const moved = () => !!C().moved().ledger;
   const canWrite = () => SeMIS.canEdit() && !moved();
-  /* CARES 이관 파일(관리자) — 장비 대장 + 보안요원 명부를 한 파일로. 구입가는 넣지 않는다 */
-  function exportFile() {
-    if (!SeMIS.isAdmin()) return;
-    const doc = C().exportDoc(D());
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 1)], { type: "application/json" }));
-    a.download = "hdrive-cares-" + todayISO() + ".json";
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    toast("장비 " + doc.equipment.length + "대 · 요원 " + doc.partners.staff.length + "명을 파일로 내보냈습니다.");
-  }
-  const exportBtn = () => (SeMIS.isAdmin() && !(C().moved().ledger && C().moved().staff)
-    ? `<button type="button" class="btn btn-ghost btn-sm ph-rare" data-cares-export>${icon("down", 16)}<span>CARES 이관 파일</span></button>` : "");
   const kindOfLedger = (x) => C().kindOf(x && x.type);
 
   /* ── 내용연수 ── */
@@ -187,7 +174,7 @@
 
   /* 이관 후 장비 대장 — 대수는 CARES 공개 집계, 줄은 CARES 운용 장비(X-ray · ETD). 상세 대장은 CARES 에서 */
   function movedHTML() {
-    const K = C(), m = K.moved().stats || {}, bt = m.byType || {};
+    const K = C(), s0 = K.moved().stats, m = s0 || {}, bt = m.byType || {}, n = (v) => (s0 ? v || 0 : "-");
     const us = K.units().filter(u => {
       if (kindF !== "all" && u.kind !== kindF) return false;
       const q = query.toLowerCase();
@@ -201,10 +188,10 @@
         <td class="c-rep">${repairsOf(u.id).length ? `<span class="cell-n mono"><span class="m-only">고장 </span>${repairsOf(u.id).length}건</span>` : '<span class="cell-sub">-</span>'}</td>
         <td class="c-st">${ui.chip(K.stateLabel(u), K.stateTone(u))}</td></tr>`).join("");
     return ui.stats([
-      { label: "운용 장비", value: m.total || 0, sub: m.disposed ? "폐기 " + m.disposed + " 별도" : "폐기 제외" },
-      { label: "X-ray · ETD", value: (bt["X-RAY"] || 0) + " · " + (bt.ETD || 0) },
-      { label: "문형 · 휴대용 탐지기", value: (bt.WTMD || 0) + " · " + (bt.HHMD || 0) },
-      { label: "교체 도래", value: m.due || 0, sub: m.expired ? "기한 경과 " + m.expired : "1년 이내", tone: m.due ? "warn" : "muted" },
+      { label: "운용 장비", value: n(m.total), sub: m.disposed ? "폐기 " + m.disposed + " 별도" : "폐기 제외" },
+      { label: "X-ray · ETD", value: n(bt["X-RAY"]) + " · " + n(bt.ETD) },
+      { label: "문형 · 휴대용 탐지기", value: n(bt.WTMD) + " · " + n(bt.HHMD) },
+      { label: "교체 도래", value: n(m.due), sub: m.expired ? "기한 경과 " + m.expired : "1년 이내", tone: m.due ? "warn" : "muted" },
       { label: "고장 · 수리 중", value: K.has("live") ? broken : "-", sub: "CARES 상태", tone: broken ? "bad" : "ok" }
     ]) + `<section class="card">
       <div class="toolbar">
@@ -647,7 +634,6 @@
       meta: "X-ray · ETD · WTMD · HHMD",
       actions: `<span class="scr-meta" id="eq-meta">${esc(syncText(s))}</span>
         <button type="button" class="btn btn-ghost btn-sm ph-rare" id="eq-refresh" title="CARES 자료 새로고침">${icon("refresh", 16)}<span>새로고침</span></button>
-        ${exportBtn()}
         ${canWrite() ? `<button type="button" class="btn btn-primary" id="eq-add">${icon("plus", 17)}<span>장비 등록</span></button>` : ""}`
     }) + `<div class="eq-tabs" role="tablist" aria-label="검색장비 화면">${TABS.map(([id, lb]) =>
         `<button type="button" role="tab" class="eq-tab" data-etab="${id}" aria-selected="${tab === id}">${esc(lb)}</button>`).join("")}</div>
@@ -655,7 +641,6 @@
     $$("[data-etab]", root).forEach(b => b.onclick = () => { tab = b.dataset.etab; SeMIS.renderView(); });
     $("#eq-refresh", root).onclick = () => refresh(true);
     if ($("#eq-add", root)) $("#eq-add", root).onclick = () => eqForm(null);
-    const ex = $("[data-cares-export]", root); if (ex) ex.onclick = exportFile;
     wire(root);
     const v = s.ver;
     C().load().then(st2 => { if (st2.ver !== v) paint(); });
@@ -700,6 +685,6 @@
       if (x) eqDetail(x.id); else caresOnlyDetail(u.id);
     },
     openRepair(id) { repairDetail(id); },
-    detail: eqDetail, form: eqForm, moved, exportFile
+    detail: eqDetail, form: eqForm, moved
   };
 })();

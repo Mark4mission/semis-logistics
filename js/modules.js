@@ -316,13 +316,14 @@
       const wk = (() => { const d = new Date(Date.now() + 7 * 86400000); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); })();
       const soon = upcoming.filter(s => String(s.start) <= wk).length;
       const upShow = upcoming.slice(0, 4);
-      const actions = (SeMIS.scoped() ? cardVis("actions") : rank >= 2) ? openActions() : [];
+      const minutesOn = menuOk("minutes", "SemisMinutes");   // 회의록 메뉴를 숨기면 결정사항 칸 · 작성 단추도 함께 뺀다
+      const actions = minutesOn && (SeMIS.scoped() ? cardVis("actions") : rank >= 2) ? openActions() : [];
       const late = actions.filter(a => a.due && a.due < todayISO()).length;
       const now = new Date();
       const today = todayISO();
       const schedMenu = SeMIS.data.menus.find(m => m.type === "module" && m.module === "schedule");
       const canSched = canWrite && SeMIS.hasModule("schedule") && schedMenu && SeMIS.navVisible(schedMenu);
-      const canMinute = window.SemisMinutes && SemisMinutes.canWrite && SemisMinutes.canWrite();
+      const canMinute = minutesOn && SemisMinutes.canWrite && SemisMinutes.canWrite();
 
       /* 머리말 — 만들기 단추 하나(펼치면 공지 · 일정 · 회의록). 하나뿐이면 그 이름으로 바로 */
       const NEW = [
@@ -358,7 +359,7 @@
             ${bOne ? `<button type="button" class="link-btn" data-dash-go="board/${esc(bOne.id)}" aria-label="${esc(bName)} 전체 보기">전체 보기</button>` : ""}</div>
           <div id="notice-list" class="notice-list"></div>
         </section>` : "";
-      const actionCol = cardVis("actions") && window.SemisMinutes ? `<section class="sheet-col" aria-label="회의 결정사항">
+      const actionCol = cardVis("actions") && minutesOn ? `<section class="sheet-col" aria-label="회의 결정사항">
           <div class="dc-head"><h2>회의 결정사항</h2><span class="spacer"></span><button type="button" class="link-btn" id="btn-go-minutes" aria-label="회의 결정사항 전체 보기">전체 보기</button></div>
           <div class="dc-nums">
             <div><span>미완료</span><b class="mono" id="dash-open-n">${actions.length}</b></div>

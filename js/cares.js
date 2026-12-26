@@ -14,6 +14,7 @@
   const STAFF_FN = FN_BASE + "staffFeed";   // CARES 보안요원 명부 · 자격 · 교육 이력(재직 요원)
   const KEY_CACHE = "semisl:caresKey";
   const ENV_CACHE = "semisl:caresEnv";   // 환경센서 24시간 기록(측정값만, 이 브라우저에만)
+  const ENV_LAST = "semisl:caresEnvLast";   // 환경센서 마지막 수신 시각(ms, 이 브라우저에만)
   const MOVED_CACHE = "semisl:caresMoved";   // 장비 대장 · 보안요원 이관 여부(마지막으로 확인한 값, 이 브라우저에만)
   const ENV_HOURS = 24;
   const ENV_PAGE = 1600;
@@ -100,7 +101,7 @@
      env 5분(환경센서 24시간, 화물보안 대시보드만) · haz 10분(위해물품 월 집계) */
   const st = { ts: 0, ver: 0, err: null, loading: false, parts: { live: 0, repairs: 0, history: 0, env: 0, haz: 0, moved: 0, duty: 0, staff: 0 },
     equips: [], repairs: [], inspections: [], todayIns: [], periodic: [], sensors: {}, thresholds: {}, env: [], haz: [], errs: {},
-    moved: readMoved(), duty: null, dutyCode: "", dutyList: [], dutyDays: {}, staff: null, staffCode: "", staffBy: "" };
+    moved: readMoved(), movedSeen: hasMoved(), duty: null, dutyCode: "", dutyList: [], dutyDays: {}, staff: null, staffCode: "", staffBy: "" };
   const TTL = { live: TTL_MS, repairs: 10 * 60000, history: 15 * 60000, env: 5 * 60000, haz: 10 * 60000, moved: 10 * 60000, duty: 5 * 60000, staff: 5 * 60000 };
   const ALL_PARTS = ["live", "repairs", "history"];   // env · haz · moved · duty · staff 는 따로 요청할 때만(load({ parts: ["env"] }))
   const KNOWN_PARTS = ALL_PARTS.concat(["env", "haz", "moved", "duty", "staff"]);
@@ -115,7 +116,8 @@
   /* ── CARES 이관(2026-12) — 장비 대장 · 보안요원 명부의 원본이 CARES 로 옮겨졌는지 ──
      pubStats/ledger = { total, disposed, due, expired, byType{X-RAY,ETD,WTMD,HHMD}, updatedAt } — 대수만(이름 · 제조번호 없음)
      pubStats/staff  = { moved: true, updatedAt } — 이관 표시만(인원 수 · 이름 없음)
-     CARES 규칙 배포 전에는 403 이 오므로 http() 를 쓰지 않는다(연동 키를 버리지 않게). 실패하면 마지막으로 확인한 값을 그대로 쓴다. */
+     403 이 와도 연동 키를 버리지 않게 http() 를 쓰지 않는다. 실패하면 마지막으로 확인한 값을 그대로 쓴다.
+     이관이 끝났으므로(보안요원 12-24 · 장비 대장 12-26 확인) 아직 한 번도 확인하지 못한 브라우저는 '옮겨짐'으로 본다 — 옛 대장 · 등록 단추가 잠깐이라도 나오지 않게. */
   const n0 = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.trunc(Number(v)) : 0);
   function cleanMoved(v) {
     const l = v && v.ledger && typeof v.ledger === "object" ? v.ledger : null, bt = (l && l.byType) || {};
@@ -126,6 +128,9 @@
   function readMoved() {
     try { return cleanMoved(JSON.parse(localStorage.getItem(MOVED_CACHE) || "null")); } catch (e) { return cleanMoved(null); }
   }
+  function hasMoved() {
+    try { return localStorage.getItem(MOVED_CACHE) != null; } catch (e) { return false; }
+  }
   async function fetchMoved() {
     try {
       const fx = F();
@@ -135,11 +140,12 @@
       const docs = (((await res.json()) || {}).documents || []).map(parseDoc);
       const led = docs.find(d => d.id === "ledger"), stf = docs.find(d => d.id === "staff");
       st.moved = cleanMoved({ ledger: led && typeof led.total === "number" ? led : null, staff: !!(stf && stf.moved === true) });
+      st.movedSeen = true;
       st.errs.moved = null;
       try { localStorage.setItem(MOVED_CACHE, JSON.stringify(st.moved)); } catch (e) { /* 무시 */ }
     } catch (e) { st.errs.moved = (e && e.message) || "연동 실패"; }
   }
-  const moved = () => ({ ledger: !!st.moved.ledger, staff: !!st.moved.staff, stats: st.moved.ledger });
+  const moved = () => (st.movedSeen ? { ledger: !!st.moved.ledger, staff: !!st.moved.staff, stats: st.moved.ledger } : { ledger: true, staff: true, stats: null });
 
   /* ── 이름이 든 자료(2026-12) — 근무편성표 · 보안요원 명부 ──
      CARES 서버 함수가 이 탭의 로그인 세션(x-semis-token)을 H:drive DB 에 물어 확인하고 자료를 준다.
@@ -341,33 +347,6 @@
     return { data: e ? e.data : null, err: e ? e.err : null, code: e ? e.code : "", loading: !e || !!e.job, at: e ? e.at : 0, hidden: !!e && FN_QUIET.indexOf(e.code) >= 0 };
   }
 
-  /* CARES 이관 파일 — 장비 대장 + 보안검색 · 항공경비 위탁업체(프로에스콤) 요원 명부 · 교육 이력 · 변동 사항.
-     CARES '장비 대장 · 보안요원 › H:drive 자료 가져오기'가 읽는다(kind · v). 구입가(대외비)는 넣지 않는다.
-     명부가 이미 CARES 로 옮겨졌으면(moved().staff) 요원 · 변동 사항은 비운다 — 여기 남은 것은 이관 전 자료라 CARES 의 새 명부를 덮어쓰면 안 된다. */
-  function exportDoc(data, nowISO) {
-    const d = data || {};
-    const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-    const A = (x) => (Array.isArray(x) ? x : []);
-    const equipment = A(d.equipment).filter(x => isObj(x) && x.id).map(x => {
-      const o = {};
-      ["id", "type", "name", "serial", "location", "vendor", "installed", "mfgDate", "lifeYears", "replaceDue", "cert", "status", "note"]
-        .forEach(k => { if (x[k] != null) o[k] = x[k]; });
-      o.logs = A(x.logs).filter(isObj).map(l => ({ date: l.date || "", kind: l.kind || "", text: l.text || "" }));
-      return o;
-    });
-    const pv = !moved().staff && isObj(d.partners) ? d.partners : {};
-    const vids = A(pv.vendors).filter(v => isObj(v) && (/프로에스콤/.test(String(v.name || "")) || /보안검색|경비/.test(String(v.kind || "")))).map(v => v.id);
-    const staff = A(pv.staff).filter(s => isObj(s) && s.id && (!vids.length || !s.vid || vids.indexOf(s.vid) >= 0)).map(s => {
-      const o = {};
-      ["id", "name", "job", "unit", "team", "pos", "sup", "init", "ojt", "cert", "regs", "note", "chk", "left", "no"]
-        .forEach(k => { if (s[k] != null) o[k] = s[k]; });
-      return o;
-    });
-    const tr = isObj(pv.trainees) ? pv.trainees : {};
-    return { kind: "hdrive-cares-export", v: 1, exportedAt: nowISO || new Date().toISOString(), equipment,
-      partners: { asOf: pv.asOf || "", src: pv.src || "", staff, moves: A(pv.moves), trainees: { guard: A(tr.guard), screen: A(tr.screen) } } };
-  }
-
   async function fetchPart(p) {
     try {
       if (p === "live") {
@@ -381,6 +360,7 @@
           const latest = {};
           val(res[1]).forEach(r => { const id = r.deviceId || DEVICE_ORDER[0]; if (!latest[id]) latest[id] = r; });
           st.sensors = latest;
+          noteEnvLast();
         }
         if (val(res[2])) st.todayIns = val(res[2]);
         st.errs.equips = why(res[0]); st.errs.sensors = why(res[1]);
@@ -647,6 +627,22 @@
     const ms = r.timestamp ? Date.parse(r.timestamp) : 0;
     return !ms || (now || Date.now()) - ms > OFFLINE_MS;
   }
+  /* 환경 정보를 화면에 둘지 — 어느 센서든 최근 3일 안에 기록이 있을 때만(CARES src/sensorAlive.ts 와 같은 기준).
+     연동 서버가 멈춰 기록이 끊기면 환경 칸이 모두 빠지고, 기록이 다시 들어오면 저절로 돌아온다(설정 불필요).
+     3일 안의 끊김은 그대로 보이며 '오프라인'으로 표시한다. 아직 읽지 않았으면 이 브라우저가 마지막으로 본 시각으로 판단 */
+  const ENV_ALIVE_MS = 3 * 86400000;
+  function noteEnvLast() {
+    const ts = Object.keys(st.sensors).map(k => Date.parse(st.sensors[k].timestamp || "")).filter(n => n > 0);
+    st.envLast = ts.length ? Math.max.apply(null, ts) : 0;
+    try { localStorage.setItem(ENV_LAST, String(st.envLast)); } catch (e) { /* 무시 */ }
+  }
+  function readEnvLast() {
+    try { return Number(localStorage.getItem(ENV_LAST)) || 0; } catch (e) { return 0; }
+  }
+  function envOn(now) {
+    const last = st.envLast == null ? (st.envLast = readEnvLast()) : st.envLast;
+    return last > 0 && (now || Date.now()) - last <= ENV_ALIVE_MS;
+  }
   function sensorRows(now) {
     const ids = DEVICE_ORDER.concat(Object.keys(st.sensors).filter(k => DEVICE_ORDER.indexOf(k) < 0));
     return ids.filter(id => st.sensors[id] || DEVICES[id]).map(id => {
@@ -790,13 +786,13 @@
     CARES_URL, load, onLoad, fresh, has, failed, allInspections, get state() { return st; },
     units, unitById, stateLabel, stateTone, repairStatus, RS_META, CAUSE, INS_TYPE, KIND_LABEL, kindOf, laneOf, normSN, ledgerBySN,
     inspIndex, badCount, cautionCount, yearStats, rangeStats, repairYears, downDays, spanOf,
-    DEVICES, DEVICE_ORDER, METRICS, thFor, dewPoint, exceed, isOffline, sensorRows, condensation, repairPhotos, envSeries, ENV_CACHE,
+    DEVICES, DEVICE_ORDER, METRICS, thFor, dewPoint, exceed, isOffline, sensorRows, envOn, ENV_LAST, ENV_ALIVE_MS, condensation, repairPhotos, envSeries, ENV_CACHE,
     dayKey, todayKey, dayStartMs, lastDays, hm, mdk, fmtMs, fmtDur, HAZ_CATS, hazMonth, hazSeries, ymKST, HAZ_URL: CARES_URL + "/#/hazard",
-    moved, exportDoc, MOVED_CACHE, LEDGER_URL: CARES_URL + "/#/ledger", STAFF_URL: CARES_URL + "/#/staff",
+    moved, MOVED_CACHE, LEDGER_URL: CARES_URL + "/#/ledger", STAFF_URL: CARES_URL + "/#/staff",
     duty, dutySlotAt, dutyRowAt, dutyGuardAt, dutyScreenAt, dutyTimeline, dutyNames, DUTY_FN, DUTY_URL: CARES_URL + "/#/duty",
     dutyDays, loadDutyDay, staff, STAFF_FN,
     _setFetch(fn) { fetchImpl = fn; }, _reset() { st.ts = 0; st.err = null; st.loading = false; st.parts = { live: 0, repairs: 0, history: 0, env: 0, haz: 0, moved: 0, duty: 0, staff: 0 }; st.errs = {};
-      st.equips = []; st.repairs = []; st.inspections = []; st.todayIns = []; st.periodic = []; st.sensors = {}; st.thresholds = {}; st.env = []; st.haz = []; st.moved = readMoved(); apiKey = null;
+      st.equips = []; st.repairs = []; st.inspections = []; st.todayIns = []; st.periodic = []; st.sensors = {}; st.envLast = null; st.thresholds = {}; st.env = []; st.haz = []; st.moved = readMoved(); st.movedSeen = hasMoved(); apiKey = null;
       st.duty = null; st.dutyCode = ""; st.dutyList = []; st.dutyDays = {}; st.staff = null; st.staffCode = ""; st.staffBy = ""; }
   };
 })();

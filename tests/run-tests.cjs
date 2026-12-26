@@ -905,6 +905,21 @@ function makeServer(opts = {}) {
       eq(q(e, "#dash-open-n").textContent, "1");
       eq(q(e, "#dash-late-n").textContent, "1", "기한 경과");
     });
+    t("D08b 회의록 메뉴를 숨기면 대시보드의 결정사항 칸 · 오늘 줄 · 회의록 작성도 함께 숨김 · 다시 보이게 하면 그대로 복귀", () => {
+      const mn = e.S.menuForModule("minutes");
+      const seen = () => {
+        go(e, "dashboard"); q(e, "#btn-new").click();
+        const items = qa(e, "#asheet .asheet-item").map(b => b.textContent.trim()).join(); q(e, "#asheet .asheet-cancel").click();
+        return [!!q(e, "#actions-box"), !!q(e, '.today-strip [data-go="minutes"]'), items, q(e, ".dash-sheet").className].join("|");
+      };
+      const before = seen();
+      eq(before, "true|true|새 공지,일정 추가,회의록 작성|dash-sheet cols-3");
+      mn.hidden = true;
+      eq(seen(), "false|false|새 공지,일정 추가|dash-sheet cols-2");
+      eq(e.S.data.minutes.length, 1, "자료는 그대로");
+      delete mn.hidden;
+      eq(seen(), before);
+    });
     t("D09 jsdom 오류 없음(대시보드 블록)", () => eq(e.errors.length, 0, e.errors.join(" | ")));
   }
 
@@ -3765,7 +3780,9 @@ function makeServer(opts = {}) {
       { id: "eq-h", type: "HHMD(휴대용)", name: "CEIA PD240", serial: "HH-1", location: "인천 화물터미널 B동", vendor: "CEIA", installed: new Date(NOW - 3.8 * 365 * DAY).toISOString().slice(0, 10), mfgDate: "", lifeYears: null, replaceDue: "", price: 600000, cert: "", status: "정상", logs: [], note: "" },
       { id: "eq-w", type: "WTMD(문형)", name: "Metor 6E", serial: "W-1", location: "", vendor: "", installed: "2025-05-20", mfgDate: "", lifeYears: null, replaceDue: "", price: null, cert: "", status: "폐기", logs: [], note: "" }
     ];
-    const e = makeEnv();
+    /* 이관 전 화면(H:drive 대장)을 보는 시험은 '아직 옮기지 않음'을 확인한 브라우저로 둔다 — 확인한 적이 없으면 옮겨진 것으로 본다(MV06) */
+    const preMove = (env) => { env.w.localStorage.setItem("semisl:caresMoved", '{"ledger":null,"staff":false}'); env.w.SemisCares._reset(); };
+    const e = makeEnv(); preMove(e);
     e.w.localStorage.setItem("semisl:caresKey", "test-key");
     e.w.print = () => {};
     const K = e.w.SemisCares;
@@ -3893,6 +3910,29 @@ function makeServer(opts = {}) {
       ok(!q(e, "#dash-scr") && !q(e, "#td-scr"), "일반 사용자 — 권한 밖");
       loginAs(e, "manager");
     });
+    await ta("SC10b 센서 기록이 3일 넘게 끊기면 환경 칸을 모두 숨기고, 기록이 다시 들어오면 저절로 보임 · 3일 안의 끊김은 오프라인으로 표시", async () => {
+      const at = async (ms) => { SENS.forEach(x => { x.timestamp = new Date(ms).toISOString(); }); await K.load({ parts: ["live"], force: true }); };
+      const seen = () => {
+        const o = {};
+        go(e, "dashboard"); const td = q(e, "#td-scr"); o.today = !!td && !td.hidden; o.duty = !!q(e, ".today-strip");
+        go(e, "scr-status");
+        o.table = !!q(e, "#scr-body .scr-env"); o.stat = /환경 기준 초과/.test(q(e, "#scr-body").textContent);
+        o.todo = qa(e, '.scr-td-row[data-td="off"], .scr-td-row[data-td="env"], .scr-td-row[data-td="cond"]').length > 0;
+        o.faults = !!q(e, "#scr-body .scr-faults"); o.lanes = qa(e, ".scr-todo .scr-td-row").length > 0;
+        go(e, "sec-dash"); o.tab = /검색 환경/.test((q(e, ".sd-trend .tabs") || q(e, ".sd-trend")).textContent);
+        return ["today", "table", "stat", "todo", "tab"].map(k => (o[k] ? 1 : 0)).join("") + "|" + [o.duty, o.faults, o.lanes].map(Number).join("");
+      };
+      eq(seen(), "11111|111", "수신 중 — 모두 보임");
+      await at(NOW - 39 * DAY);
+      eq(K.envOn(), false); eq(seen(), "00000|111", "39일 끊김 — 환경 칸만 빠지고 나머지는 그대로");
+      ok(!/센서|환경 기준/.test(q(e, "#sd-body").textContent), "화물보안 대시보드에 센서 문구 없음");
+      eq(e.w.localStorage.getItem(K.ENV_LAST), String(NOW - 39 * DAY), "마지막 수신 시각을 이 브라우저에 기억");
+      await at(NOW - 2 * DAY);
+      eq(K.envOn(), true); go(e, "scr-status"); eq(qa(e, ".env-tbl td.env-off").length, 24, "2일 끊김 — 칸은 두고 세 곳 모두 오프라인");
+      SENS.forEach(x => { x.timestamp = TS; }); await K.load({ parts: ["live"], force: true });
+      eq(seen(), "11111|111", "다시 수신 — 저절로 돌아옴");
+      eq([K.envOn(NOW + 2 * DAY), K.envOn(NOW + 4 * DAY)].join(), "true,false", "경계 = 3일");
+    });
     t("SC11 검색장비 대장: 유형별 묶음 · CARES 연동 · CARES 상태 우선 · 내용연수 임박 · 폐기", () => {
       go(e, "scr-equip");
       ok(q(e, "#view .page-head [data-print-btn]"));
@@ -3922,7 +3962,7 @@ function makeServer(opts = {}) {
       eq(Eq.replaceDue(w), "2034-05-22"); ok(Eq.isCustomDue(w), "규칙과 다른 지정");
       ok(!Eq.isCustomDue({ type: "WTMD(문형)", installed: "2023-05-22", replaceDue: "2033-05-22" }), "규칙과 같으면 지정 아님");
       ok(!Eq.isCustomDue({ type: "WTMD(문형)", installed: "2023-05-22", replaceDue: "" }));
-      const e7 = makeEnv();
+      const e7 = makeEnv(); preMove(e7);
       loginAs(e7, "hq");
       e7.S.data.equipment = [
         { id: "w1", type: "WTMD(문형)", name: "문형 A", serial: "W-A", installed: "2023-05-22", mfgDate: "", lifeYears: null, replaceDue: "2034-05-22", status: "정상", logs: [] },
@@ -3946,7 +3986,7 @@ function makeServer(opts = {}) {
       eq(e7.w.SemisEquip.replaceDue(e7.S.data.equipment.find(x => x.id === "w1")), "2033-05-22", "지정 해제 → 규칙 날짜");
     });
     t("SC12b 검색·필터가 걸린 채 장비를 등록해도 목록에 보인다 (조건 자동 해제)", () => {
-      const e6 = makeEnv();
+      const e6 = makeEnv(); preMove(e6);
       loginAs(e6, "hq");
       e6.S.data.equipment = [{ id: "q1", type: "X-ray 검색장비", name: "테스트 X", serial: "SN-A", location: "1호기", logs: [] }];
       e6.S.saveSilent();
@@ -4446,7 +4486,7 @@ function makeServer(opts = {}) {
       const PUB_STAFF = doc("pubStats", "staff", { moved: true, updatedAt: 6 });
       const outer = { e, K };
       {
-      const e = makeEnv(), K = e.w.SemisCares;
+      const e = makeEnv(), K = e.w.SemisCares; preMove(e);
       e.w.print = () => {};
       e.S.data.equipment = JSON.parse(JSON.stringify(LEDGER)); e.S.saveSilent();
       const reload = async () => { K.state.parts.moved = 0; await K.load({ parts: ["moved"], force: true }); };
@@ -4462,33 +4502,15 @@ function makeServer(opts = {}) {
         ok(!K.moved().ledger && !K.moved().staff, "문서 없음 = 이관 전");
         go(e, "scr-equip");
         ok(q(e, "#eq-add"), "장비 등록 단추 그대로");
-        ok(q(e, "[data-cares-export]"), "관리자 = CARES 이관 파일 단추");
+        ok(!q(e, "[data-cares-export]") && !/이관 파일/.test(q(e, "#view").textContent), "내보내기 단추 없음(이관 끝 — v1.139)");
         ok(qa(e, ".eq-tbl [data-eq]").length === 4, "대장 4줄");
         loginAs(e, "hq"); go(e, "scr-equip");
-        ok(q(e, "#eq-add") && !q(e, "[data-cares-export]"), "본사 = 등록은 되지만 내보내기 단추 없음");
+        ok(q(e, "#eq-add"), "본사 = 등록");
         loginAs(e, "admin");
       });
-      t("MV02 이관 파일: 형식(kind · v) · 구입가 제외 · 프로에스콤 요원만 · 다른 업체 요원 제외", () => {
-        const data = { equipment: [
-          { id: "eq-1", type: "X-Ray", name: "RAP 1호기", serial: "S1", location: "B동", vendor: "인씨스", installed: "2021-08-29", lifeYears: null, replaceDue: "", price: 123456789, cert: "", status: "정상", note: "",
-            logs: [{ id: "l1", date: "2026-01-02", kind: "점검", text: "정기", by: "홍길동" }] },
-          { name: "id 없음" }, null ],
-          partners: { asOf: "2026-08-10", src: "인원 현황", vendors: [{ id: "v-psc", name: "프로에스콤", kind: "보안검색 · 항공경비" }, { id: "v-incis", name: "인씨스", kind: "보안장비 유지보수" }],
-            staff: [{ id: "s1", vid: "v-psc", name: "가", job: "screen", team: "A조", pos: "대원", cert: { text: "25.10.20", start: "2025-10-20", end: "2025-10-20" }, regs: { 2026: "2026-02-01" } },
-              { id: "s2", vid: "v-incis", name: "나", job: "guard", unit: "A반" }, { id: "s3", name: "다", job: "guard", unit: "B반", left: "2026-09-01" }],
-            moves: [{ unit: "A반", inn: ["다"], out: [], join: [], quit: [] }], trainees: { guard: ["라"] } } };
-        const x = K.exportDoc(data, "2026-12-18T00:00:00.000Z");
-        eq(x.kind, "hdrive-cares-export"); eq(x.v, 1); eq(x.exportedAt, "2026-12-18T00:00:00.000Z");
-        eq(x.equipment.length, 1); ok(!("price" in x.equipment[0]), "구입가 제외");
-        ok(JSON.stringify(x).indexOf("123456789") < 0, "구입가 숫자 없음");
-        eq(JSON.stringify(x.equipment[0].logs), JSON.stringify([{ date: "2026-01-02", kind: "점검", text: "정기" }]), "기록은 날짜 · 종류 · 내용만");
-        eq(x.partners.staff.map(s => s.id).join(","), "s1,s3", "프로에스콤 + 업체 미지정");
-        ok(!("vid" in x.partners.staff[0]), "업체 id 제외");
-        eq(x.partners.asOf, "2026-08-10"); eq(x.partners.moves.length, 1); eq(JSON.stringify(x.partners.trainees), JSON.stringify({ guard: ["라"], screen: [] }));
-        ok(!("vendors" in x.partners), "업체 정보는 H:drive 에 남김");
-        const none = K.exportDoc({}, "t"); eq(none.equipment.length, 0); eq(none.partners.staff.length, 0);
-        const all = K.exportDoc({ partners: { vendors: [{ id: "v9", name: "조업사", kind: "조업" }], staff: [{ id: "a", vid: "v9", name: "가", job: "guard" }] } }, "t");
-        eq(all.partners.staff.length, 1, "보안 위탁업체를 못 찾으면 전원");
+      t("MV02 이관 파일 내보내기를 뺌: 함수 · 단추 · 문구가 어디에도 없음(v1.139)", () => {
+        ok(!("exportDoc" in K) && !("exportFile" in e.w.SemisEquip), "함수 없음");
+        ["js/cares.js", "js/equipment.js", "js/partners.js"].forEach(f => ok(!/data-cares-export|hdrive-cares-export|CARES 이관 파일/.test(read(f)), f));
       });
       await ta("MV03 장비 대장 이관 뒤: 등록 · 수정 닫힘 · CARES 운용 장비 + 대수 · CARES 로 가는 단추 · 원자료는 그대로", async () => {
         const before = JSON.stringify(e.S.data.equipment);
@@ -4497,7 +4519,6 @@ function makeServer(opts = {}) {
         ok(K.moved().ledger && !K.moved().staff);
         go(e, "scr-equip");
         ok(!q(e, "#eq-add"), "장비 등록 단추 없음");
-        ok(q(e, "[data-cares-export]"), "요원이 아직이라 내보내기 단추는 남음");
         ok(!q(e, ".eq-tbl [data-eq]"), "H:drive 대장 줄 없음");
         eq(qa(e, ".eq-tbl [data-cares-only]").length, 8, "CARES 운용 장비 8대");
         ok(!/대장 미등록/.test(q(e, "#eq-body").textContent));
@@ -4514,23 +4535,18 @@ function makeServer(opts = {}) {
         ok(JSON.parse(e.w.localStorage.getItem(K.MOVED_CACHE)).ledger.total === 20, "마지막 확인 값 저장");
         pubStatus = 500; await reload(); ok(K.moved().ledger, "연동 실패 = 마지막으로 확인한 값 유지"); pubStatus = 200;
       });
-      await ta("MV04 보안요원 이관 뒤: 옛 H:drive 명부는 화면 · 이관 파일 어디에도 나오지 않음(CARES 새 명부를 덮어쓰지 않게) · 원자료는 그대로 · 업체 · 증빙은 H:drive", async () => {
+      await ta("MV04 보안요원 이관 뒤: 옛 H:drive 명부는 화면 어디에도 나오지 않음 · 원자료는 그대로 · 업체 · 증빙은 H:drive", async () => {
         e.S.data.partners = { asOf: "2026-08-10", src: "인원 현황", vendors: [{ id: "v-psc", name: "프로에스콤", kind: "보안검색 · 항공경비" }], staff: [
           { id: "s1", vid: "v-psc", name: "가나다", job: "screen", unit: "검색", team: "A조", pos: "대원", cert: { end: "2026-10-20" }, regs: {} },
           { id: "s2", vid: "v-psc", name: "라마바", job: "guard", unit: "A반", pos: "대원", regs: {} }], moves: [{ unit: "A반", inn: ["라마바"], out: [], join: [], quit: [] }], trainees: { guard: ["사아자"] } };
         const before = JSON.stringify(e.S.data.partners);
-        eq(K.exportDoc(e.S.data, "t").partners.staff.length, 2, "이관 전 = 이관 파일에 요원");
         pub = [PUB_LEDGER, PUB_STAFF]; await reload();
         ok(K.moved().staff);
-        const x = K.exportDoc(e.S.data, "t");
-        eq(JSON.stringify(x.partners), JSON.stringify({ asOf: "", src: "", staff: [], moves: [], trainees: { guard: [], screen: [] } }), "이관 뒤 = 요원 · 변동 사항 비움");
-        eq(x.equipment.length, 4, "장비는 그대로");
         ["staff", "edu", "duty", "vendor"].forEach(tb => { e.w.SemisDeep.partners(tb); go(e, "partners"); ok(!/가나다|라마바|사아자/.test(q(e, "#view").textContent), tb + " 탭에 옛 이름 없음"); });
         ok(q(e, "[data-pv]") && q(e, "#pn-dadd"), "업체 카드 · 점검 증빙 추가 그대로");
         ok(!q(e, "#pn-export") && !q(e, "#pn-add"), "요원 추가 · 내보내기 단추 없음");
         eq(e.w.SemisEvidence.partners("3.1").text, e.w.SemisDocs.evid("partners", "license").text, "문서 증빙 항목은 그대로");
         eq(JSON.stringify(e.S.data.partners), before, "H:drive 원자료 손대지 않음");
-        go(e, "scr-equip"); ok(!q(e, "[data-cares-export]"), "둘 다 옮긴 뒤 내보내기 단추 없음");
       });
       await ta("MV05 되돌림: CARES 표시가 없어지면 종전 화면 · 다른 연동 묶음은 pubStats 를 읽지 않음", async () => {
         const n = mvCalls.length;
@@ -4541,6 +4557,25 @@ function makeServer(opts = {}) {
         e.w.localStorage.removeItem(K.MOVED_CACHE);
         ok(!/method:\s*"(PATCH|DELETE|PUT)"/.test(read("js/cares.js")), "쓰기 메서드 없음");
         ok(read("js/cares.js").indexOf("staffRoster") < 0 && read("js/cares.js").indexOf("equipLedger") < 0, "비공개 컬렉션(명부 · 대장 원본)은 읽지 않음");
+        eq(e.errors.length, 0, e.errors.join(" | ")); e.w.close();
+      });
+      await ta("MV06 처음 여는 브라우저에서 CARES 연결 실패: 옮겨진 것으로 보고 옛 대장 · 등록 단추를 내지 않음 · 대수는 '-' · 연결되면 채움", async () => {
+        const e = makeEnv(), K = e.w.SemisCares;
+        e.w.print = () => {};
+        e.S.data.equipment = JSON.parse(JSON.stringify(LEDGER)); e.S.saveSilent();
+        eq(e.w.localStorage.getItem(K.MOVED_CACHE), null);
+        pubStatus = 500; pub = null; K._setFetch(fakeM); e.w.localStorage.setItem("semisl:caresKey", "test-key");
+        loginAs(e, "admin");
+        const reload = async () => { K.state.parts.moved = 0; await K.load({ parts: ["moved"], force: true }); };
+        await K.load(true); await reload();
+        eq(JSON.stringify(K.moved()), JSON.stringify({ ledger: true, staff: true, stats: null }));
+        go(e, "scr-equip");
+        ok(!q(e, "#eq-add") && !q(e, ".eq-tbl [data-eq]"), "등록 단추 · 옛 대장 줄 없음");
+        const v = qa(e, "#eq-body .stat-value").map(x => x.textContent.trim());
+        eq(v.slice(0, 4).join("|"), "-|- · -|- · -|-", "확인 못 한 대수를 0 으로 적지 않음");
+        pubStatus = 200; pub = [PUB_LEDGER, PUB_STAFF]; await reload();
+        go(e, "scr-equip");
+        eq(qa(e, "#eq-body .stat-value")[0].textContent.trim(), "20");
         eq(e.errors.length, 0, e.errors.join(" | ")); e.w.close();
       });
       }

@@ -34,13 +34,13 @@
     const xr = us.filter(u => u.kind === "xray"), etd = us.filter(u => u.kind === "etd");
     const done = us.filter(u => todayInsp(idx, u));
     const active = K.state.repairs.filter(r => K.repairStatus(r) !== "resolved");
-    const rows = K.sensorRows();
+    const env = K.envOn(), rows = env ? K.sensorRows() : [];   // 센서 기록이 끊겨 있으면 환경 칸은 모두 뺀다(cares.js envOn)
     const over = rows.reduce((n, r) => n + r.over.length, 0);
     const lastIns = K.allInspections().filter(r => r.type === "daily" && K.dayKey(r.inspectedAtMs) === K.todayKey())
       .sort((a, b) => b.inspectedAtMs - a.inspectedAtMs)[0] || null;
     const year = K.todayKey().slice(0, 4);
     const yearN = K.state.repairs.filter(r => r.reportedAtMs && K.dayKey(r.reportedAtMs).slice(0, 4) === year).length;
-    return { us, idx, xr, etd, done, active, rows, over, lastIns, yearN };
+    return { us, idx, xr, etd, done, active, env, rows, over, lastIns, yearN };
   }
   const placeOf = (u) => {
     if (u.kind === "etd" && u.lane) return "X-ray " + u.lane + "호기";
@@ -62,9 +62,8 @@
       { label: "오늘 일일점검", value: m.us.length ? m.done.length + "/" + m.us.length : "-",
         sub: m.lastIns ? "최근 " + K.hm(m.lastIns.inspectedAtMs) + " · " + (m.lastIns.inspector || "") : "기록 없음",
         tone: m.us.length && m.done.length === m.us.length ? "ok" : "muted" },
-      { label: "진행 중 고장", value: m.active.length, sub: "올해 신고 " + m.yearN + "건", tone: m.active.length ? "bad" : "ok" },
-      { label: "환경 기준 초과", value: m.over, sub: m.rows.filter(r => r.over.length).map(r => r.name).join(" · ") || "모든 지점 기준 이내", tone: m.over ? "warn" : "ok" }
-    ]);
+      { label: "진행 중 고장", value: m.active.length, sub: "올해 신고 " + m.yearN + "건", tone: m.active.length ? "bad" : "ok" }
+    ].concat(m.env ? [{ label: "환경 기준 초과", value: m.over, sub: m.rows.filter(r => r.over.length).map(r => r.name).join(" · ") || "모든 지점 기준 이내", tone: m.over ? "warn" : "ok" }] : []));
   }
 
   /* ── 확인할 일 — 화면 여러 칸에 흩어진 '지금 손이 가야 하는 것'을 한 줄씩. 급한 순: 고장 → 센서 · 환경 → 결로 → 점검.
@@ -474,11 +473,11 @@
   const extraHTML = () => (window.SemisScrStats ? SemisScrStats.cardHTML() : "") + (window.SemisDocs && SemisDocs.list(MOD).length ? SemisDocs.card(MOD) : "");
   const dutySlot = () => `<div id="scr-duty-slot">${dutyHTML()}</div>`;
   function bodyHTML(s) {
-    if (!s.ts && !s.err) return `<div class="scr-wait" role="status"><span class="cfe-spin" aria-hidden="true"></span>CARES에서 장비·점검·센서 정보를 불러오는 중입니다.</div>` + dutySlot() + extraHTML();
+    if (!s.ts && !s.err) return `<div class="scr-wait" role="status"><span class="cfe-spin" aria-hidden="true"></span>CARES에서 장비 · 점검 기록을 불러오는 중입니다.</div>` + dutySlot() + extraHTML();
     if (s.err && !s.equips.length) return `<section class="card">${ui.empty("CARES에 연결하지 못했습니다. (" + s.err + ")",
       '<button type="button" class="btn btn-ghost btn-sm" data-scr-retry>다시 시도</button>')}</section>` + dutySlot() + extraHTML();
     const m = summary(s);
-    return statsHTML(m) + todoHTML(m) + dutySlot() + laneHTML(m) + `<div class="scr-grid">${envHTML(m)}${faultsHTML(m)}</div>` + logHTML() + heatHTML(m) + extraHTML();
+    return statsHTML(m) + todoHTML(m) + dutySlot() + laneHTML(m) + (m.env ? `<div class="scr-grid">${envHTML(m)}${faultsHTML(m)}</div>` : faultsHTML(m)) + logHTML() + heatHTML(m) + extraHTML();
   }
 
   /* ── 조작 연결 ── */
@@ -689,6 +688,7 @@
     if (typeof document === "undefined" || !document) return;
     const el = document.getElementById("td-scr");
     if (!el) return;
+    el.hidden = !C().envOn();
     const t = todayEnv(C().state);
     const sb = el.querySelector(".td-s"), vl = el.querySelector(".td-v");
     if (sb) sb.textContent = t.sub;
