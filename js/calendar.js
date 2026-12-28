@@ -2393,7 +2393,7 @@ tr{break-inside:avoid}.none{padding:30px 0;text-align:center;color:#56656b}
     REMINDER_DEFS, eventStartMs, eventStartMsFor, dueReminders, checkReminders, startReminders, stopReminders,
     REPEAT_DEFS, isRepeat, occursOn, nextOccurrence, repeatLabel,
     NTH_DEFS, nthDate, nthInfo, nthRuleOf, nthRule, nthOnOrAfter, firstOcc, firstShown,
-    HOLIDAYS, isHoliday, isLeaveFor, shiftOf, baseOf, moveOccurrence, deleteOccurrence, askMoveScope, askDeleteScope,
+    HOLIDAYS, isHoliday, isLeaveFor, shiftOf, baseOf, moveOccurrence, deleteOccurrence, exAdd, askMoveScope, askDeleteScope,
     planItems, planData, planCell, planHTML, openPlan, focusOcc, PLAN_STYLE,
     mapGcalItem, fetchGcal,
     _setGcalEvents(list) { gcalEvents = list || []; }
