@@ -48,7 +48,7 @@
   /* 보고 제외(근태 · 개인 · 메모) 판정과 '보고 건' 묶기는 js/weekcase.js — 제외한 것은 '보고서에 넣지 않은 항목'에서 골라 넣을 수 있다 */
   const WC = window.SemisWeekCase;
   /* 임원 보고 중요도 낱말 — A 당국 · 사고 · 위반, B 의사결정 · 대외 기관, C 일반 업무 */
-  const IMP_A = /수검|감독|감사|국토부|국토교통부|항공청|\btsa\b|acc3|iosa|사고|위반|적발|위해물품|테러|비상(?!\s*연락)|재해|화재|침입|도난|분실|장애/i;
+  const IMP_A = /수검|감독|감사|국토부|국토교통부|항공청|\btsa\b|acc3|iosa|사고|위반|적발|위해물품|테러|비상(?!\s*연락)|재해|화재|침입|도난|분실|장애|고장|파손|훼손|(?:폐문|폐쇄|개폐|작동)\s*불(?:가|능|량)/i;
   const IMP_B = /협의회|간담회|위원회|회의|방문|개정|규정|계약|예산|품의|결재|공문|보고|훈련|설명회|협의|면담|인증|심사|평가|경찰|합동|세관|출입국|군부대|공항공사|국정원|국가정보원|소방서|우정|우편|안전보건공단|노동부|견학/i;
   const IMP_C = /점검|교육|설치|교체|도입|개선|구축|정비|시행|실시/i;
   /* 당국 · 대외 기관과의 만남 · 점검 */
@@ -261,7 +261,7 @@
   const mtc = new Map();
   function memoText(e) {
     const h = String(e && e.memoHtml || ""), plain = String(e && e.memo || "");
-    if (!h || !/<(?:p|div|br|tr|li|td)\b/i.test(h)) return plain;
+    if (!h || !/<(?:p|div|br|tr|li|td|a)\b/i.test(h)) return plain;
     if (mtc.has(h)) return mtc.get(h);
     const cell = (x) => clean(HT_DEC(x.replace(/<(?:br|\/?p|\/?div|\/?li)\b[^>]*>/gi, " ").replace(/<[^>]+>/g, "")));
     const t = h.replace(/\s+/g, " ").replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, " ")
@@ -279,7 +279,8 @@
       else out.push(l);
       brk = false;
     });
-    const r = out.join("\n") || plain;
+    /* 첨부 링크만 있는 메모 — 파일 이름은 근거 줄에 따로 적으므로 내용으로 쓰지 않는다 */
+    const r = out.join("\n") || (/<a\b/i.test(h) ? "" : plain);
     if (mtc.size > 400) mtc.clear();
     mtc.set(h, r);
     return r;
@@ -464,7 +465,7 @@
     String(html).replace(/<img\b[^>]*\bsrc\s*=\s*"([^"]+)"[^>]*>/gi, (m, s) => { const url = dec(s); if (FILE_RE.test(url)) out.imgs.push({ url, name: "" }); return m; });
     return out;
   }
-  const docName = (n) => clean(String(n || "").replace(/\.[A-Za-z0-9]{1,5}$/, "").replace(/^[a-z0-9]{12,24}_/, ""));
+  const docName = (n) => clean(String(n || "").replace(/\.[A-Za-z0-9]{1,5}$/, "").replace(/^[a-z0-9]{12,24}_/, "").replace(/^📎\s*/u, "").replace(/\s*[-–_]?\s*[\w.+-]+@[\w-]+(?:\.[\w-]+)+\s*$/, ""));
 
   /* ── 보완 자료 찾기 ── */
   function deskIdx() {
@@ -1145,6 +1146,17 @@
   }
   /* 고친 값의 꼭 넣기(1) · 빼기(-1) · 자동 선별(0) — 옛 c: "off" 는 빼기 */
   const selOf = (o) => (!isObj(o) ? 0 : o.sel === 1 || o.sel === -1 ? o.sel : o.c === "off" ? -1 : 0);
+  /* 고정 후 등록 — 기준일 고정 뒤에 새로 적었거나 이 기간으로 옮겨 온 일정 · 할 일. 보고서는 그대로 두고 '넣지 않은 항목'에 후보로만 보인다.
+     넣으면(+) 그때 내용을 고정 자료에 적어 둔다(setItem). 두 칸에 걸치면 전주 칸에만 */
+  function lateBases(wk, c, fx, hide) {
+    const keys = new Set(), ids = new Set();
+    COLS.forEach(cc => { const m = isObj(fx[cc.id]) ? fx[cc.id] : {}; Object.keys(m).forEach(k => { if (!isObj(m[k])) return; keys.add(k); arrOf(m[k].mem).forEach(x => keys.add(x.k)); arrOf(m[k].ids).forEach(x => ids.add(x)); }); });
+    const pick = (cc) => { const [a, b] = rangeOf(wk, cc); return autoItems(a, b, cc, hide).filter(x => /^(sched|task)$/.test(x.src) && x.c0 !== "off" && !x.rep && !keys.has(x.key) && !x.ids.some(i => ids.has(i))); };
+    const out = pick("prev");
+    const list = c === "prev" ? out : pick("cur").filter(x => !out.some(y => y.key === x.key));
+    list.forEach(b => { if (WC) trimBase(b); b.late = true; b.cont = false; });
+    return list;
+  }
   /* 칸의 모든 후보 = 자동 항목(+ 고친 값) + 직접 넣은 항목. 고정 자료(fix)가 있으면 원천 대신 그것으로 — opt.live 는 고정을 무시(다시 고정할 때) */
   function colView(wk, c, opt) {
     opt = opt || {};
@@ -1158,7 +1170,10 @@
     const hide = new Set(Object.keys(src.ov).filter(k => isObj(src.ov[k]) && (src.ov[k].sel === -1 || src.ov[k].c === "off")));
     /* pm = 지난 보고 계획에 있던 직접 항목(키 → 순서 · 그때 상태). 고정한 보고는 그때 적어 둔 것(fix.pm) */
     let autos, plan = null, pm = null;
-    if (fx && isObj(fx[c])) { autos = splitFixed(fixedBases(fx[c]), wk, c); if (c === "prev" && isObj(fx.pm)) pm = fx.pm; }
+    if (fx && isObj(fx[c])) {
+      autos = splitFixed(fixedBases(fx[c]), wk, c); if (c === "prev" && isObj(fx.pm)) pm = fx.pm;
+      if (!opt.depth && stageOf(wk) === "fix") autos = autos.concat(lateBases(wk, c, fx, hide));
+    }
     else {
       if (!opt.cases) opt.cases = {};
       if (!opt.cases[wk]) opt.cases[wk] = caseIndex(wk);
@@ -1231,6 +1246,7 @@
       it.figs = figsOf(it); it.figOn = it.figs.length > 0;
       if (it.sel === -1) it.out = it.auto && it.base.c0 === "off" ? it.base.why : "직접 뺌";
       else if (it.auto && it.base.c0 === "off" && it.sel !== 1 && !(it.plan && it.plan.pin)) { it.out = it.base.why; it.forced = false; }
+      else if (it.auto && it.base.late && it.sel !== 1) it.out = "고정 후 등록";
       /* 이어짐 — 전주 칸에서는 빼고(금주 칸에 실림), 금주 칸에서는 꼭 넣기처럼(중요도 낮음 · 근태는 제외).
          지난 보고에서 계획했던 일은 전주 칸에도 (진행)으로 남긴다 — 계획한 일이 어떻게 됐는지 빠짐없이 보이게 */
       if (it.carry && v.c === "prev") {
@@ -1353,6 +1369,8 @@
         /* 합친 항목째 고친 것 — 이 열쇠가 계속 그 건의 대표 */
         if (arrOf(b.mem).length > 1) o.g = 1;
         col.ov[key] = o;
+        /* 고정 후 등록한 일정을 넣으면 지금 내용을 고정 자료에 적는다 — 그 뒤 일정이 바뀌어도 보고서는 그대로 */
+        if (b.late && o.sel === 1) { const fx = fixOf(wk); if (fx) { if (!isObj(fx[c])) fx[c] = {}; fx[c][key] = packBase(b, false); } }
       } else {
         let m = col.add.find(x => x && x.id === it.id);
         if (!m && it.virt) { m = { id: it.id, c: it.c, t: it.t, d: it.d }; if (it.img && it.img.length) m.img = clone(it.img); if (isObj(it.vzRaw)) m.viz = clone(it.vzRaw); col.add.push(m); }
@@ -2504,7 +2522,7 @@
   }
   /* 보고서에 넣지 않은 항목 — 분야(색) · 사유로 묶어 정렬, 검색 · 분야 · 사유 거르기(화면에서 바로, 다시 그려도 유지) */
   const OFF_CAT = [{ id: "saf", label: "안전", tone: "green" }, { id: "sec", label: "보안", tone: "blue" }, { id: "etc", label: "기타", tone: "gray" }, { id: "off", label: "보고 제외", tone: "amber" }];
-  const OFF_WHY = [{ id: "max", label: "칸 수 초과", re: /칸마다|계획 외/ }, { id: "page", label: "1장 분량", re: /1장/ }, { id: "low", label: "중요도 낮음", re: /중요도/ },
+  const OFF_WHY = [{ id: "late", label: "고정 후 등록", re: /고정 후/ }, { id: "max", label: "칸 수 초과", re: /칸마다|계획 외/ }, { id: "page", label: "1장 분량", re: /1장/ }, { id: "low", label: "중요도 낮음", re: /중요도/ },
     { id: "carry", label: "금주로 이어짐", re: /이어짐/ }, { id: "man", label: "직접 뺌", re: /직접/ }, { id: "leave", label: "근태 · 개인 · 메모", re: /근태|개인|메모/ }, { id: "etc", label: "그 밖", re: /./ }];
   const offF = { q: "", cat: "", why: "" };
   const offCat = (it) => (it.auto && it.base && it.base.c0 === "off" ? "off" : okSec(it.c) ? it.c : "etc");
@@ -2560,7 +2578,7 @@
     const pw = addDays(nw, -7), wait = scr === "rep" && wk === nw && !locked(pw) && today <= dueOf(pw);
     const fx = r && isObj(r.fix) ? r.fix : null;
     const stg = st === "done" ? `<span class="wk-stg wk-stg-done" data-hint="보고가 끝나 잠긴 보고서 — 내용은 바뀌지 않고 엑셀은 자료실에 보관됩니다">${icon("lock", 13)}<span>보고 끝${r && r.done ? " · " + stamp(r.done).slice(0, 5) + " 마감" : ""}</span></span>`
-      : st === "fix" ? `<span class="wk-stg wk-stg-fix" data-hint="기준일 자료로 고정 — 일정 · 기록이 바뀌어도 보고서는 그대로입니다. 문구는 보고일까지 고칠 수 있습니다">${icon("pin", 13)}<span>기준일 고정${fx && fx.at ? " · " + stamp(fx.at) : ""}</span></span>`
+      : st === "fix" ? `<span class="wk-stg wk-stg-fix" data-hint="기준일 자료로 고정 — 일정 · 기록이 바뀌어도 보고서는 그대로입니다. 문구는 보고일까지 고칠 수 있고, 고정 후 등록한 일정은 '보고서에 넣지 않은 항목'에서 넣습니다">${icon("pin", 13)}<span>기준일 고정${fx && fx.at ? " · " + stamp(fx.at) : ""}</span></span>`
       : `<span class="wk-stg" data-hint="기준일(${esc(mdwDot(basisOf(wk)))})이 지나면 그때 자료로 고정됩니다">작성 중</span>`;
     const seg = `<div class="seg wk-scr" role="group" aria-label="보기">${[["rep", "보고서"], ["shelf", "자료실"]].map(([k, lb]) => `<button type="button" class="seg-btn" data-wkscr="${k}" aria-pressed="${k === scr}">${lb}</button>`).join("")}</div>`;
     if (scr === "shelf") return `<div class="wk-bar">${seg}</div>`;

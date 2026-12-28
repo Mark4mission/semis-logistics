@@ -14567,6 +14567,54 @@ function makeServer(opts = {}) {
       ok(/docs-ssi/.test(read("js/weekly.js")) && /SSI_RE\.test\(t\)/.test(read("js/weekly.js")), "민감보안정보 첨부 제외");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
+
+    t("WK33 장소만 같은 일은 묶지 않음(Mark 12-28 — 셔터 폐문 불가 건이 화물터미널 견학에 합쳐져 사라짐): 화물터미널 · 청사 · 창고는 주제가 아님 · 시설 고장은 앞순위 · 첨부만 적은 메모는 내용으로 쓰지 않음", () => {
+      const e = csEnv(); const W = e.w.SemisWeekly, D = e.S.data, C = e.w.SemisWeekCase;
+      const F = "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/public/semis-logi-files/schedules/abc_1.pdf";
+      const A = (n) => "<a class=\"nb-file\" href=\"" + F + "\">📎 " + n + "</a>&nbsp;";
+      D.schedules = [
+        { id: "g1", title: "화물터미널 A/S 12번 셔터 폐문 불가 보안 조치", start: "2026-11-27", end: "2026-11-30", allDay: true, done: true, color: "brown", memo: "📎 셔터중간메일 - someone@example.com.pdf 📎 셔터최종메일 - someone@example.com.pdf", memoHtml: A("셔터중간메일 - someone@example.com.pdf") + A("셔터최종메일 - someone@example.com.pdf") },
+        { id: "g2", title: "ICN 화물터미널 견학(ABC·DEFG)", start: "2026-12-02", end: "2026-12-02", allDay: true, color: "gray" },
+        { id: "g3", title: "화물터미널 B동 특별보안검색료 인상 검토", start: "2026-12-07", end: "2026-12-11", allDay: true, color: "blue" }];
+      const p = W.report(WK).prev.items, sh = p.find(x => /셔터/.test(x.t)), vs = p.find(x => /견학/.test(x.t));
+      ok(sh && vs && sh !== vs && !/셔터/.test(vs.d) && !/검색료/.test(vs.d), p.map(x => x.t + " / " + x.d).join(" | "));
+      ok(sh.inc && sh.score >= 25 && sh.score > vs.score, "앞순위 " + sh.score + " · " + vs.score);
+      ok(!/@|📎/.test(sh.d) && !/주요 내용/.test(sh.d) && /□ \(근거\): 셔터중간메일/.test(sh.d), sh.d);
+      eq(W.memoText({ memo: "본문 📎 가.pdf", memoHtml: "본문 " + A("가.pdf") }), "본문", "글과 첨부가 함께면 글만");
+      const T = (x) => C.topic(x), sm = (a, b) => C.same(T(a), T(b));
+      eq([sm("화물청사 창고 정리", "화물청사 방역"), sm("제2여객터미널 방문", "여객터미널 주차장 공사"), sm("수입동 사무실 이전", "수출동 사무실 도색")].join(""), "000", "장소만 같음");
+      ok(sm("12번 셔터 폐문 불가 보안 조치", "12번 셔터 폐문 불가 수리 완료 보고") > 0, "같은 시설의 후속 일정은 한 건");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    await ta("WK34 고정 후 등록(Mark 12-28): 기준일 고정 뒤에 적은 일정은 보고서를 바꾸지 않고 '넣지 않은 항목'에 후보로 · 넣으면 그때 내용으로 고정 · 근태 · 반복 · 이미 실린 일정은 후보 아님 · 되돌리기 · 마감 뒤에는 없음", async () => {
+      const e = csEnv(); const W = e.w.SemisWeekly, D = e.S.data;
+      D.schedules = CS_SCH(); W.setToday("2026-12-07");
+      ok(await W.fixWeek(WK, { quick: true }), "고정");
+      const inc = () => JSON.stringify(["prev", "cur"].map(c => W.report(WK)[c].items.filter(x => x.inc).map(x => [x.key, x.t, x.d, x.st])));
+      const b0 = inc(), n0 = W.report(WK).prev.items.length;
+      eq(W.report(WK).prev.items.concat(W.report(WK).cur.items).filter(x => x.out === "고정 후 등록").length, 0, "바뀐 것이 없으면 후보도 없음");
+      D.schedules.push({ id: "lt1", title: "3번 출입문 파손 보안 조치", start: "2026-12-04", end: "2026-12-07", allDay: true, done: true, color: "brown" },
+        { id: "lt2", title: "가나다 파트장 연차", start: "2026-12-03", end: "2026-12-03", allDay: true, color: "yellow" },
+        { id: "lt3", title: "일일 순찰 기록", start: "2026-12-01", end: "2026-12-01", allDay: true, color: "blue", repeat: { freq: "daily", until: "2026-12-11" } });
+      D.schedules[0].end = "2026-12-08";
+      const lt = (c) => W.report(WK)[c].items.filter(x => x.out === "고정 후 등록");
+      eq(lt("prev").map(x => x.t).join("|") + "/" + lt("cur").length, "3번 출입문 파손 보안 조치/0", "새 일정만 · 전주 칸에만");
+      eq(inc(), b0, "보고서는 그대로");
+      const k = lt("prev")[0].key;
+      const wb = JSON.stringify(D.weeklyReports[WK]);
+      W.setItem(WK, "prev", k, { sel: 1 });
+      const it = () => W.report(WK).prev.items.find(x => x.key === k);
+      ok(it().inc && D.weeklyReports[WK].fix.prev[k] && W.report(WK).prev.items.length === n0 + 1, "넣기");
+      D.schedules.find(x => x.id === "lt1").title = "바뀐 이름"; D.schedules.find(x => x.id === "lt1").end = "2026-12-05";
+      ok(it().inc && it().t === "3번 출입문 파손 보안 조치" && /12월 7일/.test(it().d), "넣은 뒤 일정이 바뀌어도 그대로 — " + (it() || {}).d);
+      eq(lt("prev").length, 0, "이미 넣은 일정(id)은 이름이 바뀌어도 후보로 다시 나오지 않음");
+      W.setItem(WK, "prev", k, { sel: -1 }); eq(it().out, "직접 뺌");
+      D.weeklyReports[WK] = JSON.parse(wb); eq(lt("prev").length, 1, "되돌리기");
+      D.weeklyReports[WK].done = "2026-12-10T00:00:00Z";
+      eq(lt("prev").length, 0, "마감한 보고에는 후보 없음");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
   }
 
   /* ══════════ [DK] v1.47 메인 데스크 (문서 접수 · AI 판독 · 확인 후 반영) ══════════ */
