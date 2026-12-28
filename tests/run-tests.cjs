@@ -14823,6 +14823,72 @@ function makeServer(opts = {}) {
       r.undo(); eq(Object.keys(D.weeklyReports).length, 0);
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
+
+    await ta("WK41 사진 여러 장(Mark 12-29 — 한 번에 하나씩만 됨): 파일 창에서 여러 장 · 고른 순서 · 6장까지(넘친 수 안내) · 일부 실패 · 붙여넣기 · 창을 닫으면 다른 항목에 섞이지 않음 · 저장 · 한 장 맞춤에서 직접 고른 사진은 남김", async () => {
+      const e = mvEnv(); const W = e.w.SemisWeekly, D = e.S.data;
+      const ups = []; let fail = "", gate = null;
+      e.w.SemisSync.uploadFile = async (f) => { if (gate) await gate; if (f.name === fail) throw new Error("x"); ups.push(f.name); return { url: PUB + "weekly/" + f.name, name: f.name, size: 10 }; };
+      go(e, "weekly");
+      const k1 = K(e, "소화기 배치 점검"), F = (n, type) => new e.w.File([new Uint8Array([1])], n, { type: type || "image/png" });
+      const pick = (list) => { const i = q(e, "#wk-ffile"); Object.defineProperty(i, "files", { value: list, configurable: true }); i.dispatchEvent(new e.w.Event("change")); };
+      const cur = () => qa(e, "#wk-fpics .wk-pic:not(.is-cand)").length, last = () => (qa(e, "#toast-wrap .toast").pop() || {}).textContent || "";
+      const idle = async () => { for (let i = 0; i < 80; i++) { await tick(3); if (!/올리는 중/.test(q(e, "#wk-fpics").textContent)) return; } };
+      W.editForm("prev", k1);
+      ok(q(e, "#wk-ffile").multiple, "여러 장 고르기");
+      fail = "b.png"; pick([F("a.png"), F("b.png"), F("메모.txt", "text/plain"), F("c.png")]);
+      ok(/올리는 중… 1\/3/.test(q(e, "#wk-fpics").textContent), q(e, "#wk-fpics").textContent);
+      await idle(); eq(cur() + "|" + ups.join(), "2|a.png,c.png", "그림 파일만 · 실패한 것만 빠짐"); ok(/사진 1장을 올리지 못했습니다/.test(last()), last());
+      fail = ""; pick(["d", "e", "f", "g", "h", "i"].map(x => F(x + ".png"))); await idle();
+      eq(cur() + "|" + !!q(e, "#wk-fup"), "6|false", "6장까지"); ok(/6장까지 넣을 수 있어 2장은 뺐습니다/.test(last()), last());
+      clickOk(e);
+      eq(D.weeklyReports[WK].prev.ov[k1].img.map(x => x.url.split("/").pop()).join(), "a.png,c.png,d.png,e.png,f.png,g.png", "고른 순서대로 저장");
+      eq(qa(e, `.wk-it[data-wki="prev|${k1}"] .wk-fg img`).length + "|" + !!q(e, `.wk-it[data-wki="prev|${k1}"] .wk-figs.wk-fn3`), "6|true", "보고서");
+      /* 올리는 중에 창을 닫고 다른 항목을 열면 — 그 항목에 들어가지 않고 남은 사진도 올리지 않는다 */
+      const k2 = K(e, "출입증 발급 대장 정비"), n0 = ups.length; let open; gate = new Promise(r => { open = r; });
+      W.editForm("prev", k2); pick([F("x.png"), F("y.png")]); await tick(3);
+      e.S.closeModal(); W.editForm("cur", k2); open(); gate = null; await tick(30);
+      eq(cur() + "|" + (ups.length - n0), "0|1", "다른 창에 섞이지 않음");
+      const pe = new e.w.Event("paste", { bubbles: true, cancelable: true }); pe.clipboardData = { files: [F("p.png"), F("q.png")] }; q(e, "#wk-fd").dispatchEvent(pe); await idle();
+      eq(cur(), 2, "붙여넣기도 여러 장"); clickOk(e);
+      /* 한 장 맞춤 — 직접 고른 사진은 분량이 넘쳐도 그림만 빠지지 않는다 */
+      D.schedules = Array.from({ length: 5 }, (_, i) => ({ id: "z" + i, title: ["소화기 배치", "울타리 보수", "차량 도색", "금고 교체", "조명 설치"][i] + " 계획", start: "2026-12-08", end: "2026-12-08", allDay: true, color: "blue" }));
+      D.weeklyReports = {};
+      const im = (n) => Array.from({ length: n }, (_, i) => ({ url: PUB + "weekly/z" + i + ".jpg", name: "z" }));
+      W.report(WK).cur.items.filter(x => x.inc).forEach(x => W.setItem(WK, "cur", x.key, { img: im(6), sel: 0 }));
+      const rep = W.report(WK); ok(rep.rows.length <= W.PAGE_ROWS, "한 장 " + rep.rows.length);
+      ok(rep.cur.items.filter(x => x.inc).length >= 2 && rep.cur.items.filter(x => x.inc).every(x => x.figOn), "실린 항목의 사진은 모두 보임");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("WK42 사진 여러 장 배치: 1 · 2장 = 전과 같음 · 3 · 4장 = 한 줄 6행 · 5 · 6장 = 석 장씩 두 줄(5행씩) · 표는 아래 줄 · 엑셀에서 칸을 넘지 않음 · 인쇄 같은 줄 나눔", () => {
+      const e = mvEnv(); const W = e.w.SemisWeekly, k1 = K(e, "소화기 배치 점검");
+      const im = (n) => Array.from({ length: n }, (_, i) => ({ url: PUB + "weekly/z" + i + ".jpg", name: "z" + i }));
+      const vz = { k: "split", title: "표", rows: [{ label: "가", v: 1 }, { label: "나", v: 2 }] };
+      const it = () => W.report(WK).prev.items.find(x => x.key === k1);
+      const set = (n, z) => W.setItem(WK, "prev", k1, { img: im(n), viz: z || false, sel: 1 });
+      eq([1, 2, 3, 4, 5, 6].map(n => { set(n); return W.figBands(it()).map(b => b.figs.length + "x" + b.rows).join("+"); }).join(" "), "1x6 2x6 3x6 4x6 3x5+2x5 3x5+3x5");
+      set(2, vz); eq(W.figBands(it()).map(b => b.figs.length + "x" + b.rows).join("+"), "3x6", "2장 + 표 = 전과 같음");
+      set(4, vz); eq(W.figBands(it()).map(b => b.figs.length).join("+"), "4+1"); eq(W.figRows(it()), 6 + W.figBands(it())[1].rows);
+      set(7); eq(it().img.length, 6, "6장까지");
+      for (const [n, z] of [[3], [4], [5], [6], [6, vz]]) for (const a of [1.6, 4 / 3, 0.75]) {
+        set(n, z); const rep = W.report(WK), media = new Map();
+        rep.prev.items.find(x => x.key === k1).figs.forEach((f, j) => media.set(f, { data: new Uint8Array([j]), ext: "jpeg", w: f.k === "viz" ? W.vizDims(f.viz).w : Math.round(144 * a), h: f.k === "viz" ? W.vizDims(f.viz).h : 144 }));
+        const dr = W.bookParts(rep, media).find(p => p.name === "xl/drawings/drawing1.xml").text;
+        const r0 = rep.rows.findIndex(r => r.k === "body" && r.l && r.l.k === "fig" && r.l.it.key === k1), PX = 9525;
+        const an = Array.from(dr.matchAll(/<xdr:col>(\d+)<\/xdr:col><xdr:colOff>(\d+)<\/xdr:colOff><xdr:row>(\d+)<\/xdr:row><xdr:rowOff>(\d+)<\/xdr:rowOff><\/xdr:from><xdr:ext cx="(\d+)" cy="(\d+)"/g)).map(m => m.slice(1).map(Number));
+        eq(an.length, n + (z ? 1 : 0));
+        const left = (c, o) => W.KF_COLS.slice(0, c).reduce((x, v) => x + Math.round(v * 8), 0) + o / PX, end = W.KF_COLS.slice(0, 16).reduce((x, v) => x + Math.round(v * 8), 0), last = r0 + W.figRows(rep.prev.items.find(x => x.key === k1));
+        an.forEach((x, i) => {
+          ok(left(x[0], x[1]) + x[4] / PX <= end, n + "장 " + a + " — 칸 안 " + i);
+          ok(x[2] * 24 + (x[3] + x[5]) / PX <= last * 24, n + "장 " + a + " — 띠 안 " + i);
+          an.slice(i + 1).forEach(y => { if (y[2] === x[2]) ok(left(y[0], y[1]) >= left(x[0], x[1]) + x[4] / PX, "겹치지 않음"); });
+          if (!z || i < n) ok(Math.abs(x[4] / x[5] - a) < 0.05, "가로세로 비율 그대로");
+        });
+        eq(new Set(an.map(x => x[2])).size, (n > 4 ? 2 : 1) + (z ? 1 : 0), "줄 수");
+      }
+      set(4); ok(/class="figs fn4"/.test(W.reportHTML(WK))); set(6); ok(/class="figs fn3"/.test(W.reportHTML(WK))); set(2); ok(/class="figs"/.test(W.reportHTML(WK)), "인쇄");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
   }
 
   /* ══════════ [DK] v1.47 메인 데스크 (문서 접수 · AI 판독 · 확인 후 반영) ══════════ */

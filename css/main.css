@@ -7897,6 +7897,12 @@ body.wk-dragging, body.wk-dragging * { cursor: grabbing !important; user-select:
 .wk-fg img { display: block; height: 120px; width: auto; max-width: 190px; object-fit: cover; border: 1px solid var(--line); border-radius: 3px; background: var(--surface-2); }
 .wk-fg figcaption { color: var(--text-3); font-size: max(var(--fs-min), .78rem); line-height: 1.2; }
 .wk-fv svg { display: block; width: auto; height: auto; max-width: 100%; }
+/* 사진 3장부터 — 엑셀과 같은 줄 나눔(3 · 4장 한 줄, 5 · 6장 석 장씩 두 줄 · 표는 아래 줄) */
+.wk-fn3 .wk-fg { max-width: calc((100% - 16px) / 3); }
+.wk-fn4 .wk-fg { max-width: calc((100% - 24px) / 4); }
+.wk-fn3 .wk-fg img, .wk-fn4 .wk-fg img { height: auto; max-width: 100%; max-height: 120px; }
+.wk-fn3 .wk-fv, .wk-fn4 .wk-fv { flex: 0 0 100%; max-width: 100%; align-items: flex-start; }
+@media screen and (max-width: 767px) { .wk-fn4 .wk-fg:not(.wk-fv) { max-width: calc((100% - 8px) / 2); } }
 /* 보고 주기(v1.130) — 보고서/자료실 전환 · 기준일 · 단계 표시 · 자료실(게시판형 목록) */
 .wk-scr { flex: none; }
 .wk-basis { color: var(--text-2); font-size: max(var(--fs-min), .86rem); white-space: nowrap; }
