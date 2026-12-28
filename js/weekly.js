@@ -1421,6 +1421,183 @@
     return "del";
   }
 
+  /* ── 칸 옮기기 — 전주 ↔ 금주 (Mark 2026-12-28) ──
+     항목을 반대 칸으로 옮기거나 복사하면서 새 기간을 정한다. 기간은 원래 일정 · 할 일에도 그대로 반영한다(이동 = 그 일정의 날짜를 바꿈, 복사 = 새 일정).
+     · 원래 일정이 없는 항목(직접 넣은 항목 · 점검 기한 · 교육 · 안전점검)은 보고서에서만 — 직접 넣은 항목이라도 제목이 같은 일정이 그 칸에 있으면 그 일정을 함께.
+     · 고정한 보고는 고정 자료(fix)에서도 그 항목만 옮긴다. 지난 보고의 계획이던 항목은 전주 칸에 '(연기)'로 남는다(계획 → 실적 규칙).
+     · 되돌리기 = 바뀐 일정 · 할 일과 그 주 보고 기록을 함께 */
+  const otherCol = (c) => (c === "prev" ? "cur" : "prev");
+  const WHEN_L = /^(\s*□\s*\((?:일시|기간|기한)\)\s*[:：]\s*)(.*)$/m;
+  const DAY_X = "(?:\\s*\\([일월화수목금토]\\))?";
+  const SPAN_X = new RegExp("(?:(\\d{4})년\\s*)?(\\d{1,2})월\\s*(\\d{1,2})일" + DAY_X + "(?:\\s*[~∼–-]\\s*(?:(\\d{4})년\\s*)?(?:(\\d{1,2})월\\s*)?(\\d{1,2})일" + DAY_X + ")?");
+  const spanText = (s, e) => (e && e !== s ? mdw(s) + " ~ " + mdw(e) : mdw(s));
+  /* 세부 내용의 일시 줄에서 기간 읽기 — 연도가 없으면 그 보고 주에서 가장 가까운 해 */
+  function whenIn(d, w) {
+    const l = WHEN_L.exec(String(d || "")), m = l && SPAN_X.exec(l[2]);
+    if (!m) return null;
+    const iso = (y, mo, dd) => { const x = y + "-" + pad(mo) + "-" + pad(dd); return isISO(x) && isoOf(dayNo(x)) === x ? x : ""; };
+    const near = (mo, dd) => [-1, 0, 1].map(k => iso(Number(w.slice(0, 4)) + k, mo, dd)).filter(Boolean).sort((a, b) => Math.abs(dayNo(a) - dayNo(w)) - Math.abs(dayNo(b) - dayNo(w)))[0] || "";
+    const s = m[1] ? iso(m[1], m[2], m[3]) : near(m[2], m[3]);
+    if (!s) return null;
+    if (!m[6]) return { s, e: s };
+    const mo = m[5] || m[2];
+    let e = iso(m[4] || s.slice(0, 4), mo, m[6]);
+    if (e && e < s && !m[4]) e = iso(Number(s.slice(0, 4)) + 1, mo, m[6]);
+    return { s, e: e && e >= s ? e : s };
+  }
+  /* 일시 줄의 기간만 바꾼다 — 시각 · 덧붙인 말은 그대로, 날짜가 여럿이면 통째로 */
+  const whenSwap = (d, s, e) => String(d || "").replace(WHEN_L, (all, hd, v) => {
+    const m = SPAN_X.exec(v);
+    if (!m) return all;
+    const rest = v.slice(m.index + m[0].length);
+    return hd + (/\d{1,2}일/.test(rest) ? spanText(s, e) : v.slice(0, m.index) + spanText(s, e) + rest);
+  });
+  /* 그 항목의 원래 일정 · 할 일. 한 주에 여러 번 되풀이되는 일정은 날짜 하나로 옮길 수 없어 보고서에서만 다룬다 */
+  function mvOrigins(w, c, it) {
+    const b = it.base, out = [];
+    if (b && (b.gone || b.key === "g:spb")) return out;
+    const mem = b ? arrOf(b.mem).map(m => m.k) : [], keys = mem.length ? mem : [b ? it.key : "a:" + tkey(it.t)];
+    if (!SeMIS.mayWrite || SeMIS.mayWrite("schedules", true)) {
+      const [from, to] = rangeOf(w, c), ids = new Set(b ? arrOf(b.ids) : []);
+      const evs = arrOf(D().schedules), os = occs(from, to).filter(o => !o.e.spb && o.e.id && (keys.indexOf("a:" + tkey(o.e.title)) >= 0 || ids.has(String(o.e.id))));
+      /* 고정한 뒤 다른 주로 옮긴 일정 — id 로 찾는다 */
+      evs.forEach(e => { if (e && e.id && ids.has(String(e.id)) && !os.some(o => o.e === e) && !e.spb && isISO(e.start) && !CAL().isRepeat(e)) os.push({ e, s: e.start, en: isISO(e.end) && e.end >= e.start ? e.end : e.start, dn: !!e.done, rep: false }); });
+      os.filter(o => !o.rep || os.filter(x => x.e === o.e).length === 1)
+        .forEach(o => out.push({ type: "sched", id: String(o.e.id), k: "a:" + tkey(o.e.title), t: clean(o.e.title), s: o.s, e: o.en, rep: o.rep, dn: o.dn, roll: !!(o.e.autoDefer || o.e.autoExtend) }));
+    }
+    const T = window.SemisTasks;
+    if (T && T.canEdit && T.canEdit()) T.list().forEach(t => { if (t && isISO(t.due) && keys.indexOf("t:" + t.id) >= 0) out.push({ type: "task", id: t.id, k: "t:" + t.id, t: clean(t.t), s: t.due, e: t.due, rep: false, dn: !!t.done }); });
+    return out.sort((x, y) => x.s.localeCompare(y.s) || x.t.localeCompare(y.t, "ko"));
+  }
+  /* 새 기간 제시 — 옆 주의 같은 요일부터 같은 날수. 이미 두 칸에 걸친 일정은 옮겨 갈 칸에 드는 쪽만 */
+  function mvPropose(w, c, s, e) {
+    const [f2, t2] = rangeOf(w, otherCol(c)), dur = dayNo(e) - dayNo(s);
+    if (s <= t2 && e >= f2) return c === "prev" ? { s: s < f2 ? f2 : s, e } : { s, e: e > t2 ? t2 : e };
+    let ns = addDays(f2, dowOf(s));
+    if (c === "cur" && addDays(ns, dur) > t2) ns = addDays(t2, -dur);
+    return { s: ns, e: addDays(ns, dur) };
+  }
+  /* 창에 보일 것 — 원래 일정마다 지금 기간 · 제시 기간. 원래 일정이 없으면 세부 내용의 일시 줄로(없으면 빈칸) */
+  function mvPlan(w, c, key) {
+    const it = findItem(colView(w, c), key);
+    if (!it) return null;
+    const org = mvOrigins(w, c, it), now = org.length ? null : whenIn(it.d, w);
+    const rows = org.length ? org.map(o => Object.assign({}, o, { to: mvPropose(w, c, o.s, o.e) })) : [{ type: "text", t: clean(it.t), s: now ? now.s : "", e: now ? now.e : "", to: now ? mvPropose(w, c, now.s, now.e) : { s: "", e: "" } }];
+    const [from, to] = rangeOf(w, c), ks = new Set(org.map(o => o.k)), mem = it.base ? arrOf(it.base.mem) : [];
+    return { it, c, c2: otherCol(c), org: org.length, rows, left: org.length > 0 && mem.some(m => !ks.has(m.k)),
+      multi: !org.length && occs(from, to).some(o => o.rep && "a:" + tkey(o.e.title) === (it.base ? it.key : "a:" + tkey(it.t))) };
+  }
+  const mvIn = (w, c2, p) => { const [f, t] = rangeOf(w, c2); return isISO(p.s) && isISO(p.e) && p.s <= p.e && p.s <= t && p.e >= f; };
+  /* per = 줄마다 { s, e } · null(그 일정은 그대로). 돌려줌 = { undo } · 옮길 수 없으면 null */
+  function moveItem(w, c, key, opt) {
+    if (locked(w)) return null;
+    const pl = mvPlan(w, c, key);
+    if (!pl) return null;
+    const { it, c2, rows } = pl, b = it.base, copy = opt.mode === "copy", today = todayISO(), T = window.SemisTasks, C = CAL();
+    const per = rows.map((r, i) => { const p = opt.per ? opt.per[i] : r.to; return p && (p.s || p.e || pl.org) ? { s: p.s, e: r.type === "task" ? p.s : p.e || p.s } : null; });
+    if (per.some(p => p && !mvIn(w, c2, p)) || (pl.org && !per.some(Boolean))) return null;
+    const before = clone(recOf(w)), snaps = [], moved = [];
+    const nid = () => "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    if (pl.org) rows.forEach((r, i) => {
+      const p = per[i];
+      if (!p) return;
+      const open = c2 === "cur" && p.e >= today;   // 앞으로 할 일이 되면 완료 표시를 푼다
+      if (r.type === "task") {
+        const t = T.list().find(x => x.id === r.id), now = new Date().toISOString();
+        if (!t) return;
+        if (copy) {
+          const f = clone(t); delete f.notes;
+          const n = T.make(Object.assign(f, { due: p.s }), t.src);
+          D()[T.KEY].push(n); snaps.push({ k: T.KEY, id: n.id, rec: null }); moved.push({ k: "t:" + n.id, p });
+        } else {
+          snaps.push({ k: T.KEY, id: t.id, rec: clone(t) });
+          t.due = p.s; t.upAt = now; t.upBy = T.me();
+          if (open && t.done) Object.assign(t, { done: false, doneAt: "", doneBy: "" });
+          moved.push({ k: r.k, p });
+        }
+        return;
+      }
+      const e = D().schedules.find(x => x && String(x.id) === r.id);
+      if (!e) return;
+      if (copy || r.rep) {
+        const n = Object.assign(clone(e), { id: nid(), start: p.s, end: p.e, repeat: { freq: "none", until: "" }, done: !copy && r.dn && !open, doneFrom: "", doneDates: [], undoneDates: [] });
+        delete n.gcalId; delete n.src;
+        if (c2 === "prev") { n.autoDefer = false; n.autoExtend = false; }
+        if (!copy) { snaps.push({ k: "schedules", id: e.id, rec: clone(e) }); C.exAdd(e, r.s); }
+        D().schedules.push(n); snaps.push({ k: "schedules", id: n.id, rec: null });
+      } else {
+        snaps.push({ k: "schedules", id: e.id, rec: clone(e) });
+        e.start = p.s; e.end = p.e;
+        if (open && e.done) e.done = false;
+        /* 자동 미룸 · 자동 연장 일정을 지난 주로 옮기면 다시 오늘로 밀리지 않게 완료로 */
+        else if (c2 === "prev" && r.roll && p.e < today) e.done = true;
+        C.backSyncInsp(e);
+      }
+      moved.push({ k: r.k, p });
+    });
+    mvRecord(w, c, c2, it, { copy, moved, per: per[0], part: pl.left || (pl.org > 0 && per.some(p => !p)), stay: rows.filter((r, i) => r.k && !per[i]).map(r => r.k) });
+    SeMIS.save();
+    return { undo() {
+      snaps.slice().reverse().forEach(s => {
+        const L = D()[s.k], i = L.findIndex(x => x && x.id === s.id);
+        if (!s.rec) { if (i >= 0) L.splice(i, 1); return; }
+        if (i >= 0) L[i] = s.rec; else L.push(s.rec);
+        if (s.k === "schedules") C.backSyncInsp(s.rec);
+      });
+      if (!isObj(D()[KEY])) D()[KEY] = {};
+      if (before) D()[KEY][w] = before; else Reflect.deleteProperty(D()[KEY], w);
+      SeMIS.save();
+    } };
+  }
+  /* 보고 기록 쪽 — 옮겨 간 칸에 싣고(꼭 넣기), 이동이면 원래 칸에서 뺀다 */
+  function mvRecord(w, c, c2, it, x) {
+    const b = it.base, ks = new Set(x.moved.map(m => m.k)), hit = (y) => y.auto && (ks.has(y.key) || arrOf(y.base.mem).some(m => ks.has(m.k)));
+    const span = x.moved.length ? { s: x.moved.map(m => m.p.s).sort()[0], e: x.moved.map(m => m.p.e).sort().pop() } : x.per;
+    const d2 = span ? whenSwap(it.d, span.s, span.e) : it.d, fx = fixOf(w);
+    const vz = it.vzRaw === false || (isObj(it.vzRaw) && it.vzRaw.k !== "span") ? it.vzRaw : undefined;
+    if (!it.auto || !x.moved.length) {
+      const old = whenIn(it.d, w), pics = it.img != null ? it.img : b ? autoPics(b, !!it.viz) : [];
+      addItem(w, c2, { c: it.c, t: it.t, d: d2, img: pics, viz: vz || (it.viz && it.viz.k !== "span" ? it.viz : null) });
+      /* 같은 이름의 일정은 직접 넣은 항목이 대신한다 — 두 번 실리지 않게 */
+      if (ks.size) { const y = colView(w, c2).items.find(hit); if (y && !y.base.late && [y.key].concat(arrOf(y.base.mem).map(m => m.k)).every(k => ks.has(k))) setItem(w, c2, y.key, { sel: -1 }); }
+      if (x.copy) return;
+      if (it.plan) setItem(w, c, it.key, Object.assign({ s: "post" }, old && span ? { d: "□ (계획): " + spanText(old.s, old.e) + "\n□ (변경): " + spanText(span.s, span.e) + "로 연기" } : {}));
+      else if (it.auto) setItem(w, c, it.key, { sel: -1 });
+      else mutate(w, c, col => { col.add = col.add.filter(m => !(m && m.id === it.id)); });
+      return;
+    }
+    if (fx) {
+      const [f2, t2] = rangeOf(w, c2), subs = autoItems(f2, t2, c2).filter(y => ks.has(y.key));
+      subs.forEach(y => { if (WC) trimBase(y); const m = x.moved.find(z => z.k === y.key); y.dt = [m.p.s, m.p.e]; y.cont = false; });
+      const cx = Object.assign({ t: it.t, own: true, lat: "", lead: it.key }, b.cx, { ls: span ? dayNo(span.s) : 0, le: span ? dayNo(span.e) : 0 });
+      ["past", "next", "moved"].forEach(k => delete cx[k]);
+      const nb = subs.length > 1 ? mergeBases(subs, cx, c2, "") : subs[0];
+      if (nb) { if (!isObj(fx[c2])) fx[c2] = {}; fx[c2][nb.key] = packBase(nb, false); }
+      if (!x.copy && isObj(fx[c]) && fx[c][it.key]) {
+        const rest = arrOf(b.sub).filter(y => !ks.has(y.key)).map(y => Object.assign(newBase(y.key, y.src || "sched"), clone(y)));
+        /* 이름이 같은 일정 가운데 하나만 옮겼으면 남은 쪽은 지금 자료로 */
+        const stay = x.stay.filter(k => ks.has(k));
+        if (stay.length) autoItems(...rangeOf(w, c), c).filter(y => stay.indexOf(y.key) >= 0).forEach(y => { if (WC) trimBase(y); rest.push(y); });
+        delete fx[c][it.key];
+        if (rest.length) { const rb = rest.length > 1 || b.cx ? mergeBases(rest, Object.assign({ t: it.t, own: true, lat: "", lead: rest[0].key }, b.cx), c, rest.some(y => y.key === it.key) ? it.key : "") : rest[0]; if (b.plan) rb.plan = clone(b.plan); fx[c][rb.key] = packBase(rb, false); }
+        else if (b.plan) { const sb = stubOf({ key: it.key, src: b.src, c: it.c, t: it.t, when: b.when, ids: arrOf(b.ids) }, ...rangeOf(w, c)); sb.plan = clone(b.plan); fx[c][it.key] = packBase(sb, false); }
+      }
+    }
+    if (!x.copy && !x.part) mutate(w, c, col => { delete col.ov[it.key]; });
+    const y = colView(w, c2).items.find(hit);
+    if (!y) return;
+    const p = { sel: 1 };
+    /* 고친 제목 · 내용 · 분류 · 그림도 함께 — 옮긴 것만으로 된 항목이고 그 칸에서 따로 고친 적이 없을 때 */
+    if (!x.part && !y.ed && [y.key].concat(arrOf(y.base.mem).map(m => m.k)).every(k => ks.has(k) || (x.copy && k === it.key))) {
+      if (it.t !== b.t0) p.t = it.t;
+      if (it.d !== it.dAuto) p.d = d2;
+      if (it.c !== b.c0) p.c = it.c;
+      if (it.img != null) p.img = it.img;
+      if (vz !== undefined) p.viz = vz;
+    }
+    setItem(w, c2, y.key, p);
+  }
+
   /* ── 기준일 고정 · 보고 마감 · 엑셀 보관 ──
      고정(fixWeek): 원천(일정 · 할 일 · 기록)에서 만든 자동 항목을 그대로 적어 둔다 — 그 뒤로 일정이 바뀌어도 보고서는 그대로. 문구 · 꼭 넣기는 계속 고칠 수 있다.
      마감(closeWeek): 그때 실린 항목 · 그림을 적어 두고(keep) 잠근다. 엑셀을 만들어 저장소(weekly)에 올려 둔다(file) — 자료실 목록의 첨부.
@@ -2734,9 +2911,10 @@
       b.onkeydown = (e) => e.stopPropagation();
     });
     $$(".wk-it[data-wki], .wk-orow[data-wki]", root).forEach(el => {
-      el.onclick = (e) => { if (e.target.closest("a, [data-wkai], [data-wkact]")) return; open(el); };
+      el.onclick = (e) => { if (justDragged() || e.target.closest("a, [data-wkai], [data-wkact]")) return; open(el); };
       if (el.classList.contains("wk-it")) el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(el); } };
     });
+    wireDrag(root);
   }
   /* 기준일 고정 뒤 — 자료 다시 가져오기(지금 일정 · 기록으로 다시 고정) · 보고 마감 · 다시 열기 */
   function refixAsk() {
@@ -2876,7 +3054,7 @@
       ${b ? `<p class="wk-from">${icon(b.src === "task" ? "check" : "calendar", 14)}<span>${esc({ sched: "일정", task: "할 일", seclog: "점검 기한", learn: "교육 전파", safety: "안전점검" }[b.src] || "일정")} · ${esc(b.when)}${b.who.length ? " · " + esc(b.who.join(", ")) : ""}</span></p>` : ""}
       ${b && b.memo ? `<details class="wk-memo"><summary>${b.src === "task" ? "할 일 메모" : "일정 메모"}</summary><div class="wk-memo-x">${esc(b.memo)}</div><button type="button" class="link-btn" id="wk-fmemo">세부 내용에 넣기</button></details>` : ""}
       </div>
-      <div class="modal-actions">${it.auto && it.ed ? '<button type="button" class="link-btn" data-act="restore">자동 문장으로</button>' : ""}${it.auto ? "" : '<button type="button" class="link-btn danger" data-act="del">삭제</button>'}
+      <div class="modal-actions">${it.auto && it.ed ? '<button type="button" class="link-btn" data-act="restore">자동 문장으로</button>' : ""}${it.auto ? "" : '<button type="button" class="link-btn danger" data-act="del">삭제</button>'}<button type="button" class="link-btn" data-act="mv">${c === "prev" ? "금주 계획으로" : "전주 실시로"} 옮기기</button>
         <span class="spacer" style="flex:1"></span><button type="button" class="btn btn-ghost" data-act="cancel">취소</button><button type="button" class="btn btn-primary" data-act="ok">저장</button></div>`, { sticky: true });
     const box = $("#modal-box"), ta = $("#wk-fd");
     wireIns(box, ta);
@@ -2980,10 +3158,10 @@
       } });
       SeMIS.renderView();
     };
-    $("[data-act=ok]", box).onclick = () => {
-      if (upBusy) { toast("사진을 올리는 중입니다."); return; }
+    const save = () => {
+      if (upBusy) { toast("사진을 올리는 중입니다."); return false; }
       const t = clean($("#wk-ft").value);
-      if (!t) { toast("제목을 적어 주세요.", true); $("#wk-ft").focus(); return; }
+      if (!t) { toast("제목을 적어 주세요.", true); $("#wk-ft").focus(); return false; }
       const sel = Number(segVal(box, "inc") || 0);
       const p = { c: segVal(box, "cls") || it.c, t, d: ta.value.replace(/\s+$/, ""), s: segVal(box, "st"), sel };
       if (picTouched) p.img = pics;
@@ -2992,7 +3170,7 @@
       else if (vk === "none") p.viz = autoZ ? false : null;   // 자동 자료가 없으면 '없음'이 곧 기본값 — 따로 적지 않음
       else {
         const z = vzCur(vk);
-        if (!z || !vzHasVals(z)) { toast(vk === "span" ? "기간 막대의 시작일과 종료일을 넣어 주세요." : "표 · 그래프의 이름과 값을 하나 이상 넣어 주세요.", true); return; }
+        if (!z || !vzHasVals(z)) { toast(vk === "span" ? "기간 막대의 시작일과 종료일을 넣어 주세요." : "표 · 그래프의 이름과 값을 하나 이상 넣어 주세요.", true); return false; }
         /* 자동 자료를 모양만 바꾼 것이면 모양만 저장(자료가 바뀌면 따라감) */
         const az = autoZ ? cleanViz(vizAs(autoZ, vk)) : null;
         if (vk === "span" && az && az.s === z.s && az.e === z.e && (z.title || "") === (az.title || "") && !z.sub) p.viz = z.p != null ? { k: vk, p: z.p } : { k: vk };
@@ -3000,10 +3178,18 @@
       }
       if (sel !== -1) p.pos = Number($("#wk-fp").value);
       setItem(wk, c, key, p);
+      return true;
+    };
+    $("[data-act=ok]", box).onclick = () => {
+      const out = segVal(box, "inc") === "-1";
+      if (!save()) return;
       closeModal();
-      toast(sel === -1 ? "보고서에서 뺐습니다." : "저장했습니다.");
+      toast(out ? "보고서에서 뺐습니다." : "저장했습니다.");
       SeMIS.renderView();
     };
+    /* 반대 칸으로 옮기기 — 고치던 것이 있으면 먼저 저장 */
+    const state = () => { readVz(); return JSON.stringify([$("#wk-ft").value, ta.value, segVal(box, "cls"), segVal(box, "inc"), segVal(box, "st"), $("#wk-fp").value, picTouched, vk, vs]); }, s0 = state();
+    $("[data-act=mv]", box).onclick = () => { if (state() !== s0) { if (!save()) return; SeMIS.renderView(); } closeModal(); moveForm(c, key); };
   }
   function addForm(pre) {
     if (!canW(wk)) return;
@@ -3032,6 +3218,133 @@
       SeMIS.renderView();
     };
     setTimeout(() => { const i = $("#wk-ft"); if (i) i.focus(); }, 30);
+  }
+
+  /* ── 칸 옮기기 창 · 끌기 ── */
+  function moveForm(c, key) {
+    if (!canW(wk)) return;
+    const w = wk, pl = mvPlan(w, c, key);
+    if (!pl) return;
+    const { it, c2, rows } = pl, lb = COLS.find(x => x.id === c2).short, many = rows.length > 1, today = todayISO();
+    const [f2, t2] = rangeOf(w, c2);
+    const row = (r, i) => `<div class="wk-mvr" data-mvr="${i}">${many ? `<label class="wk-mvc"><input type="checkbox" id="wk-mvc${i}" checked><span>${esc(r.t)}</span></label>` : ""}
+        ${r.s ? `<span class="wk-mvo">지금 ${esc(spanText(r.s, r.e))}</span>` : ""}
+        <span class="wk-mvd"><input type="date" id="wk-mvs${i}" value="${esc(r.to.s)}" aria-label="${r.type === "task" ? "새 기한" : "새 시작일"}">${r.type === "task" ? "" : `<span>~</span><input type="date" id="wk-mve${i}" value="${esc(r.to.e)}" aria-label="새 종료일">`}</span></div>`;
+    openModal(`<h3>${esc(lb)}${c2 === "cur" ? "으로" : "로"} 옮기기</h3>
+      <div class="wk-form wk-mv">
+      <p class="wk-mvt">${esc(clean(it.t))}</p>
+      <div class="form-row"><label>방식</label>${segHTML("mv", [["move", "이동"], ["copy", "복사"]], "move")}</div>
+      <div class="form-row"><label>${rows.every(r => r.type === "task") ? "기한" : "기간"}</label>${rows.map(row).join("")}</div>
+      <p class="wk-mvn" id="wk-mvn" aria-live="polite"></p>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="cancel">취소</button><button type="button" class="btn btn-primary" data-act="ok">이동</button></div>`, { sticky: true });
+    const box = $("#modal-box"), val = (id) => { const x = $("#" + id, box); return x ? x.value : ""; }, on = (i) => { const x = $("#wk-mvc" + i, box); return !x || x.checked; };
+    const read = () => rows.map((r, i) => (on(i) ? { s: val("wk-mvs" + i), e: r.type === "task" ? val("wk-mvs" + i) : val("wk-mve" + i) } : null));
+    const note = () => {
+      const copy = segVal(box, "mv") === "copy", per = read(), act = rows.filter((r, i) => per[i]), task = act.length > 0 && act.every(r => r.type === "task");
+      const out = [!pl.org ? (pl.multi ? "한 주에 여러 번 되풀이되는 일정이라 보고서에서만 바뀝니다." : "일정관리와 연결되지 않은 항목이라 보고서에서만 바뀝니다.") : copy ? (task ? "Task 관리에 새 할 일로 추가되고 원래 할 일은 그대로입니다." : "일정관리에 새 일정으로 추가되고 원래 일정은 그대로입니다.") : task ? "Task 관리의 원래 기한도 바뀝니다." : "일정관리의 원래 일정도 이 기간으로 바뀝니다."];
+      if (copy && act.some(r => r.type === "sched" && r.s <= t2 && r.e >= f2)) out.push("원래 일정이 이미 " + lb + "에도 걸쳐 있습니다.");
+      if (!copy && act.some(r => r.rep)) out.push("반복 일정은 이 회차만 옮깁니다.");
+      if (!copy && c2 === "cur" && rows.some((r, i) => per[i] && r.dn && per[i].e >= today)) out.push("완료 표시는 해제됩니다.");
+      if (!copy && it.plan && per.every(Boolean)) out.push("지난 보고의 계획이라 전주 실시에는 '(연기)'로 남습니다.");
+      $("#wk-mvn", box).textContent = out.join(" ");
+      $("[data-act=ok]", box).textContent = copy ? "복사" : "이동";
+    };
+    wireSeg(box, "mv", note);
+    rows.forEach((r, i) => {
+      const s = $("#wk-mvs" + i, box), e = $("#wk-mve" + i, box), ck = $("#wk-mvc" + i, box);
+      /* 시작일을 바꾸면 날수를 지켜 종료일도 따라간다 */
+      let was = r.to.s;
+      s.onchange = () => { if (e && isISO(s.value)) { e.value = isISO(was) && isISO(e.value) && e.value >= was ? addDays(s.value, dayNo(e.value) - dayNo(was)) : s.value; was = s.value; } note(); };
+      if (e) e.onchange = note;
+      if (ck) ck.onchange = () => { s.disabled = !ck.checked; if (e) e.disabled = !ck.checked; note(); };
+    });
+    note();
+    $("[data-act=cancel]", box).onclick = closeModal;
+    $("[data-act=ok]", box).onclick = () => {
+      const per = read(), mode = segVal(box, "mv") === "copy" ? "copy" : "move";
+      if (!per.some(Boolean)) { toast("옮길 일정을 골라 주세요.", true); return; }
+      const bad = per.findIndex(p => p && (pl.org || p.s || p.e) && !mvIn(w, c2, { s: p.s, e: p.e || p.s }));
+      if (bad >= 0) {
+        const p = per[bad];
+        toast(isISO(p.s) && isISO(p.e) && p.e < p.s ? "종료일이 시작일보다 빠릅니다." : lb + " 기간(" + md(f2) + " ~ " + md(t2) + ")에 드는 날짜로 정해 주세요.", true);
+        $("#wk-mvs" + bad, box).focus();
+        return;
+      }
+      const list = (inc) => { const x = report(w); return COLS.flatMap(y => x[y.id].items.filter(z => !!z.inc === inc).map(z => ({ k: y.id + "|" + z.key, t: clean(z.t) }))); }, had = list(true).map(z => z.k);
+      const r = moveItem(w, c, key, { mode, per });
+      closeModal();
+      if (!r) { toast("옮기지 못했습니다. 화면을 새로 고친 뒤 다시 시도해 주세요.", true); SeMIS.renderView(); return; }
+      /* 칸 수 · 한 장 분량에 맞추느라 다른 항목이 빠졌으면 알린다 */
+      const gone = list(false).filter(z => z.k !== c + "|" + key && had.indexOf(z.k) >= 0);
+      toast(lb + (mode === "copy" ? "에 복사했습니다." : c2 === "cur" ? "으로 옮겼습니다." : "로 옮겼습니다.") + (gone.length ? " 보고서 분량에 맞춰 " + gone.length + "건('" + gone[0].t + "'" + (gone.length > 1 ? " 등" : "") + ")은 빠졌습니다." : ""), false, { label: "되돌리기", run: () => { r.undo(); SeMIS.renderView(); } });
+      SeMIS.renderView();
+    };
+  }
+  /* 끌기 — 일정관리와 같은 방식(포인터 이벤트 · 끌림 그림). 마우스 · 펜만, 손가락은 화면 넘기기 그대로(고치기 창의 단추로 옮긴다) */
+  let drag = null, dragAt = 0;
+  const justDragged = () => Date.now() - dragAt < 300;
+  function colAt(x, y) {
+    let l = [];
+    try { l = document.elementsFromPoint ? document.elementsFromPoint(x, y) || [] : []; } catch (e) { l = []; }
+    for (const el of l) { const cell = el && el.closest ? el.closest("#wk-sheet .wk-c[data-col], #wk-sheet .wk-hc[data-col]") : null; if (cell) return cell.dataset.col; }
+    return "";
+  }
+  function dragEnd() {
+    const st = drag;
+    drag = null;
+    if (!st) return null;
+    document.removeEventListener("pointermove", dragMove, true);
+    document.removeEventListener("pointerup", dragUp, true);
+    document.removeEventListener("pointercancel", dragEnd, true);
+    document.removeEventListener("keydown", dragKey, true);
+    if (st.ghost) st.ghost.remove();
+    st.el.classList.remove("wk-drag");
+    const s = $("#wk-sheet"); if (s) s.removeAttribute("data-drop");
+    document.body.classList.remove("wk-dragging");
+    if (st.moved) dragAt = Date.now();
+    return st;
+  }
+  function dragMove(ev) {
+    const st = drag;
+    if (!st) return;
+    if (!st.moved) {
+      if (Math.abs(ev.clientX - st.x) + Math.abs(ev.clientY - st.y) < 6) return;   // 누르기(고치기)와 구분
+      st.moved = true;
+      st.el.classList.add("wk-drag");
+      document.body.classList.add("wk-dragging");
+      const g = document.createElement("div");
+      g.className = "wk-ghost"; g.setAttribute("aria-hidden", "true");
+      g.textContent = ($(".wk-tt", st.el) || st.el).textContent;
+      document.body.appendChild(g);
+      st.ghost = g;
+    }
+    if (ev.cancelable) ev.preventDefault();   // 글자 선택 막기
+    st.ghost.style.transform = "translate(" + (ev.clientX + 12) + "px," + (ev.clientY + 10) + "px)";
+    const c = colAt(ev.clientX, ev.clientY), to = c && c !== st.c ? c : "", s = $("#wk-sheet");
+    if (s && st.to !== to) { if (to) s.dataset.drop = to; else s.removeAttribute("data-drop"); }
+    st.to = to;
+  }
+  function dragUp(ev) {
+    const st = dragEnd();
+    if (!st || !st.moved) return;
+    ev.stopPropagation();
+    if (st.to && st.w === wk) moveForm(st.c, st.key);
+  }
+  function dragKey(ev) { if (ev.key === "Escape" && drag) { ev.stopPropagation(); dragEnd(); } }
+  function wireDrag(root) {
+    /* 그림 · 글의 브라우저 기본 끌기가 가로채지 않게 */
+    $$(".wk-it[data-wki]", root).forEach(el => el.addEventListener("dragstart", (ev) => { if (drag) ev.preventDefault(); }));
+    $$(".wk-it[data-wki]", root).forEach(el => el.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 || (ev.pointerType && ev.pointerType !== "mouse" && ev.pointerType !== "pen") || ev.target.closest("a, button")) return;
+      dragEnd();
+      const i = el.dataset.wki.indexOf("|");
+      drag = { el, w: wk, c: el.dataset.wki.slice(0, i), key: el.dataset.wki.slice(i + 1), x: ev.clientX, y: ev.clientY, moved: false, to: "", ghost: null };
+      document.addEventListener("pointermove", dragMove, true);
+      document.addEventListener("pointerup", dragUp, true);
+      document.addEventListener("pointercancel", dragEnd, true);
+      document.addEventListener("keydown", dragKey, true);
+    }));
   }
 
   /* ── 아르고 — 읽기(argos_records weekly) · 쓰기(weekly_item) ── */
@@ -3132,7 +3445,7 @@
   window.SemisWeekly = {
     SECS, COLS, ST, KF_COLS, WRAP, MAX_ITEMS, PAGE_ROWS, FIG_ROWS,
     weekOf, rangeOf, occs, autoItems, classify, memoOf, ptPieces, whenText, splitPlace, tidyTitle, tkey, htmlBits, sentence, scrub,
-    colView, colSrc, report, figsOf, setItem, addItem, delItem, placeAt, mutate,
+    colView, colSrc, report, figsOf, setItem, addItem, delItem, placeAt, mutate, mvPlan, moveItem, moveForm, whenIn, whenSwap,
     stdLine, detailLines, textW, wrap, colLines, sheetRows, bookParts, xlsxBytes, fileName, reportHTML, hdrText, vizSVG, vizDims, vzFold, figRows, cellText, fitDoc, gaejo, tighten, shortPt, unclip, bossD, mergeRule, mergeForm, pathStrip, junk, memoPts, sumBlock, aiNeed, polishOne, cleanViz, vizOf, vizAs,
     editForm, addForm, exportXlsx, polishItems, draftAll, draftList, draftRows, draftApply, splitItem, joinItems, caseIndex, memoText, aiPayload, aiClean, aiCall,
     argoRows, argoPrep, argoRun,

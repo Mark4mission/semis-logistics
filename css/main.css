@@ -7849,7 +7849,22 @@ html.skc-cmp-open { overflow: hidden; }
 .wk-sh { margin: 0 0 4px; font-weight: 700; }
 .wk-it { margin: 0 -8px 6px; padding: 5px 8px; border-radius: 4px; }
 .wk-it.can { cursor: pointer; }
-@media (hover: hover) and (pointer: fine) { .wk-it.can:hover { background: var(--surface-2); } }
+@media (hover: hover) and (pointer: fine) { .wk-it.can { cursor: grab; } .wk-it.can:hover { background: var(--surface-2); } }
+/* 전주 ↔ 금주 칸 옮기기 — 끌기 · 놓을 칸 · 기간 창(v1.145) */
+body.wk-dragging, body.wk-dragging * { cursor: grabbing !important; user-select: none; }
+.wk-it.wk-drag { opacity: .45; }
+.wk-ghost { position: fixed; left: 0; top: 0; z-index: 9000; max-width: 300px; padding: 6px 12px; border: 1px solid var(--primary); border-radius: 6px; background: var(--surface); box-shadow: 0 8px 24px rgba(15, 23, 42, .18); font-weight: 700; font-size: .92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+#wk-sheet[data-drop="prev"] .wk-c[data-col="prev"], #wk-sheet[data-drop="cur"] .wk-c[data-col="cur"] { background: var(--primary-soft); }
+.wk-mvt { margin: 0 0 12px; font-weight: 700; overflow-wrap: break-word; }
+.wk-mvr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.wk-mvr + .wk-mvr { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.form-row .wk-mvc { display: flex; flex: 1 1 100%; align-items: center; gap: 8px; margin: 0; color: var(--text); font-weight: 600; }
+.form-row .wk-mvc input { flex: none; width: auto; margin: 0; }
+.wk-mvo { color: var(--text-2); font-size: max(var(--fs-min), .86rem); }
+.wk-mvd { display: inline-flex; align-items: center; gap: 8px; }
+.form-row .wk-mvd input { width: 150px; min-width: 0; }
+@media screen and (max-width: 767px) { .wk-mvd { display: flex; flex: 1 1 100%; min-width: 0; gap: 6px; } .form-row .wk-mvd input { flex: 1 1 0; width: auto; padding-inline: 8px; } }
+.wk-mvn { margin: 0; color: var(--text-2); font-size: max(var(--fs-min), .86rem); line-height: 1.6; }
 .wk-it.can:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .wk-t { display: flex; align-items: baseline; gap: .35em; font-weight: 700; }
 .wk-n { flex: none; }

@@ -14615,6 +14615,214 @@ function makeServer(opts = {}) {
       eq(lt("prev").length, 0, "마감한 보고에는 후보 없음");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
+    /* 전주 ↔ 금주 칸 옮기기(Mark 12-28 — "일정을 복사할지, 이동할지 … 기간도 변경 제시하고 수정", "원래 일정에도 반영해줘") */
+    const MV_SCH = () => [
+      { id: "v1", title: "소화기 배치 점검", start: "2026-12-01", end: "2026-12-02", allDay: false, time: "14:00", done: true, color: "blue", memo: "장소: 화물터미널 B동" },
+      { id: "v2", title: "출입증 발급 대장 정비", start: "2026-12-03", end: "2026-12-08", allDay: true, color: "blue" },
+      { id: "v3", title: "경찰대 합동 순찰", start: "2026-12-08", end: "2026-12-08", allDay: true, color: "blue", repeat: { freq: "weekly", until: "2026-12-29" } },
+      { id: "v4", title: "보안 울타리 보수", start: "2026-12-10", end: "2026-12-10", allDay: true, color: "blue", autoDefer: true }];
+    const mvEnv = (today) => { const e = wkEnv("hq", { today: today || "2026-12-05" }); e.S.data.schedules = MV_SCH(); e.S.data.tasks = []; return e; };
+    const sc = (e, id) => e.S.data.schedules.find(x => x.id === id);
+    const its = (e, c, re) => e.w.SemisWeekly.report(WK)[c].items.filter(x => x.inc && re.test(x.t));
+
+    t("WK35 칸 옮기기 — 이동: 기간 제시(같은 요일 · 같은 날수 · 걸친 일정은 옮길 칸 쪽만) · 원래 일정의 날짜가 바뀜 · 앞으로 할 일이 되면 완료 해제 · 한쪽 칸에만 · 되돌리기 · 칸 밖 기간은 거절", () => {
+      const e = mvEnv(); const W = e.w.SemisWeekly, D = e.S.data;
+      const k1 = K(e, "소화기 배치 점검"), k2 = K(e, "출입증 발급 대장 정비"), pr = (c, k) => { const r = W.mvPlan(WK, c, k).rows[0]; return r.s + "~" + r.e + ">" + r.to.s + "~" + r.to.e; };
+      eq(pr("prev", k1), "2026-12-01~2026-12-02>2026-12-08~2026-12-09");
+      eq(pr("prev", k2) + "|" + pr("cur", k2), "2026-12-03~2026-12-08>2026-12-06~2026-12-08|2026-12-03~2026-12-08>2026-12-03~2026-12-05", "걸친 일정");
+      const b0 = JSON.stringify([D.schedules, D.weeklyReports]);
+      eq(W.moveItem(WK, "prev", k1, { mode: "move", per: [{ s: "2026-12-14", e: "2026-12-15" }] }), null, "금주 밖");
+      eq(W.moveItem(WK, "prev", k1, { mode: "move", per: [{ s: "2026-12-09", e: "2026-12-08" }] }), null, "거꾸로");
+      eq(JSON.stringify([D.schedules, D.weeklyReports]), b0, "거절이면 그대로");
+      W.setItem(WK, "prev", k1, { c: "saf", t: "소화기 배치 점검(B동)", d: "□ (일시): 12월 1일(화) ~ 12월 2일(수) / 14:00\n□ (내용): 압력 확인" });
+      const b1 = JSON.stringify([D.schedules, D.weeklyReports]);
+      const r = W.moveItem(WK, "prev", k1, { mode: "move", per: [{ s: "2026-12-09", e: "2026-12-10" }] });
+      eq([sc(e, "v1").start, sc(e, "v1").end, sc(e, "v1").done, D.schedules.length].join("|"), "2026-12-09|2026-12-10|false|4", "원래 일정");
+      eq(its(e, "prev", /소화기/).length + "|" + its(e, "cur", /소화기/).length, "0|1");
+      const it = its(e, "cur", /소화기/)[0];
+      eq([it.t, it.c, it.d].join("|"), "소화기 배치 점검(B동)|saf|□ (일시): 12월 9일(수) ~ 12월 10일(목) / 14:00\n□ (내용): 압력 확인", "고친 제목 · 분류 · 내용도 함께, 날짜만 새로");
+      r.undo();
+      eq(JSON.stringify([D.schedules, D.weeklyReports]), b1, "되돌리기");
+      W.moveItem(WK, "prev", k2, { mode: "move", per: null });
+      eq(sc(e, "v2").start + "~" + sc(e, "v2").end + "|" + its(e, "prev", /출입증/).length + "|" + its(e, "cur", /출입증/).length, "2026-12-06~2026-12-08|0|1", "걸친 일정 이동 = 전주에서 빠짐");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("WK36 칸 옮기기 — 복사 = 새 일정 · 원래 일정 그대로 · 양쪽에 실림 / 반복 일정 = 그 회차만 / 금주 → 전주 = 자동 미룸 일정은 완료로 / 할 일 = 기한", () => {
+      const e = mvEnv(); const W = e.w.SemisWeekly, D = e.S.data;
+      const v1 = JSON.stringify(sc(e, "v1"));
+      const r = W.moveItem(WK, "prev", K(e, "소화기 배치 점검"), { mode: "copy", per: [{ s: "2026-12-08", e: "2026-12-09" }] });
+      const n = D.schedules.filter(x => x.title === "소화기 배치 점검");
+      eq(n.length + "|" + (JSON.stringify(n[0]) === v1) + "|" + n[1].start + "~" + n[1].end + "|" + n[1].done + "|" + (n[1].id !== "v1"), "2|true|2026-12-08~2026-12-09|false|true");
+      eq(its(e, "prev", /소화기/).length + "|" + its(e, "cur", /소화기/).length, "1|1");
+      ok(/12월 8일\(화\) ~ 12월 9일\(수\)/.test(its(e, "cur", /소화기/)[0].d), its(e, "cur", /소화기/)[0].d);
+      r.undo(); eq(D.schedules.length + "|" + Object.keys(D.weeklyReports).length, "4|0", "되돌리기");
+      const k3 = K(e, "경찰대 합동 순찰");
+      eq(W.mvPlan(WK, "cur", k3).rows[0].rep, true);
+      W.moveItem(WK, "cur", k3, { mode: "move", per: [{ s: "2026-12-02", e: "2026-12-02" }] });
+      const occ = (f, t) => W.report(WK) && e.w.SemisCalendar.expandRange(D.schedules.filter(x => /경찰대/.test(x.title)), f, t).map(o => o.s).join();
+      eq(sc(e, "v3").start + "|" + sc(e, "v3").repeat.freq, "2026-12-08|weekly", "반복 규칙은 그대로");
+      eq(D.schedules.filter(x => /경찰대/.test(x.title)).length + "|" + its(e, "prev", /경찰대/).length + "|" + its(e, "cur", /경찰대/).length, "2|1|0", "그 회차만");
+      W.moveItem(WK, "cur", K(e, "보안 울타리 보수"), { mode: "move", per: [{ s: "2026-12-03", e: "2026-12-03" }] });
+      eq(sc(e, "v4").start + "|" + sc(e, "v4").done + "|" + its(e, "prev", /울타리/).length, "2026-12-03|true|1", "다시 오늘로 밀리지 않게");
+      D.tasks = [e.w.SemisTasks.make({ t: "보안 서약서 회수", due: "2026-12-04" }, "test")];
+      const tk = "t:" + D.tasks[0].id;
+      eq(W.mvPlan(WK, "prev", tk).rows[0].type + "|" + W.mvPlan(WK, "prev", tk).rows[0].to.s, "task|2026-12-11");
+      W.setItem(WK, "prev", tk, { sel: 1 });
+      const u = W.moveItem(WK, "prev", tk, { mode: "move", per: [{ s: "2026-12-10" }] });
+      eq(D.tasks[0].due + "|" + its(e, "prev", /서약서/).length + "|" + its(e, "cur", /서약서/).length, "2026-12-10|0|1");
+      u.undo(); eq(D.tasks[0].due, "2026-12-04");
+      W.moveItem(WK, "prev", tk, { mode: "copy", per: [{ s: "2026-12-10" }] });
+      eq(D.tasks.map(x => x.due).join() + "|" + (D.tasks[0].id !== D.tasks[1].id), "2026-12-04,2026-12-10|true", "할 일 복사");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("WK37 칸 옮기기 — 묶인 항목: 일정마다 기간 · 고른 일정만 / 원래 일정이 없는 항목은 보고서에서만 · 이름이 같은 일정이 있는 직접 넣은 항목은 그 일정도", () => {
+      let e = csEnv(); let W = e.w.SemisWeekly, D = e.S.data;
+      let g = W.report(WK).prev.items.find(x => /합동 대테러 훈련/.test(x.t));
+      let p = W.mvPlan(WK, "prev", g.key);
+      eq(p.rows.map(x => x.id + ":" + x.to.s).join("|"), "c1:2026-12-08|c2:2026-12-10");
+      const rv = W.moveItem(WK, "prev", g.key, { mode: "move", per: [null, { s: "2026-12-10", e: "2026-12-10" }] });
+      eq(sc(e, "c1").start + "|" + sc(e, "c2").start, "2026-12-01|2026-12-10", "고른 일정만");
+      eq(its(e, "prev", /대테러/).length + "|" + its(e, "cur", /대테러/).length, "1|1", "남은 준비 회의는 전주에");
+      rv.undo();
+      W.moveItem(WK, "prev", g.key, { mode: "move", per: [{ s: "2026-12-07", e: "2026-12-07" }, { s: "2026-12-10", e: "2026-12-10" }] });
+      eq(its(e, "prev", /대테러/).length + "|" + its(e, "cur", /대테러/).length, "0|1", "모두 옮기면 전주에서 빠짐");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+      e = mvEnv(); W = e.w.SemisWeekly; D = e.S.data;
+      const s0 = JSON.stringify(D.schedules);
+      const id = W.addItem(WK, "prev", { c: "sec", t: "본부장 지시 사항 정리", d: "□ (일시): 12월 4일(금) 10:00\n□ (내용): 정리" }), mk = "m:" + id;
+      p = W.mvPlan(WK, "prev", mk);
+      eq(p.org + "|" + p.rows[0].s + ">" + p.rows[0].to.s, "0|2026-12-04>2026-12-11", "일시 줄에서");
+      W.moveItem(WK, "prev", mk, { mode: "copy", per: [{ s: "2026-12-09", e: "2026-12-09" }] });
+      eq(its(e, "prev", /지시 사항/).length + "|" + its(e, "cur", /지시 사항/)[0].d, "1|□ (일시): 12월 9일(수) 10:00\n□ (내용): 정리");
+      const ck = its(e, "cur", /지시 사항/)[0].key;
+      W.moveItem(WK, "cur", ck, { mode: "move", per: [{ s: "2026-12-02", e: "2026-12-03" }] });
+      eq(its(e, "cur", /지시 사항/).length + "|" + its(e, "prev", /지시 사항/).length, "0|2");
+      eq(JSON.stringify(D.schedules), s0, "일정관리는 그대로");
+      const m2 = "m:" + W.addItem(WK, "prev", { c: "saf", t: "소화기 배치 점검", d: "□ (일시): 12월 1일(화) ~ 12월 2일(수) / 14:00" });
+      eq(W.mvPlan(WK, "prev", m2).rows[0].id, "v1");
+      W.setItem(WK, "prev", K(e, "소화기 배치 점검"), { sel: -1 });
+      W.moveItem(WK, "prev", m2, { mode: "move", per: [{ s: "2026-12-08", e: "2026-12-08" }] });
+      eq(sc(e, "v1").start + "|" + its(e, "prev", /소화기/).length + "|" + its(e, "cur", /소화기/).length + "|" + its(e, "cur", /소화기/)[0].d, "2026-12-08|0|1|□ (일시): 12월 8일(화) / 14:00", "두 번 실리지 않음");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    await ta("WK38 칸 옮기기 — 기준일 고정 뒤: 옮긴 항목만 바뀌고 나머지는 그대로 · 지난 보고의 계획은 전주 칸에 '(연기)' · 마감한 보고는 옮기지 않음 · 되돌리기", async () => {
+      const e = mvEnv("2026-12-07"); const W = e.w.SemisWeekly, D = e.S.data;
+      ok(await W.fixWeek(WK, { quick: true }), "고정");
+      const all = () => JSON.stringify(["prev", "cur"].map(c => W.report(WK)[c].items.filter(x => x.inc && !/소화기/.test(x.t)).map(x => [x.key, x.t, x.d, x.st])));
+      const o0 = all(), b0 = JSON.stringify([D.schedules, D.weeklyReports]);
+      const r = W.moveItem(WK, "prev", K(e, "소화기 배치 점검"), { mode: "move", per: [{ s: "2026-12-10", e: "2026-12-11" }] });
+      eq(its(e, "prev", /소화기/).length + "|" + its(e, "cur", /소화기/).length + "|" + sc(e, "v1").start, "0|1|2026-12-10");
+      ok(/12월 10일\(목\) ~ 12월 11일\(금\)/.test(its(e, "cur", /소화기/)[0].d), its(e, "cur", /소화기/)[0].d);
+      eq(all(), o0, "다른 항목은 그대로");
+      eq(W.report(WK).prev.items.concat(W.report(WK).cur.items).filter(x => /소화기/.test(x.t) && x.out === "고정 후 등록").length, 0);
+      r.undo(); eq(JSON.stringify([D.schedules, D.weeklyReports]), b0, "되돌리기");
+      W.moveItem(WK, "prev", K(e, "소화기 배치 점검"), { mode: "copy", per: [{ s: "2026-12-10", e: "2026-12-11" }] });
+      eq(its(e, "prev", /소화기/).length + "|" + its(e, "cur", /소화기/).length, "1|1"); eq(all(), o0);
+      D.weeklyReports[WK].done = "2026-12-10T00:00:00Z";
+      const b1 = JSON.stringify([D.schedules, D.weeklyReports]);
+      eq(W.moveItem(WK, "prev", K(e, "소화기 배치 점검"), { mode: "move", per: [{ s: "2026-12-10", e: "2026-12-11" }] }), null, "마감");
+      eq(JSON.stringify([D.schedules, D.weeklyReports]), b1);
+      /* 지난 보고의 계획 → 다음 보고의 전주에서 금주로 옮기면 '(연기)'로 남는다 */
+      const e2 = mvEnv("2026-12-07"); const W2 = e2.w.SemisWeekly, W3 = "2026-12-13";
+      ok(await W2.fixWeek(WK, { quick: true })); W2.setToday("2026-12-12");
+      const k4 = K(e2, "보안 울타리 보수"), pv = () => W2.report(W3).prev.items.find(x => x.key === k4);
+      ok(pv() && pv().plan, "계획으로 이어짐");
+      W2.moveItem(W3, "prev", k4, { mode: "move", per: [{ s: "2026-12-17", e: "2026-12-17" }] });
+      eq(sc(e2, "v4").start + "|" + pv().st + "|" + pv().inc + "|" + W2.report(W3).cur.items.filter(x => x.inc && /울타리/.test(x.t)).length, "2026-12-17|post|true|1");
+      ok(/12월 17일/.test(pv().d), pv().d);
+      eq(e.errors.length + e2.errors.length, 0, e.errors.concat(e2.errors).join("|")); e.w.close(); e2.w.close();
+    });
+
+    t("WK39 칸 옮기기 — 화면: 끌어 놓기 = 창(이동 · 복사, 기간, 원래 일정 반영 안내) · 끈 뒤 고치기 창이 뜨지 않음 · 같은 칸 · Esc · 손가락은 그대로 · 고치기 창의 단추 · 잘못된 기간 안내 · 되돌리기 알림 · 마감한 보고는 끌기 없음", () => {
+      const e = mvEnv(); const W = e.w.SemisWeekly, D = e.S.data, w = e.w, doc = w.document;
+      go(e, "weekly");
+      const k1 = K(e, "소화기 배치 점검"), el = () => qa(e, ".wk-it[data-wki]").find(x => x.dataset.wki === "prev|" + k1);
+      ok(el(), "항목");
+      const cell = (c) => q(e, '#wk-sheet .wk-body .wk-c[data-col="' + c + '"]');
+      const pe = (tg, type, x, y, o) => { const v = new w.MouseEvent(type, Object.assign({ bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }, o)); Object.defineProperty(v, "pointerType", { value: (o && o.pt) || "mouse" }); tg.dispatchEvent(v); };
+      const dragTo = (c, o) => { doc.elementsFromPoint = () => [cell(c)]; pe(el(), "pointerdown", 100, 100, o); pe(doc, "pointermove", 160, 110, o); };
+      const box = () => q(e, "#modal-box .wk-mv"), last = () => qa(e, "#toast-wrap .toast").pop();
+      dragTo("prev"); ok(q(e, ".wk-ghost") && !q(e, "#wk-sheet").hasAttribute("data-drop"), "같은 칸은 놓을 곳 아님"); pe(doc, "pointerup", 160, 110); ok(!box() && !q(e, ".wk-ghost"), "같은 칸");
+      dragTo("cur", { pt: "touch" }); ok(!q(e, ".wk-ghost"), "손가락은 화면 넘기기"); pe(doc, "pointerup", 160, 110); ok(!box());
+      dragTo("cur"); eq(q(e, "#wk-sheet").dataset.drop, "cur", "놓을 칸 표시");
+      doc.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); ok(!q(e, ".wk-ghost") && !q(e, "#wk-sheet").hasAttribute("data-drop"), "Esc"); pe(doc, "pointerup", 160, 110); ok(!box(), "Esc 뒤에는 뜨지 않음");
+      dragTo("cur"); pe(doc, "pointerup", 160, 110); el().click();
+      ok(box(), "끌어 놓으면 창"); eq(q(e, "#modal-box h3").textContent, "금주 계획으로 옮기기", "고치기 창이 덮지 않음");
+      const v = (id) => q(e, "#" + id).value;
+      eq(v("wk-mvs0") + "~" + v("wk-mve0"), "2026-12-08~2026-12-09", "제시 기간");
+      ok(/원래 일정도 이 기간으로/.test(q(e, "#wk-mvn").textContent) && /완료 표시는 해제/.test(q(e, "#wk-mvn").textContent), q(e, "#wk-mvn").textContent);
+      const okb = () => q(e, "#modal-box [data-act=ok]"), set = (id, x) => { q(e, "#" + id).value = x; q(e, "#" + id).onchange(); };
+      set("wk-mvs0", "2026-12-10"); eq(v("wk-mve0"), "2026-12-11", "종료일이 날수대로 따라감");
+      const s0 = JSON.stringify(D.schedules);
+      set("wk-mvs0", "2026-12-20"); okb().click(); ok(box() && JSON.stringify(D.schedules) === s0, "금주 밖이면 저장하지 않음");
+      ok(/12월 6일 ~ 12월 12일/.test(last().textContent), last().textContent);
+      set("wk-mvs0", "2026-12-10"); set("wk-mve0", "2026-12-09"); okb().click(); ok(box() && /빠릅니다/.test(last().textContent), "거꾸로");
+      const cp = qa(e, "#modal-box .wk-mv button, #modal-box .wk-mv input[type=radio]").find(b => /copy/.test(b.outerHTML)); cp.click();
+      ok(/새 일정으로 추가/.test(q(e, "#wk-mvn").textContent) && okb().textContent === "복사", "복사 안내");
+      const mv = qa(e, "#modal-box .wk-mv button, #modal-box .wk-mv input[type=radio]").find(b => /move/.test(b.outerHTML)); mv.click();
+      set("wk-mve0", "2026-12-10"); okb().click();
+      ok(!box() && sc(e, "v1").start === "2026-12-10" && !el(), "이동");
+      const un = last().querySelector(".toast-act"); ok(un, "되돌리기 알림"); un.click();
+      ok(JSON.stringify(D.schedules) === s0 && el(), "되돌림");
+      W.editForm("prev", k1); q(e, "#wk-ft").value = "소화기 점검"; q(e, "#modal-box [data-act=mv]").click();
+      ok(box() && W.report(WK).prev.items.find(x => x.key === k1).t === "소화기 점검", "고치기 창 단추 — 고치던 것은 저장");
+      q(e, "#modal-box [data-act=cancel]").click(); ok(!box());
+      D.weeklyReports[WK].done = "2026-12-10T00:00:00Z"; e.S.renderView();
+      eq(qa(e, "#wk-sheet .wk-it.can").length, 0, "마감"); W.moveForm("prev", k1); ok(!box(), "마감한 보고는 창도 없음");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    await ta("WK40 칸 옮기기 — 고정한 보고의 묶음 일부 · 이름이 같은 일정 가운데 하나 · 고정한 보고의 지난 계획 = (연기) · 한 주에 여러 번 되풀이되는 일정 · 보안 처리 대장 항목은 보고서에서만 · 이미 걸친 일정 복사 안내", async () => {
+      let e = csEnv(); let W = e.w.SemisWeekly, D = e.S.data;
+      W.setToday("2026-12-07"); ok(await W.fixWeek(WK, { quick: true }), "고정");
+      const g = W.report(WK).prev.items.find(x => /합동 대테러 훈련/.test(x.t));
+      W.moveItem(WK, "prev", g.key, { mode: "move", per: [null, { s: "2026-12-10", e: "2026-12-10" }] });
+      let a = its(e, "prev", /대테러/), b = its(e, "cur", /대테러/);
+      ok(a.length === 1 && /12월 1일/.test(a[0].d) && !/12월 3일/.test(a[0].d) && b.some(x => /12월 10일/.test(x.d)) && b.some(x => /결과 보고/.test(x.t)), JSON.stringify([a.map(x => x.d), b.map(x => x.t)]));
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+
+      e = mvEnv("2026-12-07"); W = e.w.SemisWeekly; D = e.S.data;
+      D.schedules.push(Object.assign({}, MV_SCH()[0], { id: "v9", start: "2026-12-04", end: "2026-12-04" }));
+      const k1 = K(e, "소화기 배치 점검");
+      const two = () => { eq(W.mvPlan(WK, "prev", k1).rows.map(x => x.id).join(), "v1,v9"); W.moveItem(WK, "prev", k1, { mode: "move", per: [null, { s: "2026-12-11", e: "2026-12-11" }] }); a = its(e, "prev", /소화기/); b = its(e, "cur", /소화기/); ok(a.length === 1 && b.length === 1 && /12월 1일/.test(a[0].d) && !/12월 4일/.test(a[0].d) && /12월 11일/.test(b[0].d), JSON.stringify([a.map(x => x.d), b.map(x => x.d)])); };
+      const raw = JSON.stringify(D.schedules);
+      two(); D.schedules = JSON.parse(raw); D.weeklyReports = {};
+      ok(await W.fixWeek(WK, { quick: true }), "고정"); two();
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+
+      e = mvEnv("2026-12-07"); W = e.w.SemisWeekly; D = e.S.data;
+      const W3 = "2026-12-13", k4 = K(e, "보안 울타리 보수");
+      ok(await W.fixWeek(WK, { quick: true })); W.setToday("2026-12-14"); ok(await W.fixWeek(W3, { quick: true }), "다음 보고 고정");
+      const pv = () => W.report(W3).prev.items.find(x => x.key === k4);
+      ok(pv() && pv().plan, "고정된 계획");
+      W.moveItem(W3, "prev", k4, { mode: "move", per: [{ s: "2026-12-17", e: "2026-12-17" }] });
+      ok(pv().inc && pv().st === "post" && W.report(W3).cur.items.filter(x => x.inc && /울타리/.test(x.t)).length === 1, JSON.stringify([pv().st, pv().d]));
+      /* 한 주에 여러 번 되풀이되는 일정 */
+      D.schedules.push({ id: "v8", title: "소방 설비 순회 점검 기록", start: "2026-12-01", end: "2026-12-01", allDay: true, color: "blue", repeat: { freq: "daily", until: "2026-12-31" } });
+      W.setToday("2026-12-05"); D.weeklyReports = {};
+      const p8 = W.mvPlan(WK, "prev", K(e, "소방 설비 순회 점검 기록"));
+      ok(p8 && p8.org === 0 && p8.multi, JSON.stringify(p8 && [p8.org, p8.multi]));
+      const s0 = JSON.stringify(D.schedules);
+      W.moveItem(WK, "prev", K(e, "소방 설비 순회 점검 기록"), { mode: "copy", per: [{ s: "2026-12-07", e: "2026-12-09" }] });
+      ok(JSON.stringify(D.schedules) === s0 && its(e, "cur", /소방 설비/).length >= 1, "보고서에서만");
+      go(e, "weekly"); W.moveForm("prev", K(e, "출입증 발급 대장 정비"));
+      ok(!/걸쳐/.test(q(e, "#wk-mvn").textContent), "이동"); qa(e, '#modal-box [data-wkf="mv"]').find(x => x.dataset.v === "copy").click();
+      ok(/이미 금주 계획에도 걸쳐/.test(q(e, "#wk-mvn").textContent), q(e, "#wk-mvn").textContent);
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+
+      e = wkEnv("hq", { sl: true, today: "2026-12-05" }); W = e.w.SemisWeekly; D = e.S.data;
+      const all = ["prev", "cur"].flatMap(c => W.report(WK)[c].items.filter(x => /^sl:/.test(x.key)).map(x => [c, x.key]));
+      ok(all.length, "보안 처리 대장 항목");
+      const [c, key] = all[0], o = c === "prev" ? "cur" : "prev", t0 = W.report(WK)[c].items.find(x => x.key === key).t, s1 = JSON.stringify([D.schedules, D.tasks]);
+      const pl = W.mvPlan(WK, c, key); eq(pl.org, 0);
+      const r = W.moveItem(WK, c, key, { mode: "move", per: null });
+      ok(r && JSON.stringify([D.schedules, D.tasks]) === s1 && W.report(WK)[o].items.some(x => x.inc && !x.auto && x.t === t0) && !W.report(WK)[c].items.find(x => x.key === key).inc, "보고서에서만");
+      r.undo(); eq(Object.keys(D.weeklyReports).length, 0);
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
   }
 
   /* ══════════ [DK] v1.47 메인 데스크 (문서 접수 · AI 판독 · 확인 후 반영) ══════════ */
