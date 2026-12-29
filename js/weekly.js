@@ -39,6 +39,8 @@
   const PAGE_ROWS = 72;
   const FIG_ROWS = 6;            // 그림 · 표 띠 = 6행(108pt)
   const FIG_PX = 144;            // 띠 높이(px, 96dpi)
+  const FIG_W = 560;             // 띠 너비(px) — 엑셀 반쪽(B:P 568 · R:AF 601) 안
+  const PIC_MAX = 6;             // 한 항목에 넣는 사진 수(Mark 12-29 — 여러 장)
   const ROW_PX = 24;             // 엑셀 한 행(18pt)
   const MIN_SCORE = 0;           // 이보다 낮은 항목(회색 · 반복 · 일상 점검)은 자리가 남아도 넣지 않는다 — 칸이 비면 하나는 넣는다
   const SEC_SCORE = 10;          // 분류마다 하나를 먼저 넣는 문턱(이보다 낮으면 다른 분류의 중요한 항목이 먼저)
@@ -1077,7 +1079,7 @@
   }
   const okSt = (s) => ST_IDS.indexOf(s) >= 0 || s === "none";
   const num = (v) => (typeof v === "number" && isFinite(v) ? v : null);
-  const picList = (v) => (Array.isArray(v) ? v.filter(p => isObj(p) && typeof p.url === "string" && FILE_RE.test(p.url)).slice(0, 2).map(p => ({ url: p.url, name: String(p.name || "") })) : null);
+  const picList = (v) => (Array.isArray(v) ? v.filter(p => isObj(p) && typeof p.url === "string" && FILE_RE.test(p.url)).slice(0, PIC_MAX).map(p => ({ url: p.url, name: String(p.name || "") })) : null);
   /* 지난주 금주 계획을 이어받을 때 상태는 다시 계산(예정 → 이번 주 전주 칸에서는 완료 등) */
   const noSt = (o) => { const c = clone(o); if (isObj(c)) Object.keys(c).forEach(k => { if (isObj(c[k])) delete c[k].s; }); else if (Array.isArray(c)) c.forEach(x => { if (isObj(x)) delete x.s; }); return c; };
   function colSrc(wk, c) {
@@ -1223,7 +1225,7 @@
   const findItem = (v, key) => (v.items || v.all || []).find(x => x.key === key) || null;
 
   /* ── 선별 · 한 장 맞춤 ── */
-  /* 그림 띠 = 사진(자동은 2장 — 표가 있으면 1장, 개선 전후 한 쌍은 그대로 · 직접 고르면 2장까지) + 표 · 그래프 1개 */
+  /* 그림 띠 = 사진(자동은 2장 — 표가 있으면 1장, 개선 전후 한 쌍은 그대로 · 직접 고르면 PIC_MAX 장까지) + 표 · 그래프 1개 */
   const autoPics = (b, hasViz) => b.pics.slice(0, (hasViz === undefined ? b.viz : hasViz) && !(b.pics[0] && b.pics[0].cap) ? 1 : 2);
   function figsOf(it) {
     const out = [];
@@ -1296,10 +1298,11 @@
     if (n() <= PAGE_ROWS) return;
     const chosen = () => COLS.flatMap(cc => rep[cc.id].items.filter(x => x.inc && !x.forced).map(x => ({ x, v: rep[cc.id] })));
     const order = () => chosen().sort((a, b) => a.x.score - b.x.score);
+    const ownPic = (x) => !!(x.img && x.img.length);   // 직접 고른 사진은 그림만 따로 빼지 않는다
     const steps = [
-      () => order().find(o => o.x.figOn && o.v.items.filter(y => y.inc).sort(rankSort).indexOf(o.x) >= 3),
+      () => order().find(o => o.x.figOn && !ownPic(o.x) && o.v.items.filter(y => y.inc).sort(rankSort).indexOf(o.x) >= 3),
       () => order().find(o => o.v.items.filter(y => y.inc && y.c === o.x.c).length > 1),
-      () => order().find(o => o.x.figOn),
+      () => order().find(o => o.x.figOn && !ownPic(o.x)),
       () => order().find(o => o.v.items.filter(y => y.inc).length > 1)
     ];
     for (let k = 0; k < steps.length; k++) {
@@ -1957,14 +1960,22 @@
       + `<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="4" fill="#ffffff" stroke="${VZ.line}"/>`
       + tx(8, 15, z.title, { bold: true, size: 11 }) + (sub ? tx(W - 8, 15, sub, { end: true, fill: VZ.ink2 }) : "") + body + "</svg>";
   }
-  /* 그림 띠 높이(엑셀 행 수) — 사진이 있으면 FIG_ROWS, 표 · 그래프만 있으면 그 높이만큼 */
-  function figRows(it) {
-    const figs = arrOf(it && it.figs);
-    if (!figs.length) return 0;
-    if (figs.some(f => f.k !== "viz")) return FIG_ROWS;
-    const h = Math.max(0, ...figs.map(f => vizDims(f.viz).h));
-    return Math.max(2, Math.ceil((h + 6) / ROW_PX));
+  /* 그림 띠 나누기 — [{ figs, rows, w(사진 한 장 최대 너비 · 없으면 원래대로), h }]
+     사진 2장까지는 표와 함께 한 줄(6행), 3 · 4장은 한 줄에 줄여 싣고(6행), 5 · 6장은 석 장씩 두 줄(5행씩). 3장부터 표 · 그래프는 아래 줄 */
+  function figBands(it) {
+    const figs = arrOf(it && it.figs), pics = figs.filter(f => f.k !== "viz"), viz = figs.filter(f => f.k === "viz");
+    const vrow = () => Math.max(2, Math.ceil((Math.max(0, ...viz.map(f => vizDims(f.viz).h)) + 6) / ROW_PX));
+    if (!figs.length) return [];
+    if (!pics.length) return [{ figs, rows: vrow() }];
+    if (pics.length <= 2) return [{ figs, rows: FIG_ROWS }];
+    const per = pics.length <= 4 ? pics.length : 3, out = [];
+    const rows = pics.length > per ? FIG_ROWS - 1 : FIG_ROWS, w = Math.floor((FIG_W - 10 * (per - 1)) / per);
+    for (let i = 0; i < pics.length; i += per) out.push({ figs: pics.slice(i, i + per), rows, w, h: rows * ROW_PX - 8 });
+    if (viz.length) out.push({ figs: viz, rows: vrow() });
+    return out;
   }
+  /* 그림 띠 높이(엑셀 행 수) */
+  const figRows = (it) => figBands(it).reduce((n, b) => n + b.rows, 0);
 
   /* ── 엑셀(.xlsx) — 팀 주간업무보고 KF 시트와 같은 열 · 병합 · 글꼴 · 채움 · 테두리 · 인쇄 설정. ZIP = SemisHwpx.zip ── */
   const xesc = (v) => String(v == null ? "" : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -2060,13 +2071,18 @@
       if (row.k !== "body") return;
       [row.l, row.r].forEach((cell, h) => {
         if (!cell || cell.k !== "fig" || cell.n !== 0) return;
+        let top = ri;
+        figBands(cell.it).forEach(band => {
+        const r0 = top;
+        top += band.rows;
         let x = 0;
-        const figs = arrOf(cell.it.figs).filter(f => media && media.get(f));
+        const figs = band.figs.filter(f => media && media.get(f));
         const many = figs.length >= 3;
         figs.forEach(f => {
           const m = media.get(f);
           let w = m.w, hh = m.h;
-          if (many && f.k === "pic" && w > 150) { hh = Math.round(hh * 150 / w); w = 150; }
+          if (band.w) { const k = Math.min(1, band.w / w, band.h / hh); w = Math.round(w * k); hh = Math.round(hh * k); }
+          else if (many && f.k === "pic" && w > 150) { hh = Math.round(hh * 150 / w); w = 150; }
           const a = anchorAt(h ? 17 : 1, x);
           if (!rid.has(m)) {
             const nm = "image" + (files.length + 1) + "." + m.ext;
@@ -2074,11 +2090,12 @@
             rid.set(m, "rId" + (rels.length + 1));
             rels.push(`<Relationship Id="${rid.get(m)}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${nm}"/>`);
           }
-          const nm = (f.k === "viz" ? "표 " : "사진 ") + (ri + 1) + "행";
-          anchors.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${a.col}</xdr:col><xdr:colOff>${a.off * EMU}</xdr:colOff><xdr:row>${ri}</xdr:row><xdr:rowOff>${4 * EMU}</xdr:rowOff></xdr:from><xdr:ext cx="${w * EMU}" cy="${hh * EMU}"/>`
+          const nm = (f.k === "viz" ? "표 " : "사진 ") + (r0 + 1) + "행";
+          anchors.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${a.col}</xdr:col><xdr:colOff>${a.off * EMU}</xdr:colOff><xdr:row>${r0}</xdr:row><xdr:rowOff>${4 * EMU}</xdr:rowOff></xdr:from><xdr:ext cx="${w * EMU}" cy="${hh * EMU}"/>`
             + `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${anchors.length + 2}" name="${xesc(nm)}" descr="${xesc(f.k === "viz" ? f.viz.title : f.cap || f.name || "사진")}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>`
             + `<xdr:blipFill><a:blip r:embed="${rid.get(m)}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w * EMU}" cy="${hh * EMU}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`);
           x += w + 10;
+        });
         });
       });
     });
@@ -2216,7 +2233,8 @@
   const stSpan = (it, pre) => (stLabel(it.st) ? ` <span class="${pre}st ${pre}st-${it.st}">(${esc(stLabel(it.st))})</span>` : "");
   function figsHTML(it, pre, big) {
     if (!it.figOn || !arrOf(it.figs).length) return "";
-    return `<div class="${pre}figs">` + it.figs.map(f => f.k === "viz"
+    const n = it.figs.filter(f => f.k !== "viz").length;
+    return `<div class="${pre}figs${n > 2 ? " " + pre + "fn" + (n === 4 ? 4 : 3) : ""}">` + it.figs.map(f => f.k === "viz"
       ? `<div class="${pre}fg ${pre}fv">${vizSVG(f.viz)}</div>`
       : `<figure class="${pre}fg"><img src="${esc(big ? f.url : f.th || f.url)}" alt="${esc(f.cap || docName(f.name) || "사진")}"${big ? "" : ' loading="lazy"'}>${f.cap ? `<figcaption>${esc(f.cap)}</figcaption>` : ""}</figure>`).join("") + "</div>";
   }
@@ -2256,7 +2274,10 @@
       .fg { margin: 0; flex: 0 1 auto; min-width: 0; }
       .fg img { display: block; height: 21mm; width: auto; max-width: 100%; object-fit: cover; border: .3pt solid #999; }
       .fg figcaption { font-size: 7pt; color: #444; text-align: center; line-height: 1.2; }
+      .fn3 .fg { max-width: calc((100% - 4mm) / 3); } .fn4 .fg { max-width: calc((100% - 6mm) / 4); }
+      .fn3 .fg img, .fn4 .fg img { height: auto; max-height: 21mm; }
       .fg.fv { flex: 0 0 auto; }
+      .fn3 .fg.fv, .fn4 .fg.fv { flex: 0 0 100%; max-width: 100%; }
       .fv svg { display: block; width: 44mm; height: auto; max-width: 100%; }
       .foot { margin-top: 4px; font-size: 7.5pt; color: #555; text-align: right; }
     </style></head><body>
@@ -2992,8 +3013,8 @@
   /* 그림 고르기 — 지금 그림(× 빼기) · 원본에서 찾은 그림(+ 넣기) · 사진 올리기(파일 · 붙여넣기) */
   function picsHTML(cur, cand, busy) {
     const th = (p, act, i) => `<span class="wk-pic${act === "wkpa" ? " is-cand" : ""}"><img src="${esc(p.th || p.url)}" alt="${esc(p.cap || docName(p.name) || "사진")}"><button type="button" class="wk-pic-b" data-${act}="${i}" aria-label="${act === "wkpx" ? "그림 빼기" : "그림 넣기"}" data-hint="${act === "wkpx" ? "빼기" : "넣기"}">${icon(act === "wkpx" ? "x" : "plus", 13)}</button></span>`;
-    return `<div class="wk-pics">${cur.map((p, i) => th(p, "wkpx", i)).join("")}${cur.length < 2 ? cand.map((p, i) => th(p, "wkpa", i)).join("") : ""}
-      ${cur.length < 2 ? `<button type="button" class="btn btn-ghost btn-sm" id="wk-fup"${busy ? " disabled" : ""}>${icon("image", 15)}<span>${busy ? "올리는 중…" : "사진 올리기"}</span></button>` : ""}</div>`;
+    return `<div class="wk-pics">${cur.map((p, i) => th(p, "wkpx", i)).join("")}${cur.length < PIC_MAX ? cand.map((p, i) => th(p, "wkpa", i)).join("") : ""}
+      ${cur.length < PIC_MAX || busy ? `<button type="button" class="btn btn-ghost btn-sm" id="wk-fup"${busy ? " disabled" : ""}>${icon("image", 15)}<span>${busy ? "올리는 중…" + (typeof busy === "string" ? " " + busy : "") : "사진 올리기"}</span></button>` : ""}</div>`;
   }
   async function uploadPic(file) {
     if (!window.SemisSync || !SemisSync.uploadFile) throw new Error("offline");
@@ -3008,7 +3029,7 @@
       const g = cv.getContext("2d");
       g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
       const b = await canvasBlob(cv, "image/jpeg", 0.84);
-      const nm = "weekly_" + Date.now().toString(36) + ".jpg";
+      const nm = "weekly_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) + ".jpg";
       try { out = new File([b], nm, { type: "image/jpeg" }); } catch (e) { out = b; out.name = nm; }
     } catch (e) { if (!/^image\/(jpeg|png|gif|webp)$/.test(file.type || "")) throw e; }
     const up = await SemisSync.uploadFile(out, FOLDER);
@@ -3049,7 +3070,7 @@
       <div class="form-row"><label for="wk-fd">세부 내용</label>${insHTML(true)}<textarea id="wk-fd" rows="6" maxlength="3000" placeholder="□ (일시): 12월 7일(월) 10:00&#10;□ (내용): …">${esc(it.d)}</textarea></div>
       ${mem.length > 1 ? `<div class="form-row wk-mem"><label>묶인 일정 <span class="wk-lbx">${mem.length}건</span></label><ul class="wk-meml">${mem.map((m, i) => `<li><span class="wk-memw">${esc(m.w || "")}</span><span class="wk-memt">${esc(m.t)}</span><button type="button" class="link-btn" data-wkmem="${i}">따로 떼기</button></li>`).join("")}</ul></div>` : ""}
       ${xfacts.length ? `<div class="wk-facts"><span class="wk-fl">더 넣을 수 있는 내용</span>${xfacts.map((f, i) => `<button type="button" class="wk-fact" data-wkfact="${i}">${icon("plus", 12)}<span>${esc(f.replace(/^□ /, ""))}</span></button>`).join("")}</div>` : ""}
-      <div class="form-row"><label>그림</label><div id="wk-fpics">${picsHTML(pics, cands(), false)}</div><input type="file" id="wk-ffile" accept="image/*" hidden></div>
+      <div class="form-row"><label>그림 <span class="wk-lbx">사진 ${PIC_MAX}장까지</span></label><div id="wk-fpics">${picsHTML(pics, cands(), false)}</div><input type="file" id="wk-ffile" accept="image/*" multiple hidden></div>
       <div class="form-row"><label>표 · 그래프</label>${segHTML("vz", vzKinds, vk)}<div id="wk-fvz" class="wk-vzed"></div></div>
       ${b ? `<p class="wk-from">${icon(b.src === "task" ? "check" : "calendar", 14)}<span>${esc({ sched: "일정", task: "할 일", seclog: "점검 기한", learn: "교육 전파", safety: "안전점검" }[b.src] || "일정")} · ${esc(b.when)}${b.who.length ? " · " + esc(b.who.join(", ")) : ""}</span></p>` : ""}
       ${b && b.memo ? `<details class="wk-memo"><summary>${b.src === "task" ? "할 일 메모" : "일정 메모"}</summary><div class="wk-memo-x">${esc(b.memo)}</div><button type="button" class="link-btn" id="wk-fmemo">세부 내용에 넣기</button></details>` : ""}
@@ -3069,18 +3090,29 @@
       ta.focus();
     };
     const fin = $("#wk-ffile");
-    const addFile = async (f) => {
-      if (!f || !/^image\//.test(f.type || "") || pics.length >= 2 || upBusy) return;
-      upBusy = true; paintPics();
-      try { pics.push(await uploadPic(f)); picTouched = true; } catch (e) { toast("사진을 올리지 못했습니다.", true); }
-      upBusy = false; paintPics();
+    const picHost = $("#wk-fpics");
+    /* 여러 장 — 고른 순서대로 하나씩 올린다. 자리가 모자라면 앞에서부터, 창을 닫으면 멈춘다 */
+    const addFiles = async (list) => {
+      const fs = Array.from(list || []).filter(f => f && /^image\//.test(f.type || ""));
+      if (!fs.length || upBusy) return;
+      const room = PIC_MAX - pics.length, go = fs.slice(0, Math.max(0, room)), over = fs.length - go.length;
+      let bad = 0;
+      for (let i = 0; i < go.length && picHost.isConnected; i++) {
+        upBusy = go.length > 1 ? (i + 1) + "/" + go.length : true; paintPics();
+        try { pics.push(await uploadPic(go[i])); picTouched = true; } catch (e) { bad++; }
+      }
+      upBusy = false;
+      if (!picHost.isConnected) return;
+      paintPics();
+      const msg = (bad ? (go.length > 1 ? "사진 " + bad + "장을" : "사진을") + " 올리지 못했습니다." : "") + (over ? (bad ? " " : "") + "사진은 " + PIC_MAX + "장까지 넣을 수 있어 " + over + "장은 뺐습니다." : "");
+      if (msg) toast(msg, true);
     };
     function paintPics() {
-      const host = $("#wk-fpics");
-      if (!host) return;
+      const host = picHost;
+      if (!host.isConnected) return;
       host.innerHTML = picsHTML(pics, cands(), upBusy);
       $$("[data-wkpx]", host).forEach(x => x.onclick = () => { pics.splice(Number(x.dataset.wkpx), 1); picTouched = true; paintPics(); });
-      $$("[data-wkpa]", host).forEach(x => x.onclick = () => { if (pics.length < 2) { pics.push(cands()[Number(x.dataset.wkpa)]); picTouched = true; paintPics(); } });
+      $$("[data-wkpa]", host).forEach(x => x.onclick = () => { if (pics.length < PIC_MAX) { pics.push(cands()[Number(x.dataset.wkpa)]); picTouched = true; paintPics(); } });
       const up = $("#wk-fup", host); if (up) up.onclick = () => fin.click();
     }
     paintPics();
@@ -3119,10 +3151,10 @@
     }
     wireSeg(box, "vz", (k) => { readVz(); vk = k; paintVz(); });
     paintVz();
-    fin.onchange = () => { const f = fin.files && fin.files[0]; fin.value = ""; addFile(f); };
+    fin.onchange = () => { const fs = Array.from(fin.files || []); fin.value = ""; addFiles(fs); };
     box.addEventListener("paste", (e) => {
-      const f = Array.from((e.clipboardData && e.clipboardData.files) || []).find(x => /^image\//.test(x.type || ""));
-      if (f) { e.preventDefault(); addFile(f); }
+      const fs = Array.from((e.clipboardData && e.clipboardData.files) || []).filter(x => /^image\//.test(x.type || ""));
+      if (fs.length) { e.preventDefault(); addFiles(fs); }
     });
     const aib = $("#wk-fai");
     if (aib) aib.onclick = async () => {
@@ -3443,7 +3475,7 @@
   window.SemisDeep = window.SemisDeep || {};
   window.SemisDeep[MOD] = () => { wk = ""; scr = "rep"; };
   window.SemisWeekly = {
-    SECS, COLS, ST, KF_COLS, WRAP, MAX_ITEMS, PAGE_ROWS, FIG_ROWS,
+    SECS, COLS, ST, KF_COLS, WRAP, MAX_ITEMS, PAGE_ROWS, FIG_ROWS, PIC_MAX, figBands,
     weekOf, rangeOf, occs, autoItems, classify, memoOf, ptPieces, whenText, splitPlace, tidyTitle, tkey, htmlBits, sentence, scrub,
     colView, colSrc, report, figsOf, setItem, addItem, delItem, placeAt, mutate, mvPlan, moveItem, moveForm, whenIn, whenSwap,
     stdLine, detailLines, textW, wrap, colLines, sheetRows, bookParts, xlsxBytes, fileName, reportHTML, hdrText, vizSVG, vizDims, vzFold, figRows, cellText, fitDoc, gaejo, tighten, shortPt, unclip, bossD, mergeRule, mergeForm, pathStrip, junk, memoPts, sumBlock, aiNeed, polishOne, cleanViz, vizOf, vizAs,
