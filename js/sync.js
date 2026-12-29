@@ -13,6 +13,7 @@
   const FN_FILES = SUPA_URL + "/functions/v1/semis-logi-files";
   const FN_FAV = SUPA_URL + "/functions/v1/semis-logi-favicon";
   const FN_ARGO = SUPA_URL + "/functions/v1/semis-logi-argo";
+  const FN_PLAN = SUPA_URL + "/functions/v1/semis-logi-plan";
   const CHANNEL = "semis-logi-sync";
 
   const SYNC_KEYS = ["menus", "notices", "schedules", "assignees", "assigneesSeeded", "minutes", "minuteFolders", "levelHistory", "safetyBoard", "contacts", "gcal", "vault", "regulations", "equipment", "crisis", "fleet", "audits", "phonebook", "training", "seclog", "seclogCfg", "serp", "serpRuns", "threat", "threatRuns", "threatChecks", "patrol", "patrolCfg", "patrolPeople", "secPost", "secPostImg", "selfChecks", "selfCheckCfg", "docs", "partners", "contracts", "kcra", "secCases", "spBook", "safetyChecks", "dissem", "scrStats", "desk", "boards", "usRescreen", "learn", "roster", "tasks", "taskCfg", "weeklyReports"];
@@ -761,6 +762,15 @@
     return true;
   }
 
+  /* 지금 쓰는 Supabase 요금제 — Edge Function semis-logi-plan(시스템관리자)이 { ok, plan } 또는 { ok: false, error } 반환. 저장소 관리 한도용 */
+  async function planInfo() {
+    if (typeof fetch === "undefined") throw new Error("offline");
+    if (!token) { const e = new Error("auth"); e.status = 401; throw e; }
+    const res = await fetchT(FN_PLAN, { method: "POST", headers: { "Content-Type": "application/json", "x-semis-token": token }, body: "{}" });
+    if (!res.ok) throw httpErr("plan", res);
+    return res.json();
+  }
+
   /* 사이트 파비콘 — Edge Function semis-logi-favicon(시스템관리자)이 { data: "data:<형식>;base64,…", type, src } 반환.
      화면이 64px PNG로 줄여 메뉴에 저장 */
   async function favicon(url) {
@@ -873,7 +883,7 @@
 
   window.SemisSync = {
     start, init: start, stop, syncNow, uploadFile, fetchKV, ANON: SUPA_KEY, URL: SUPA_URL,
-    listFiles, deleteFile, signFiles, filesCall, countRows, BUCKET, PUBLIC_PREFIX, FN_FILES, favicon, FN_FAV, FN_ARGO,
+    listFiles, deleteFile, signFiles, filesCall, countRows, BUCKET, PUBLIC_PREFIX, FN_FILES, favicon, planInfo, FN_FAV, FN_ARGO, FN_PLAN,
     push, pull, applyRemote, onBroadcast,
     history, historyValue, restoreHistory,
     confirmWipe, guardEvents, guardWipe, GUARD_MIN,
