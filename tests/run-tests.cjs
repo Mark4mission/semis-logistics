@@ -483,6 +483,12 @@ function makeServer(opts = {}) {
       }
       return reply(400, { ok: false, error: "op" });
     }
+    if (u.indexOf("/functions/v1/semis-logi-plan") >= 0) {
+      const s = sessOf(o);
+      if (!s) return reply(401, { ok: false, error: "auth" });
+      if (rankOf(s) < 4) return reply(403, { ok: false, error: "forbidden" });
+      return srv.plan ? reply(200, typeof srv.plan === "string" ? { ok: true, plan: srv.plan } : srv.plan) : reply(500, {});
+    }
     if (method === "PUT" && u.indexOf("/object/upload/sign/semis-logi-files/") >= 0) {
       const p = u.split("/object/upload/sign/semis-logi-files/")[1].split("?")[0];
       srv.files[p] = { size: 1, updated: new Date().toISOString() };
@@ -1200,7 +1206,8 @@ function makeServer(opts = {}) {
     });
     t("S11 저장소 탭: fetch 없이도 렌더(조회 실패 안내)", () => {
       qa(e, ".tab").find(x => x.dataset.tab === "storage").click();
-      ok(q(e, "#view").textContent.includes("semis-logi-files"));
+      ok(q(e, "#st-file-gauge").textContent.includes("파일 스토리지") && q(e, "#st-db-gauge"), "용량 칸");
+      ok(!q(e, "#st-gauges .st-bar") && !/무료/.test(q(e, "#st-gauges").parentNode.textContent), "요금제를 모르면 한도를 보이지 않음");
       ok(qa(e, ".st-tbl").length >= 1);
     });
     t("S12 저장소 유틸: orphanFiles 안전장치 · fmtBytes", () => {
@@ -17036,6 +17043,70 @@ function makeServer(opts = {}) {
         ok(/잠갔습니다/.test(q(e, "#st-orphans").textContent) && !q(e, "#st-del") && !qa(e, "#st-orphans .st-o").length, "잠금: " + q(e, "#st-orphans").textContent);
         e.Sync.stop();
       }
+    });
+    /* v1.146 — 저장 용량 한도 = 지금 쓰는 요금제(semis-logi-plan) · 사용량 = 서버 실제 값(semis_logi_usage) */
+    const GBX = 1024 ** 3, MBX = 1024 ** 2;
+    const USE = () => ({ ok: true, db: 375 * MBX, files: { "semis-files": { n: 189, bytes: 134 * MBX }, "semis-logi-files": { n: 1664, bytes: 887 * MBX } } });
+    const capEnv = async (plan, use) => {
+      const { e, sv } = await boardEnv("admin-pw-111");
+      sv.plan = plan; if (use) sv.rpc.semis_logi_usage = (b, o) => use(b, o, sv);
+      go(e, "settings"); await tick(10);
+      q(e, '.tab[data-tab="storage"]').click(); await tick(40);
+      const cap = () => ["#st-plan", "#st-file-gauge", "#st-db-gauge", "#st-plan-note"].map(s => q(e, s).textContent.replace(/\s+/g, " ").trim());
+      return { e, sv, cap };
+    };
+    await ta("BB15 저장 용량: Pro 면 Pro 한도 · 무료면 무료 한도 — 새로고침마다 서버에서 다시 확인", async () => {
+      const { e, sv, cap } = await capEnv("pro", USE);
+      let [pl, f, d, n] = cap();
+      eq(pl, "Pro 요금제");
+      ok(/1021\.0 MB \/ 100\.00 GB/.test(f) && /1\.0% 사용/.test(f), "파일 = 두 시스템 합산: " + f);
+      ok(/H:drive 887\.0 MB\(1664개\) · SeMIS v2 134\.0 MB\(189개\)/.test(f), f);
+      ok(/375\.0 MB \/ 8\.00 GB/.test(d) && /4\.6% 사용/.test(d), "데이터베이스 전체 크기: " + d);
+      ok(/Pro 요금제 기본 제공량/.test(n) && !/무료/.test(n), n);
+      ok(q(e, "#st-file-gauge .st-bar-fill.ok") && q(e, "#st-db-gauge .st-bar-fill.ok"), "여유 = 초록");
+      sv.plan = "free";
+      q(e, "#st-reload").click(); await tick(40);
+      [pl, f, d, n] = cap();
+      eq(pl, "무료 요금제");
+      ok(/\/ 1\.00 GB/.test(f) && /99\.7% 사용/.test(f) && q(e, "#st-file-gauge .st-bar-fill.danger"), f);
+      ok(/\/ 500\.0 MB/.test(d) && /75\.0% 사용/.test(d) && q(e, "#st-db-gauge .st-bar-fill.warn"), d);
+      eq(sv.calls.filter(c => /semis-logi-plan$/.test(c.url)).length, 2, "열 때 · 새로고침 때 한 번씩");
+      ok(sv.calls.filter(c => /semis-logi-plan$/.test(c.url)).every(c => c.token), "세션으로 요청");
+      e.Sync.stop();
+    });
+    await ta("BB15b 저장 용량: 요금제를 확인하지 못하면 한도 · 비율을 보이지 않고 까닭만", async () => {
+      for (const [plan, why] of [[{ ok: false, error: "unset" }, "확인 키 미등록"], [{ ok: false, error: "key" }, "확인 키 만료"], [{ ok: false, error: "api" }, "응답 없음"], [null, "응답 없음"]]) {
+        const { e, cap } = await capEnv(plan, USE);
+        const [pl, f, d, n] = cap();
+        eq(pl, "", "요금제 이름 없음");
+        ok(/1021\.0 MB/.test(f) && /375\.0 MB/.test(d) && !/%|\/ /.test(f + d) && !q(e, "#st-gauges .st-bar"), "사용량만: " + f + " | " + d);
+        ok(n.includes(why) && !q(e, "#st-plan-note").classList.contains("m-hide"), n);
+        e.Sync.stop();
+      }
+    });
+    await ta("BB15c 저장 용량: 실제 사용량을 못 받으면 H:drive 몫만 — 합산 한도와 견주지 않음", async () => {
+      const { e, cap } = await capEnv("pro", null);
+      const [pl, f, d, n] = cap();
+      eq(pl, "Pro 요금제");
+      ok(/H:drive 파일만/.test(f) && /근사치/.test(d) && !q(e, "#st-gauges .st-bar"), f + " | " + d);
+      ok(/받지 못해/.test(n), n);
+      e.Sync.stop();
+    });
+    t("BB15d 저장 용량: 계약별 한도 요금제는 이름만 · 늦게 온 옛 답은 버림 · 이름에 든 태그는 글자로", () => {
+      const { w } = makeEnv(), V = w.SemisStorage.capacityView, ss = { total: 10, rows: [] };
+      const v = V({ plan: { ok: true, plan: "enterprise" }, use: USE(), files: [], ss });
+      eq([v.name, v.file.limit, v.db.limit, v.warn].join("/"), "Enterprise///false");
+      ok(/계약별/.test(v.note), v.note);
+      eq(V({ plan: { ok: true, plan: "constructor" }, use: USE(), files: [], ss }).file.limit, null, "물려받은 이름은 요금제가 아님");
+      eq(w.SemisStorage.PLAN.free.file + "/" + w.SemisStorage.PLAN.pro.file, GBX + "/" + 100 * GBX);
+      ok(/my !== capSeq/.test(read("js/modules.js")) && /esc\(v\.name\)/.test(read("js/modules.js")));
+    });
+    t("BB15e 서버 원본: semis-logi-plan · semis_logi_usage = 시스템관리자만 · 키 값 없음", () => {
+      const f = read("tools/edge/semis-logi-plan.ts"), s = read("tools/sql/semis-logi-usage.sql");
+      ok(/semis_logi_file_auth/.test(f) && /rank \|\| 0\) < 4/.test(f) && /LOGI_PLAN_TOKEN/.test(f), "관리자 세션 · 비밀값 이름");
+      ok(!/sbp_[A-Za-z0-9]{8,}/.test(f + s) && !/eyJ[A-Za-z0-9_-]{20,}/.test(f + s) && !/SERVICE_ROLE/.test(f), "키 없음");
+      ok(/edu_admin\(\) a where a\.rank >= 4/.test(s), "시스템관리자만");
+      ok(/revoke execute on function public\.semis_logi_usage\(\) from public, anon, authenticated;/.test(s) && /grant execute on function public\.semis_logi_usage\(\) to anon, service_role;/.test(s), "실행 권한");
     });
     t("BB14d 서버 원본: semis_logi_edu_files = 시스템관리자 · anon 만 실행(authenticated 없음) · 화면이 부름", () => {
       const M = read("js/modules.js"), ES = read("tools/sql/semis-logi-edu.sql");

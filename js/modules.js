@@ -1649,8 +1649,15 @@
   }
 
   /* ── 저장소 관리 탭(시스템관리자 전용) ── */
-  const STORE_LIMIT = 1024 * 1024 * 1024;
-  const DB_LIMIT = 500 * 1024 * 1024;
+  /* 한도 — 지금 쓰는 Supabase 요금제의 기본 제공량(supabase.com/pricing · 2026-12-29). 요금제는 화면을 열 때마다 서버(semis-logi-plan)에서 읽는다.
+     파일은 조직 합산(SeMIS v2 포함), 데이터베이스는 프로젝트별. 목록에 없는 요금제(enterprise 등)는 이름만 보이고 한도는 표시하지 않는다 */
+  const PLAN = {
+    free: { name: "무료", file: 1024 ** 3, db: 500 * 1024 ** 2 },
+    pro: { name: "Pro", file: 100 * 1024 ** 3, db: 8 * 1024 ** 3 },
+    team: { name: "Team", file: 100 * 1024 ** 3, db: 8 * 1024 ** 3 }
+  };
+  const PLAN_ERR = { unset: "확인 키 미등록", key: "확인 키 만료 또는 권한 없음", busy: "요청이 많아 잠시 뒤 다시 확인" };
+  const BUCKET_LABEL = { "semis-logi-files": "H:drive", "semis-files": "SeMIS v2" };
   const FRESH_MS = 24 * 3600 * 1000;
   const FOLDER_LABEL = {
     "notices": "공지 이미지", "attach": "공지 첨부", "schedules": "일정 메모 첨부",
@@ -1701,27 +1708,51 @@
       return true;
     });
   }
+  /* limit 이 없으면(요금제 확인 전 · 실패) 사용량만 — 틀린 한도를 보이지 않는다 */
   function gaugeHTML(label, used, limit, note) {
-    const p = pct(used, limit);
+    const p = limit ? pct(used, limit) : 0;
     return `<div class="st-gauge">
       <div class="st-gauge-head"><b>${esc(label)}</b>
         <span class="spacer"></span>
-        <span class="st-gauge-num">${esc(fmtBytes(used))} <span>/ ${esc(fmtBytes(limit))}</span></span></div>
-      <div class="st-bar"><div class="st-bar-fill ${gaugeTone(p)}" style="width:${p.toFixed(1)}%"></div></div>
-      <div class="st-gauge-foot">${p.toFixed(1)}% 사용${note ? " · " + esc(note) : ""}</div>
+        <span class="st-gauge-num">${used === null ? "-" : esc(fmtBytes(used))}${limit ? ` <span>/ ${esc(fmtBytes(limit))}</span>` : ""}</span></div>
+      ${limit ? `<div class="st-bar"><div class="st-bar-fill ${gaugeTone(p)}" style="width:${p.toFixed(1)}%"></div></div>` : ""}
+      <div class="st-gauge-foot">${[limit && used !== null ? p.toFixed(1) + "% 사용" : "", esc(note || "")].filter(Boolean).join(" · ")}</div>
     </div>`;
+  }
+  /* 용량 칸 — st = { plan: 서버 답 | null(확인 중), use: semis_logi_usage 답 | null | false(못 받음), files: 파일 목록 | null | false, ss } */
+  function capacityView(st) {
+    const pl = st.plan, key = pl && pl.ok ? String(pl.plan) : "";
+    const known = Object.prototype.hasOwnProperty.call(PLAN, key) ? PLAN[key] : null;
+    const name = known ? known.name : key ? key.charAt(0).toUpperCase() + key.slice(1) : "";
+    const note = !pl ? "요금제를 확인하는 중…"
+      : known && st.use === false ? "실제 사용량을 받지 못해 한도와 견주지 않습니다."
+      : known ? known.name + " 요금제 기본 제공량 기준입니다. 파일 한도는 SeMIS v2와 합산합니다."
+      : key ? name + " 요금제는 계약별 한도라 표시하지 않습니다."
+      : "요금제를 확인하지 못해 한도를 표시하지 않습니다(" + (PLAN_ERR[pl.error] || "응답 없음") + ").";
+    const cnt = (n) => n + "개 파일";
+    let file, db;
+    if (st.use) {
+      const b = st.use.files || {}, ids = Object.keys(b).sort((x, y) => b[y].bytes - b[x].bytes);
+      file = { used: ids.reduce((s, k) => s + (Number(b[k].bytes) || 0), 0), limit: known && known.file,
+        note: ids.map(k => (BUCKET_LABEL[k] || k) + " " + fmtBytes(b[k].bytes) + "(" + b[k].n + "개)").join(" · ") || cnt(0) };
+      db = { used: Number(st.use.db) || 0, limit: known && known.db, note: "H:drive 자료 " + fmtBytes(st.ss.total) + " · 나머지는 SeMIS v2 · 변경 이력 · 서버 기록" };
+    } else {
+      /* 실제 사용량을 못 받으면 H:drive 몫만 — 합산 한도와 견주지 않는다 */
+      const wait = st.use === null, fs = Array.isArray(st.files) ? st.files : null;
+      file = { used: fs && !wait ? fs.reduce((s, f) => s + f.size, 0) : null, limit: null,
+        note: wait || st.files === null ? "불러오는 중…" : fs ? "H:drive 파일만 · " + cnt(fs.length) : "조회 실패" };
+      db = { used: wait ? null : st.ss.total, limit: null, note: wait ? "불러오는 중…" : "H:drive 자료만(근사치) · " + st.ss.rows.length + "개 컬렉션" };
+    }
+    return { name, note, warn: !!pl && (!key || st.use === false), file, db };
   }
   function renderStorageTab(box) {
     const ss = storeSizes();
     box.innerHTML = `
       <div class="card">
-        <div class="card-title">${SeMIS.icon("database", 17)}<span>저장 용량 현황</span><span class="spacer"></span>
+        <div class="card-title">${SeMIS.icon("database", 17)}<span>저장 용량 현황</span><span id="st-plan"></span><span class="spacer"></span>
           <button class="btn btn-ghost btn-sm" id="st-reload">${SeMIS.icon("refresh", 15)}<span>새로고침</span></button></div>
-        <div class="st-gauges">
-          <div id="st-file-gauge">${gaugeHTML("파일 스토리지 (semis-logi-files)", 0, STORE_LIMIT, "불러오는 중…")}</div>
-          ${gaugeHTML("데이터베이스 (semis_logi_store)", ss.total, DB_LIMIT, ss.rows.length + "개 컬렉션")}
-        </div>
-        <p class="form-hint m-hide" style="margin-top:10px">무료 플랜 기준(파일 1GB · DB 500MB). 데이터베이스 수치는 컬렉션 JSON 합계의 근사치입니다.</p>
+        <div class="st-gauges" id="st-gauges"></div>
+        <p class="form-hint" id="st-plan-note" style="margin-top:10px"></p>
       </div>
       <div class="card">
         <div class="card-title">${SeMIS.icon("folder", 17)}<span>분류별 파일</span></div>
@@ -1747,15 +1778,34 @@
         </table>
       </div>`;
     $("#st-reload").onclick = () => renderStorageTab(box);
-    loadStorage(box);
+    loadStorage(box, loadCapacity(ss));
   }
-  function loadStorage(box) {
+  /* 요금제 · 실제 사용량 — 화면을 열 때와 새로고침 때마다 서버에서 새로 받는다(저장하지 않음). 돌려주는 함수로 파일 목록 결과를 받는다 */
+  let capSeq = 0;
+  function loadCapacity(ss) {
+    const my = ++capSeq, st = { plan: null, use: null, files: null, ss };
+    const paint = () => {
+      const g = $("#st-gauges");
+      if (!g || my !== capSeq) return;
+      const v = capacityView(st);
+      $("#st-plan").innerHTML = v.name ? `<span class="badge badge-blue">${esc(v.name)} 요금제</span>` : "";
+      g.innerHTML = `<div id="st-file-gauge">${gaugeHTML("파일 스토리지", v.file.used, v.file.limit, v.file.note)}</div>
+        <div id="st-db-gauge">${gaugeHTML("데이터베이스", v.db.used, v.db.limit, v.db.note)}</div>`;
+      const n = $("#st-plan-note");
+      n.textContent = v.note; n.classList.toggle("m-hide", !v.warn);
+    };
+    const S = window.SemisSync, get = (f) => { try { return Promise.resolve(f()); } catch (e) { return Promise.reject(e); } };
+    get(() => S.planInfo()).then(d => { st.plan = d && typeof d === "object" ? d : { ok: false, error: "api" }; }, () => { st.plan = { ok: false, error: "api" }; }).then(paint);
+    get(() => S.rpc("semis_logi_usage", {})).then(d => { st.use = d && d.ok ? d : false; }, () => { st.use = false; }).then(paint);
+    paint();
+    return (files) => { st.files = files; paint(); };
+  }
+  function loadStorage(box, onFiles) {
     const fail = (msg) => {
       ["#st-folders", "#st-orphans"].forEach(sel => {
         const el = $(sel); if (el) { el.className = ""; el.innerHTML = `<div class="empty">${esc(msg)}</div>`; }
       });
-      const g = $("#st-file-gauge");
-      if (g) g.innerHTML = gaugeHTML("파일 스토리지", 0, STORE_LIMIT, "조회 실패");
+      onFiles(false);
     };
     if (!window.SemisSync || !SemisSync.listFiles) { fail("동기화 모듈이 로드되지 않아 조회할 수 없습니다."); return; }
     const bbsRefs = window.SemisBoard ? SemisBoard.fileRefs() : Promise.resolve([]);
@@ -1763,7 +1813,7 @@
     Promise.all([SemisSync.listFiles(), bbsRefs, eduRefs]).then(([files, bbs, edu]) => {
       if (!$("#st-folders")) return;
       const total = files.reduce((s, f) => s + f.size, 0);
-      $("#st-file-gauge").innerHTML = gaugeHTML("파일 스토리지 (semis-logi-files)", total, STORE_LIMIT, files.length + "개 파일");
+      onFiles(files);
       const byFolder = {};
       files.forEach(f => {
         const k = f.folder || "";
@@ -1845,6 +1895,6 @@
     };
   }
 
-  window.SemisStorage = { fmtBytes, storeSizes, referencedPaths, orphanFiles, folderName, STORE_LIMIT, DB_LIMIT, FRESH_MS };
+  window.SemisStorage = { fmtBytes, storeSizes, referencedPaths, orphanFiles, folderName, capacityView, PLAN, FRESH_MS };
   window.SemisDashFx = { zeroDays, openActions, tkItems, buildStatus };
 })();
