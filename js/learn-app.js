@@ -391,11 +391,14 @@
     else if (view) window.open(href, "_blank", "noopener");
     else api._open(href);
   }
+  /* 본문의 [사진 n] = n 번째 사진 자료(관리 화면이 저장할 때 맞춘다). 본문에 나온 사진은 아래 자료 목록에 되풀이하지 않는다 */
+  const bodyPic = (n) => st.items.filter(it => it.type === "image")[n - 1];
   function p2HTML() {
+    const inb = MD() && MD().picsIn ? MD().picsIn(st.body).map(bodyPic).filter(Boolean) : [], rest = st.items.filter(it => inb.indexOf(it) < 0);
     return stepsHTML(2) + heroHTML(false) + `<section class="ln-card">
       <h2>교육 내용</h2>
-      <div class="ln-body">${MD() ? MD().html(st.body) : esc(st.body)}</div>
-      ${st.items.length ? `<div class="ln-media">${st.items.map(itemHTML).join("")}</div>` : ""}
+      <div class="ln-body">${MD() ? MD().html(st.body, { pic: (n) => { const it = bodyPic(n); return it ? itemHTML(it) : ""; } }) : esc(st.body)}</div>
+      ${rest.length ? `<div class="ln-media">${rest.map(itemHTML).join("")}</div>` : ""}
       <p class="ln-msg" id="ln-media-err"${st.mediaErr ? "" : " hidden"}>${esc(st.mediaErr)}</p>
       <div class="ln-end" id="ln-end"></div>
     </section>
