@@ -122,9 +122,10 @@
     const gl = Array.from(by.values()).sort((a, b) => (b.self - a.self) || a.g.localeCompare(b.g, "ko"));
     gl.forEach(g => { g.n = g.mem.length; g.ok = g.mem.filter(m => m.st === "ok").length; g.pct = g.n ? Math.round(g.ok / g.n * 100) : 0; });
     const ok = mem.filter(m => m.st === "ok").length;
-    /* 제외(v1.128) — 무효(void) 기록 가운데 진행 현황에 남지 않는 사람(명단 외 · 대상 밖). 집계 · 기록부에는 없고 '제외' 보기에서만(제외 취소) */
+    /* 제외(v1.128) — 무효(void) 기록 가운데 진행 현황에 남지 않는 사람(명단 외 · 대상 밖). 집계 · 기록부에는 없고 '제외' 보기에서만(제외 취소).
+       초기화한 기록(reset, v1.152)은 '아직 시작하지 않은 사람'이라 제외에도 넣지 않는다 */
     const shown = new Set(mem.map(m => m.pid).filter(Boolean));
-    const out = (S.rows || []).filter(r => r.cid === c.id && r.state === "void" && !(r.pid && shown.has(r.pid)))
+    const out = (S.rows || []).filter(r => r.cid === c.id && r.state === "void" && !r.reset && !(r.pid && shown.has(r.pid)))
       .map(r => ({ key: "r:" + r.rid, pid: "", name: r.name, org: r.org, part: r.part, emp: r.emp, gender: r.gender || "", title: "",
         group: groupOf(r), tgt: false, manual: !!r.manual, row: r, note: "", st: "out" }));
     return { mem, out, groups: gl, n: mem.length, ok, start: mem.filter(m => m.st === "start").length, manual: mem.filter(m => m.manual).length,
@@ -234,7 +235,7 @@
           <td>${esc(unitOf(m))}${m.org !== SELF && m.org !== m.group ? "" : ""}</td><td class="mono">${esc(m.emp || "-")}</td>
           <td>${ui.chip(lb[0], lb[1])}${m.note ? ` <span class="ln-dim">${esc(m.note)}</span>` : ""}</td>
           ${own ? `<td class="ln-tel">${telCell(m)}</td>` : ""}
-          <td class="mono">${esc(r && r.at ? r.at.slice(2).replace(/-/g, ".") : r && (r.state === "start" || m.st === "out") ? "시작 " + String(r.start || "").slice(5).replace(/-/g, ".") : "")}</td>
+          <td class="mono">${esc(r && r.at && r.state !== "start" ? r.at.slice(2).replace(/-/g, ".") : r && (r.state === "start" || m.st === "out") ? "시작 " + String(r.start || "").slice(5).replace(/-/g, ".") : "")}</td>
           <td>${r && r.state === "ok" && signs[r.rid] ? `<img class="ln-sg" src="${esc(signs[r.rid])}" alt="${esc(m.name)} 서명">` : ""}</td>
           ${canW() ? `<td class="td-act">${m.st !== "out" || adm ? `<button type="button" class="mt-btn" data-lnm="${esc(m.key)}" title="${esc(m.name)} 관리" aria-label="${esc(m.name)} 관리">${icon("more", 16)}</button>` : ""}</td>` : ""}</tr>`; }).join("")}
     </tbody></table></div>`;
@@ -273,6 +274,7 @@
         + rare("xlsx", "down", "기록부 엑셀")
         + (canW() && c.state === "open" ? rare("close", "lock", "마감") : "")
         + (canW() && c.state === "closed" ? rare("reopen", "refresh", "다시 열기") : "")
+        + (canW() && canReset(s, g) ? rare("reset", "refresh", "교육 진행 초기화") : "")
         + (canW() ? rare("del", "trash", "삭제") : "")
         + `<button type="button" class="btn btn-ghost btn-sm no-print" data-print-btn="1" id="ln-print">${icon("print", 17)}<span>인쇄</span></button>` })
       + ui.stats([
@@ -326,6 +328,7 @@
     const opts = [];
     if (off) { if (canOut()) opts.push(["in", "제외 취소"]); }
     else if (m.pid && m.st !== "ok") opts.push(["note", m.note ? "미실시 사유 고치기" : "미실시 사유 적기"]);
+    if (!off && r && r.state === "start") opts.push(["reset", "교육 진행 초기화"]);
     if (m.pid && m.tgt) opts.push(["drop", "교육 대상에서 빼기"]);
     if (m.pid && !m.tgt && people().some(p => p.id === m.pid && !p.left)) opts.push(["back", "교육 대상으로 되돌리기"]);
     if (!off && r && r.state === "ok") opts.push(["void", "이수 무효(다시 받기)"]);
@@ -340,6 +343,7 @@
       const k = b.dataset.mk;
       if (k === "note") return noteForm(c, m);
       if (k === "void") return confirmModal(m.name + "님의 이수를 무효로 할까요? 다시 학습 · 서명해야 완료됩니다.", () => adminAct({ act: "void", rid: r.rid }));
+      if (k === "reset") return confirmModal(m.name + "님의 교육 진행을 초기화할까요? 처음부터 다시 시작합니다." + (m.pid ? "" : " 다시 시작할 때까지 진행 현황에 보이지 않습니다."), () => resetRun(c, { rid: r.rid }, m.name + "님의 교육 진행을 초기화했습니다."));
       if (k === "link") return linkPerson(c, m);
       if (k === "out") return confirmModal(m.name + "님을 이 교육 대상에서 제외할까요? 대상 · 완료율 · 기록부에서 빠집니다." + (m.st === "ok" ? " 이수 기록 · 서명도 기록부에 나오지 않습니다." : ""), () => adminAct({ act: "void", rid: r.rid }));
       if (k === "in") return adminAct({ act: "restore", rid: r.rid });
@@ -384,15 +388,52 @@
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     $("#modal-box [data-act=ok]").onclick = () => { const pid = $("#ln-lk").value; if (pid) adminAct({ act: "link", rid: m.row.rid, pid }); };
   }
-  async function adminAct(p) {
+  /* said(d) = 끝난 뒤 안내(없으면 '반영했습니다') · none = 바꿀 기록이 없을 때 안내 */
+  async function adminAct(p, said, none) {
     try {
       const d = await rpc("semis_logi_learn_admin", { p });
       if (!d || !d.ok) throw new Error((d && d.error) || "admin");
-      closeModal(); toast("반영했습니다.");
-      S.at = 0; delete S.signs[sel];
+      closeModal(); if (said) said(d); else toast("반영했습니다.");
+      S.at = 0; delete S.signs[p.cid || sel];
       await loadStats(true);
-      SeMIS.renderView();
-    } catch (e) { toast(String(e.message) === "dup" ? "그 사람은 이미 이수 기록이 있습니다." : "반영하지 못했습니다.", true); }
+      if (routeIs() && view !== "edit") SeMIS.renderView();
+    } catch (e) {
+      const m = String(e.message);
+      toast(m === "dup" ? "그 사람은 이미 이수 기록이 있습니다." : m === "none" && none ? none : "반영하지 못했습니다.", true);
+    }
+  }
+
+  /* ── 교육 진행 초기화(v1.152) — 한 사람(진행 중) 또는 교육 전체. 기록을 '시작 전'으로 돌려 처음부터 다시 받게 한다(학습 화면의 이어 하기도 버린다 — learn-app.js).
+     서버는 지우지 않고 초기화 표시만 하므로 토스트의 [되돌리기]로 돌아온다. 이수를 마친 한 사람은 종전 '이수 무효(다시 받기)' */
+  const going = (g) => g.mem.filter(m => m.row && m.row.state === "start").length;
+  /* 마감 · 기간 끝남이면 다시 받을 수 없으므로 단추를 보이지 않는다 */
+  const canReset = (s, g) => (s.k === "live" || s.k === "soon") && g.loaded && going(g) + g.ok > 0;
+  function resetRun(c, p, msg) {
+    if (!canW()) return;
+    return adminAct(Object.assign({ act: "reset" }, p), (d) => toast(msg, false, { label: "되돌리기", run: () => {
+      if (!canW()) return;
+      adminAct({ act: "unreset", cid: c.id, at: d.at }, (u) => toast(u.n < d.n ? "되돌렸습니다. 이미 다시 시작한 " + (d.n - u.n) + "명은 그대로입니다." : "되돌렸습니다."), "이미 다시 시작해 되돌릴 수 없습니다.");
+    } }));
+  }
+  async function resetAll(c) {
+    if (!canW()) return;
+    await loadStats(true);   // 방금 이수한 사람까지 세려고 새로 받음
+    const g = prog(c), a = going(g), b = g.ok;
+    if (!g.loaded || a + b < 1) { toast(g.loaded ? "초기화할 진행 기록이 없습니다." : "이수 기록을 불러오지 못했습니다.", true); if (g.loaded && routeIs()) SeMIS.renderView(); return; }
+    const lost = `이수 기록 · 서명 ${b}건도 초기화`;
+    const opt = (v, on, lb, n, sub) => `<label class="ln-rso"><input type="radio" name="ln-rs" value="${v}"${on ? " checked" : ""}><span><b>${lb}</b> <span class="mono">${n}명</span>${sub ? `<small class="ln-dim">${sub}</small>` : ""}</span></label>`;
+    openModal(`<h3>교육 진행 초기화 <small class="ln-dim">${esc(c.title)}</small></h3>
+      ${a && b ? `<div class="ln-rs" role="radiogroup" aria-label="초기화할 사람">${opt("start", true, "진행 중인 사람만", a, "")}${opt("all", false, "완료한 사람까지 모두", a + b, lost)}</div>`
+        : `<p>${a ? "진행 중인" : "완료한"} <b class="mono">${a || b}명</b>을 시작 전으로 되돌립니다.${b ? " " + lost + "합니다." : ""}</p>`}
+      <p class="ln-dim">초기화한 사람은 처음부터 다시 받아야 완료됩니다.</p>
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-act="cancel">취소</button><button type="button" class="btn btn-danger" data-act="ok">초기화</button></div>`);
+    $("#modal-box [data-act=cancel]").onclick = closeModal;
+    const go = $("#modal-box [data-act=ok]");
+    go.onclick = () => {
+      const pick = $("#modal-box [name=ln-rs]:checked"), all = pick ? pick.value === "all" : !a;
+      go.disabled = true;
+      resetRun(c, { cid: c.id, all }, (all ? a + b : a) + "명의 교육 진행을 초기화했습니다.").then(() => { go.disabled = false; });
+    };
   }
   function act(c, k) {
     if (k === "link") return linkModal(c);
@@ -401,6 +442,7 @@
     if (k === "dissem") return dissemApply(c);
     if (k === "close") return confirmModal("교육을 마감할까요? 학습 주소로 더 이상 이수할 수 없습니다.", () => { setState(c, "closed"); });
     if (k === "reopen") return setState(c, "open");
+    if (k === "reset") return resetAll(c);
     if (k === "del") return confirmModal("이 교육을 지울까요? 이수 기록 · 서명도 함께 지워집니다.", async () => {
       const id = c.id;
       L().courses = courses().filter(x => x.id !== id);
@@ -497,7 +539,8 @@
       let st, act;
       if (!r) { st = `<span class="ln-dim">요청 안 함</span>`; act = bt(k, "ask", "결재 요청"); }
       else if (r.state === "done") {
-        const more = g.loaded && g.ok > (Number(r.n) || 0) ? `<span class="ln-apwarn">결재 뒤 이수 ${g.ok - (Number(r.n) || 0)}명</span>` : "";
+        const dn = g.loaded ? g.ok - (Number(r.n) || 0) : 0;
+        const more = dn > 0 ? `<span class="ln-apwarn">결재 뒤 이수 ${dn}명</span>` : dn < 0 ? `<span class="ln-apwarn">결재 뒤 이수 기록 변경</span>` : "";
         st = `${r.sign ? `<img class="ln-apsg" src="${esc(r.sign)}" alt="">` : ""}<span>${esc(r.name ? r.name + " · " : "")}${esc(apDay(r.signedAt))} 결재</span>${more}`;
         act = bt(k, "redo", "다시 받기");
       } else if (r.expired) { st = `<span class="ln-apwarn">기한 지남</span><span>${esc(r.name || "")}</span>`; act = bt(k, "ask", "다시 요청") + bt(k, "clear", "취소"); }

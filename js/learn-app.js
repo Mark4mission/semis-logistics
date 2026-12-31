@@ -45,7 +45,7 @@
     view: "load", code: "", info: null, err: "", errInfo: null,
     ticket: "", ticketExp: 0, ticketBusy: null,
     q: "", list: null, findMsg: "", pick: null, manual: null, known: false, via: null, next: null,
-    rid: "", body: "", items: [], minSec: 0, elapsed0: 0, t0: 0, person: null,
+    rid: "", body: "", items: [], minSec: 0, elapsed0: 0, t0: 0, s0: 0, notice: "", person: null,
     media: {}, mediaExp: 0, mediaErr: "", seen: false, vids: {}, sid: "", ink: 0, msg: "", done: null, sign: "", cert: ""
   });
   const st = INIT();
@@ -87,7 +87,7 @@
     try {
       const vids = {}; Object.keys(st.vids || {}).forEach(i => { const v = st.vids[i]; vids[i] = { max: Math.floor(v.max || 0), done: !!v.done }; });
       store().setItem(DRAFT + st.code, JSON.stringify({ q: st.q, pick: st.pick, manual: st.manual, sid: st.sid, ts: Date.now(),
-        on: st.view === "p2" || st.view === "p3" ? 1 : 0, seen: !!st.seen, vids }));
+        on: st.view === "p2" || st.view === "p3" ? 1 : 0, seen: !!st.seen, vids, s0: Math.round(st.s0) || 0 }));
     } catch (e) { /* 저장소 없음 */ }
   }
   function loadDraft() {
@@ -99,8 +99,12 @@
     if (d.pick && typeof d.pick === "object" && /^[A-Za-z0-9_-]{1,40}$/.test(String(d.pick.pid || ""))) st.pick = d.pick;
     if (d.manual && typeof d.manual === "object") st.manual = { name: norm(d.manual.name).slice(0, 20), org: norm(d.manual.org).slice(0, 30), orgx: norm(d.manual.orgx).slice(0, 30), part: norm(d.manual.part).slice(0, 30), emp: norm(d.manual.emp).slice(0, 12) };
     if (/^[A-Za-z0-9-]{8,64}$/.test(String(d.sid || ""))) st.sid = d.sid;
-    if (d.on) st.resume = { seen: !!d.seen, vids: d.vids && typeof d.vids === "object" ? d.vids : {} };
+    if (d.on) st.resume = { seen: !!d.seen, vids: d.vids && typeof d.vids === "object" ? d.vids : {}, s0: Number(d.s0) || Number(d.ts) || 0 };
   }
+  /* 진행 초기화(v1.152) — 관리 화면에서 초기화하면 서버 기록의 시작 시각이 새로 잡힌다. 이 기기가 알던 시작보다 30초 넘게 늦으면 초기화된 것 → 이어 하지 않고 처음부터 */
+  const RESET_MS = 30000, NOTICE = "교육 진행이 초기화되었습니다. 처음부터 다시 진행해 주세요.";
+  const s0Of = (el) => now() - (Number(el) || 0) * 1000;
+  const wasReset = (was, s0) => was > 0 && s0 - was > RESET_MS;
   function dropDraft() { try { store().removeItem(DRAFT + st.code); } catch (e) { /* 저장소 없음 */ } }
 
   /* ── 공통 그리기 ── */
@@ -266,6 +270,11 @@
     if ($("#ln-m-name")) $("#ln-m-name").oninput = upd("name");
     const nx = $("#ln-next1"); if (nx) nx.onclick = start;
   }
+  /* 진행 정도를 처음으로 */
+  function zero() {
+    st.seen = false; st.vids = {};
+    st.items.forEach(it => { if (it.type === "video") st.vids[it.i] = { max: 0, done: false }; });
+  }
   async function start() {
     if (!canNext1()) return;
     const m = st.manual, org = m ? (m.org === "__x" ? norm(m.orgx) : m.org) : "";
@@ -287,9 +296,10 @@
       st.person = d.person || {};
       if (d.done) { st.done = { at: d.done, name: st.person.name, again: true }; st.view = "done"; dropDraft(); render(); return; }
       st.rid = String(d.rid || ""); st.body = String(d.body || ""); st.items = Array.isArray(d.items) ? d.items : [];
-      st.minSec = Number(d.minSec) || 0; st.elapsed0 = Number(d.elapsed) || 0; st.t0 = now();
-      st.seen = false; st.vids = {}; st.media = {}; st.mediaExp = 0; st.mediaErr = "";
-      st.items.forEach(it => { if (it.type === "video") st.vids[it.i] = { max: 0, done: false }; });
+      st.minSec = Number(d.minSec) || 0; st.elapsed0 = Number(d.elapsed) || 0; st.t0 = now(); st.s0 = s0Of(d.elapsed); st.notice = "";
+      st.media = {}; st.mediaExp = 0; st.mediaErr = "";
+      zero();
+      if (st.resume && wasReset(st.resume.s0, st.s0)) { st.resume = null; st.notice = NOTICE; }
       if (st.resume) {   // 닫았다 다시 연 경우 — 본 데까지 되살린다
         st.seen = !!st.resume.seen;
         Object.keys(st.vids).forEach(i => { const o = st.resume.vids[i]; if (o) { st.vids[i].max = Math.max(0, Number(o.max) || 0); st.vids[i].done = !!o.done; } });
@@ -333,19 +343,26 @@
           paintMedia();
           return;
         }
-        if (i === 0 && d && (d.error === "ticket" || d.error === "start")) { await ensureTicket(true); await restart(); continue; }
+        if (i === 0 && d && (d.error === "ticket" || d.error === "start")) { await ensureTicket(true); if ((await restart()) === "reset") return; continue; }
         st.mediaErr = "자료를 불러오지 못했습니다. 새로 고침해 주세요.";
       } catch (e) { st.mediaErr = "자료를 불러오지 못했습니다. 새로 고침해 주세요."; }
       break;
     }
     paintMedia();
   }
-  /* 표가 바뀌면 같은 기록으로 다시 시작(서버가 처음 시작 시각을 지킨다) */
+  /* 표가 바뀌면 같은 기록으로 다시 시작(서버가 처음 시작 시각을 지킨다). 그 사이 초기화됐으면 교육 내용 처음으로 보내고 "reset" */
   async function restart() {
     const p = st.pick ? { pid: st.pick.pid } : (() => { const m = st.manual, org = m.org === "__x" ? norm(m.orgx) : m.org; return { name: norm(m.name), org, part: isSelf(org) ? norm(m.part) : "", emp: isSelf(org) ? nameKey(m.emp) : "" }; })();
     const d = await rpc("semis_logi_learn_start", { p_k: st.code, p_ticket: st.ticket, p });
-    if (d && d.ok && d.rid) { st.rid = d.rid; st.elapsed0 = Number(d.elapsed) || st.elapsed0; st.t0 = now(); return true; }
-    return false;
+    if (!(d && d.ok && d.rid)) return false;
+    const was = st.s0;
+    st.rid = d.rid; st.elapsed0 = Number(d.elapsed) || 0; st.t0 = now(); st.s0 = s0Of(d.elapsed);
+    if (st.noBody || !wasReset(was, st.s0)) return true;
+    zero(); st.sid = ""; st.ink = 0; st.msg = ""; st.notice = NOTICE; st.view = "p2";
+    saveDraft(); render();
+    try { window.scrollTo(0, 0); } catch (e) { /* 없음 */ }
+    loadMedia();
+    return "reset";
   }
   function itemHTML(it) {
     const nm = esc(it.name || "");
@@ -397,6 +414,7 @@
     const inb = MD() && MD().picsIn ? MD().picsIn(st.body).map(bodyPic).filter(Boolean) : [], rest = st.items.filter(it => inb.indexOf(it) < 0);
     return stepsHTML(2) + heroHTML(false) + `<section class="ln-card">
       <h2>교육 내용</h2>
+      ${st.notice ? `<p class="ln-msg" id="ln-notice" role="status">${esc(st.notice)}</p>` : ""}
       <div class="ln-body">${MD() ? MD().html(st.body, { pic: (n) => { const it = bodyPic(n); return it ? itemHTML(it) : ""; } }) : esc(st.body)}</div>
       ${rest.length ? `<div class="ln-media">${rest.map(itemHTML).join("")}</div>` : ""}
       <p class="ln-msg" id="ln-media-err"${st.mediaErr ? "" : " hidden"}>${esc(st.mediaErr)}</p>
@@ -575,7 +593,9 @@
         d = await rpc("semis_logi_learn_submit", { p_k: st.code, p_ticket: st.ticket, p: { rid: st.rid, sign, sid: st.sid, secs: Math.round(elapsed()) } });
         if (!(d && (d.error === "ticket" || d.error === "start") && i === 0)) break;
         await ensureTicket(true);
-        if (!(await restart())) break;
+        const re = await restart();
+        if (re === "reset") { busy(false); return; }
+        if (!re) break;
       }
       /* 시간이 조금 모자라면(동영상을 1.2배로 본 경우) 안내 없이 기다렸다가 한 번 더 보낸다 — 최대 60초 */
       if (d && d.error === "too_fast" && hasVid() && (Number(d.wait) || 0) <= 60) {

@@ -21056,7 +21056,7 @@ function makeServer(opts = {}) {
       ok(/명단 외 2/.test(statTx()) && !/제외/.test(statTx()), "상태 띠 — " + statTx());
       ok(!q(e, '[data-lndf="out"]'), "제외한 사람이 없으면 '제외' 보기 없음");
       const menu = (key) => { q(e, `[data-lnm="${key}"]`).click(); return qa(e, "#modal-box [data-mk]").map(b => b.dataset.mk).join(","); };
-      eq(menu("r:lr5"), "link,out", "명단 외 · 진행 중");
+      eq(menu("r:lr5"), "reset,link,out", "명단 외 · 진행 중");
       eq(q(e, '#modal-box [data-mk="out"]').textContent.trim(), "교육 대상에서 제외");
       e.S.closeModal();
       eq(menu("r:lr3"), "void,link,out", "명단 외 · 완료"); e.S.closeModal();
@@ -21091,7 +21091,7 @@ function makeServer(opts = {}) {
       ok(q(e, '[data-lndf="out"][aria-pressed="true"]') && qa(e, ".ln-mem tbody tr").length === 2, "hq 도 제외 보기");
       ok(!q(e, ".ln-mem [data-lnm]"), "hq 는 제외 줄 ⋯ 없음");
       rows.find(r => r.rid === "lr5").state = "start"; L._setRows(rows.map(r => Object.assign({}, r))); L.setState({ dfilt: "all" }); e.S.renderView();
-      eq(menu("r:lr5"), "link", "hq 는 '교육 대상에서 제외' 없음"); e.S.closeModal();
+      eq(menu("r:lr5"), "reset,link", "hq 는 '교육 대상에서 제외' 없음"); e.S.closeModal();
       rows.find(r => r.rid === "lr5").state = "void"; L._setRows(rows.map(r => Object.assign({}, r)));
       // 제외 취소 — 이수했던 사람은 완료로, 아니면 진행 중으로
       loginAs(e, "admin"); L.setState({ dfilt: "out" }); e.S.renderView();
@@ -21102,6 +21102,122 @@ function makeServer(opts = {}) {
       eq(g.n, 7); eq(g.ok, 3); eq(g.manual, 2); eq(g.out.length, 0);
       ok(!q(e, '[data-lndf="out"]') && q(e, '[data-lndf="all"][aria-pressed="true"]') && qa(e, ".ln-mem tbody tr").length === 7, "제외가 없어지면 전체 보기로");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    await ta("LN52 교육 진행 초기화(v1.152.0): 진행 중인 한 사람 ⋯ · 교육 전체(⋯ 진행 중만 | 완료까지) · 되돌리기 · 제외와 섞이지 않음 · 마감 · 기간 끝남에는 단추 없음", async () => {
+      const rows = ROWS().concat([{ rid: "lr5", cid: "lc1", pid: "", name: "최외부", org: "AAP", part: "", emp: "", gender: "", manual: true, state: "start", start: "2026-11-12 13:00", at: "", secs: 0, sign: false }]);
+      const { e, L } = lnEnv("hq", { rows });
+      const calls = []; let seq = 0;
+      e.w.SemisSync.rpc = async (name, args) => {
+        if (name === "semis_logi_learn_stats") return { ok: true, rows: rows.map(r => Object.assign({}, r)) };
+        if (name === "semis_logi_learn_signs") return { ok: true, signs: { lr1: PNG, lr3: PNG, lr4: PNG } };
+        if (name !== "semis_logi_learn_admin") return { ok: false, error: "test" };
+        eq(lsigBad(name, args), "", "서버 인자");
+        const p = args.p; calls.push(JSON.stringify(p));
+        const hit = p.act === "reset" ? rows.filter(r => (p.rid ? r.rid === p.rid : r.cid === p.cid && (r.state === "start" || (p.all && r.state === "ok"))))
+          : p.act === "unreset" ? rows.filter(r => r.cid === p.cid && r.b === p.at) : [];
+        if (!hit.length) return { ok: false, error: "none" };
+        const at = "B" + (++seq);
+        hit.forEach(r => { if (p.act === "reset") { r.from = r.state; r.state = "void"; r.reset = true; r.b = at; } else { r.state = r.from; r.reset = false; r.b = ""; } });
+        return { ok: true, n: hit.length, at };
+      };
+      ok(/v_act in \('reset', 'unreset'\)/.test(LSQL) && /'reset', d\.reset_at is not null/.test(LSQL), "서버 원본에 초기화 · 되돌리기 · 표시");
+      const c = e.S.data.learn.courses[0];
+      L.setState({ view: "detail", sel: "lc1" }); go(e, "learn");
+      const menu = (key) => { q(e, `[data-lnm="${key}"]`).click(); return qa(e, "#modal-box [data-mk]").map(b => b.dataset.mk).join(","); };
+      const box = () => q(e, "#modal-box").textContent.replace(/\s+/g, " ");
+      const undo = () => { const b = qa(e, "#toast-wrap .toast-act").filter(x => x.textContent === "되돌리기").pop(); ok(b, "되돌리기 단추"); b.click(); };
+      const sum = () => { const g = L.prog(c); return [g.n, g.ok, g.start, g.out.length].join("/"); };
+      eq(sum(), "7/3/2/0");
+      // 한 사람 — 진행 중만
+      eq(menu("p:p2"), "note,drop", "시작 안 한 사람에는 없음"); e.S.closeModal();
+      eq(menu("p:p1"), "drop,void", "완료한 사람은 이수 무효(다시 받기)"); e.S.closeModal();
+      eq(menu("p:p4"), "note,reset,drop"); eq(q(e, '#modal-box [data-mk="reset"]').textContent.trim(), "교육 진행 초기화");
+      q(e, '#modal-box [data-mk="reset"]').click();
+      ok(/차카타님의 교육 진행을 초기화할까요/.test(box()) && !/진행 현황에 보이지/.test(box()), box());
+      q(e, "#modal-box [data-act=ok]").click(); await tick(40);
+      eq(calls.pop(), '{"act":"reset","rid":"lr2"}');
+      eq(sum(), "7/3/1/0", "미완료로 · 제외 아님");
+      eq(q(e, '[data-lnm="p:p4"]').closest("tr").children[3].textContent.trim(), "미완료");
+      undo(); await tick(40);
+      eq(calls.pop(), '{"act":"unreset","cid":"lc1","at":"B1"}'); eq(sum(), "7/3/2/0", "되돌리기");
+      // 명단 외 — 진행 현황에서 빠지고 '제외'에도 안 보임
+      menu("r:lr5"); q(e, '#modal-box [data-mk="reset"]').click();
+      ok(/다시 시작할 때까지 진행 현황에 보이지 않습니다/.test(box()), box());
+      q(e, "#modal-box [data-act=ok]").click(); await tick(40);
+      eq(sum(), "6/3/1/0"); ok(!q(e, '[data-lndf="out"]'), "제외 보기 없음");
+      undo(); await tick(40); eq(sum(), "7/3/2/0");
+      // 교육 전체 — 진행 중만(기본)
+      calls.length = 0;
+      q(e, '[data-lnx="reset"]').click(); await tick(40);
+      eq(qa(e, "#modal-box .ln-rso").map(x => x.textContent.replace(/\s+/g, " ").trim()).join(" | "), "진행 중인 사람만 2명 | 완료한 사람까지 모두 5명이수 기록 · 서명 3건도 초기화");
+      eq(q(e, "#modal-box [name=ln-rs]:checked").value, "start", "기본 = 진행 중만");
+      eq(calls.length, 0, "고르기 전에는 서버를 바꾸지 않음");
+      q(e, "#modal-box [data-act=ok]").click(); await tick(40);
+      eq(calls.pop(), '{"act":"reset","cid":"lc1","all":false}'); eq(sum(), "6/3/0/0");
+      ok(/2명의 교육 진행을 초기화했습니다/.test(q(e, "#toast-wrap").textContent));
+      // 완료만 남으면 고르기 없이 한 문장
+      q(e, '[data-lnx="reset"]').click(); await tick(40);
+      ok(!q(e, "#modal-box .ln-rso") && /완료한 3명을 시작 전으로/.test(box()) && /서명 3건도 초기화/.test(box()), box());
+      e.S.closeModal(); undo(); await tick(40); eq(sum(), "7/3/2/0");
+      // 완료까지 모두 → 결재 카드에 표시 → 되돌리기(한 명은 그 사이 다시 시작)
+      q(e, '[data-lnx="reset"]').click(); await tick(40);
+      q(e, "#modal-box [name=ln-rs][value=all]").checked = true;
+      q(e, "#modal-box [data-act=ok]").click(); await tick(40);
+      eq(calls.pop(), '{"act":"reset","cid":"lc1","all":true}'); eq(sum(), "4/0/0/0", "대상 4명만 · 모두 미완료");
+      ok(!/홍길동/.test(L.recordHTML(c, {}, null)), "기록부에 없음");
+      ok(!q(e, '[data-lnx="reset"]'), "되돌릴 진행이 없으면 단추 없음");
+      Object.assign(rows.find(r => r.rid === "lr1"), { state: "start", reset: false, b: "", start: "2026-11-12 15:00" });
+      undo(); await tick(40);
+      ok(/이미 다시 시작한 1명은 그대로/.test(q(e, "#toast-wrap").textContent), q(e, "#toast-wrap").textContent);
+      eq(sum(), "7/2/3/0");
+      ok(/시작 11\.12 15:00/.test(q(e, '[data-lnm="p:p1"]').closest("tr").textContent), "다시 시작한 사람 = 시작 일시(예전 완료 일시 아님)");
+      // 결재 뒤 완료가 줄면 카드에 표시
+      L._S.appr.lc1 = [{ slot: "w", state: "done", name: "가", n: 3, sign: "", signedAt: "2026-11-12 10:00" }]; e.S.renderView();
+      ok(/결재 뒤 이수 기록 변경/.test(q(e, "#ln-appr").textContent), q(e, "#ln-appr").textContent);
+      // 마감 · 기간 끝남 · 열람자 — 단추 없음
+      c.state = "closed"; e.S.renderView(); ok(!q(e, '[data-lnx="reset"]'), "마감");
+      c.state = "open"; L.setToday("2026-11-25"); e.S.renderView(); ok(!q(e, '[data-lnx="reset"]'), "기간 끝남");
+      L.setToday("2026-11-12"); e.S.renderView(); ok(q(e, '[data-lnx="reset"].ph-rare'), "진행 중 = ⋯ 안");
+      loginAs(e, "manager"); e.S.renderView(); ok(!q(e, '[data-lnx="reset"]') && !q(e, "[data-lnm]"), "manager 는 없음");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    await ta("LN53 학습 화면 — 초기화되면 처음부터(v1.152.0): 닫았다 다시 열어도 이어 하지 않음 · 열어 둔 채 제출하면 교육 내용 처음으로 · 초기화가 아니면 종전대로 이어 하기", async () => {
+      const PER = { name: "가나다", org: "에어제타", part: "안전보안파트", emp: "900001" };
+      const ST = (el) => ({ ok: true, rid: "lr" + "1".repeat(18), minSec: 30, elapsed: el, body: "## 핵심\n- 통로 **확보**", items: [{ i: 0, type: "video", name: "v.mp4", dur: 40 }], person: PER });
+      const T = Date.now(), LOC = (o) => Object.assign({ q: "가나다", pick: { pid: "p1", name: "가나다" }, sid: "abcd-1234-efgh", ts: T - 5 * 60000, on: 1, seen: true, vids: { 0: { max: 25, done: true } } }, o || {});
+      // 이어 하기(같은 기록) — 시작 10분 전
+      const a = makeLearn({ local: LOC({ s0: T - 600000 }), start: () => ST(600) }); await tick(150);
+      ok(a.A.st.view === "p2" && a.A.st.seen && a.A.st.vids[0].done && !$l(a, "#ln-notice"), "종전대로 이어 하기"); a.w.close();
+      // 초기화된 기록 — 서버 시작 시각이 방금
+      for (const loc of [LOC({ s0: T - 600000 }), LOC()]) {
+        const b = makeLearn({ local: loc, start: () => ST(0) }); await tick(150);
+        ok(b.A.st.view === "p2" && !b.A.st.vids[0].done && b.A.st.vids[0].max === 0, "처음부터 " + JSON.stringify(b.A.st.vids));
+        ok(/초기화되었습니다/.test($l(b, "#ln-notice").textContent), "안내");
+        eq(b.errors.length, 0, b.errors.join("|")); b.w.close();
+      }
+      // 서명 화면을 열어 둔 채 초기화 → 제출하면 교육 내용 처음으로(서명은 보내지지 않음)
+      let el = 40;
+      const d = makeLearn({ start: () => ST(el), submit: () => ({ ok: false, error: "start" }) });
+      await tick(60);
+      $l(d, "#ln-name").value = "가나다"; $l(d, "#ln-find").click(); await tick(120);
+      $l(d, "#ln-next1").click(); await tick(120);
+      d.A._seen(); lfire(d, $l(d, "video[data-mi]"), "ended"); $l(d, "#ln-next2").click(); eq(d.A.st.view, "p3");
+      signP3(d); el = 0;
+      $l(d, "#ln-submit").click(); await tick(150);
+      eq(d.srv.submits.length, 1, "다시 제출하지 않음"); eq(d.A.st.view, "p2");
+      ok(!d.A.st.vids[0].done && $l(d, "#ln-notice") && $l(d, "#ln-busy").classList.contains("hidden"), "처음부터 · 안내 · 기다림 표시 끝");
+      eq(d.srv.bad.join("|"), ""); eq(d.errors.length, 0, d.errors.join("|")); d.w.close();
+      // 표만 바뀐 경우(초기화 아님)는 그대로 다시 제출
+      let n = 0;
+      const f = makeLearn({ start: () => ST(40), submit: () => (++n === 1 ? { ok: false, error: "ticket" } : { ok: true, at: "2026-11-12 10:30", name: "가나다" }) });
+      await tick(60);
+      $l(f, "#ln-name").value = "가나다"; $l(f, "#ln-find").click(); await tick(120);
+      $l(f, "#ln-next1").click(); await tick(120);
+      f.A._seen(); lfire(f, $l(f, "video[data-mi]"), "ended"); $l(f, "#ln-next2").click();
+      signP3(f); $l(f, "#ln-submit").click(); await tick(150);
+      eq(f.A.st.view, "done"); eq(f.srv.submits.length, 2); f.w.close();
     });
 
     await ta("LN32 학습 화면(v1.93): 문서 자료 — PDF 는 열어 보기 · 내려받기(download= 원래 이름) · 그 밖 형식은 내려받기만 · 주소 받기 전에는 막힘 · 3시간 지나 누르면 새 주소로 · 보던 동영상 주소는 그대로", async () => {

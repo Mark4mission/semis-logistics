@@ -319,6 +319,54 @@ await setCtx(null);
   await setCtx(null);
 }
 
+/* ─ 진행 초기화(v1.152) ─ */
+{
+  await setCtx(3);
+  const L = "semis_logi_private.learn_done", ad = (p) => rpc("semis_logi_learn_admin", [JSON.stringify(p)]);
+  const st = async (id) => one(`select state || '|' || (reset_at is not null)::text || '|' || reset_from from ${L} where id=$1`, [id]);
+  await db.query(`insert into ${L}(id, course_id, pkey, pid, name, state, started_at, done_at, sign, sid, ticket_hash) values
+    ('rsA','cR','p:a','a','가','start', now() - interval '1 hour', null, '', '', 'h'),
+    ('rsB','cR','p:b','b','나','ok', now() - interval '1 hour', now(), $1, 'sid-reset-01', 'h'),
+    ('rsC','cR','m:AAP|다','','다','start', now(), null, '', '', 'h'),
+    ('rsD','cR','m:AAP|라','','라','void', now(), null, '', '', 'h'),
+    ('rsE','cX','p:a','a','가','start', now(), null, '', '', 'h')`, [SIGN]);
+  await setCtx(2);
+  eq((await ad({ act: "reset", cid: "cR" })).error, "forbidden", "RS01 manager 초기화 불가");
+  await setCtx(3);
+  eq((await ad({ act: "reset" })).error, "none", "RS02 대상 없음(빈 값)");
+  let x = await ad({ act: "reset", rid: "rsA" });
+  ok(x.ok && x.n === 1 && typeof x.at === "string", "RS03 한 사람 초기화 " + JSON.stringify(x));
+  eq([await st("rsA"), await st("rsC")], ["void|true|start", "start|false|"], "RS04 그 사람만");
+  eq((await ad({ act: "reset", rid: "rsA" })).error, "none", "RS05 두 번 누르면 없음");
+  eq((await ad({ act: "unreset", cid: "cR", at: "2020-01-01" })).error, "none", "RS06 다른 묶음은 되돌리지 않음");
+  eq((await ad({ act: "unreset", cid: "cR", at: x.at })).n, 1, "RS07 되돌리기");
+  eq(await st("rsA"), "start|false|", "RS08 진행 중으로 돌아옴");
+  x = await ad({ act: "reset", cid: "cR" });
+  eq([x.n, await st("rsA"), await st("rsB"), await st("rsC"), await st("rsD"), await st("rsE")],
+    [2, "void|true|start", "ok|false|", "void|true|start", "void|false|", "start|false|"], "RS09 전체 — 진행 중만(이수 · 제외 · 다른 교육 그대로)");
+  await ad({ act: "unreset", cid: "cR", at: x.at });
+  x = await ad({ act: "reset", cid: "cR", all: true });
+  eq([x.n, await st("rsB"), await st("rsD")], [3, "void|true|ok", "void|false|"], "RS10 전체 — 이수한 사람까지");
+  const sr = (await rpc("semis_logi_learn_stats", [JSON.stringify({ ids: ["cR"] })])).rows;
+  eq(sr.map(z => z.rid + ":" + z.reset).sort(), ["rsA:true", "rsB:true", "rsC:true", "rsD:false"], "RS11 현황에 초기화 표시");
+  eq(await one(`select length(sign) from ${L} where id='rsB'`), SIGN.length, "RS12 서명은 표에 남음");
+  await db.query(`update ${L} set state='start', reset_at=null, reset_from='' where id='rsC'`);   // 그 사이 다시 시작한 사람
+  eq([(await ad({ act: "unreset", cid: "cR", at: x.at })).n, await st("rsA"), await st("rsB"), await st("rsC")], [2, "start|false|", "ok|false|", "start|false|"], "RS13 되돌리기 — 다시 시작한 사람은 그대로");
+  eq(await one("select count(*)::int from semis_logi_private.audit where action in ('learn_reset','learn_unreset')"), 6, "RS14 감사 기록(성공한 것만)");
+  /* 실제 시작 함수 — 초기화 뒤 다시 시작하면 시각이 새로 */
+  await db.query("update public.semis_logi_store set value = jsonb_set(value, '{courses,0,state}', '\"open\"') where key='learn'");
+  await db.query("update semis_logi_private.learn_tickets set starts = 0, expires_at = now() + interval '1 hour'");
+  await db.query("delete from semis_logi_private.edu_hits");
+  let s1 = await rpc("semis_logi_learn_start", [CODE, TK, JSON.stringify({ pid: "p5" })]);
+  ok(s1.ok && s1.rid, "RS15 시작 " + JSON.stringify(s1).slice(0, 120));
+  await db.query(`update ${L} set started_at = now() - interval '20 minutes' where id=$1`, [s1.rid]);
+  await ad({ act: "reset", rid: s1.rid });
+  eq((await rpc("semis_logi_learn_submit", [CODE, TK, JSON.stringify({ rid: s1.rid, sign: SIGN, sid: "sid-reset-02" })])).error, "start", "RS16 초기화된 기록은 제출 거절");
+  const s2 = await rpc("semis_logi_learn_start", [CODE, TK, JSON.stringify({ pid: "p5" })]);
+  ok(s2.ok && s2.rid === s1.rid && s2.elapsed < 5, "RS17 다시 시작 = 처음부터 " + s2.elapsed);
+  eq(await st(s1.rid), "start|false|", "RS18 초기화 표시 지움");
+}
+
 /* ─ 실행 권한 ─ */
 const ex = async (fn, role) => one(`select has_function_privilege('${role}', '${fn}', 'execute')`);
 eq(await ex("public.semis_logi_learn_media_ok(text, text, text)", "anon"), false, "P01 media_ok 는 anon 불가");
