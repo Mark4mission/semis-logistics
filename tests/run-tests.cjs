@@ -11449,7 +11449,7 @@ function makeServer(opts = {}) {
       const srv = eduServer(o);
       w.fetch = srv.fetch;
       w.XMLHttpRequest = class { constructor() { this.upload = {}; this.h = {}; } open(m, u) { this.m = m; this.u = u; } setRequestHeader(k, v) { this.h[k] = v; }
-        send(b) { srv.puts.push({ m: this.m, u: this.u, h: this.h, name: b && b.name }); setTimeout(() => { if (this.upload.onprogress) this.upload.onprogress({ lengthComputable: true, loaded: 1, total: 1 }); this.status = o.putStatus || 200; this.onload(); }, 0); } };
+        send(b) { srv.puts.push({ m: this.m, u: this.u, h: this.h, name: b && b.name }); setTimeout(() => { if (!w.document) return;   /* 시험이 이미 닫은 창 */ if (this.upload.onprogress) this.upload.onprogress({ lengthComputable: true, loaded: 1, total: 1 }); this.status = o.putStatus || 200; this.onload(); }, 0); } };
       if (o.draft) w.sessionStorage.setItem("semisl:edu2:" + C0, JSON.stringify(o.draft));
       w.eval(EDU_JS);
       w.SemisEdu.setToday("2026-10-08");
@@ -20906,6 +20906,96 @@ function makeServer(opts = {}) {
       z.dom.window.close();
     });
 
+    /* ── v1.149.0 — 본문 사진 · 수정 화면 끌어 놓기 · 수정 화면 [인쇄] = 기록부 ── */
+    const LNF = (e, name, type) => new e.w.File(["x"], name, { type: type || "image/jpeg" });
+    const lnDrop = (e, sel, files) => {
+      const mk = (type) => { const ev = new e.w.Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(ev, "dataTransfer", { value: { types: ["Files"], files, dropEffect: "none" } }); return ev; };
+      const over = mk("dragover"); q(e, sel).dispatchEvent(over);
+      const hi = qa(e, ".ln-dragon").map(x => x.id || "ed").join();
+      const dr = mk("drop"); q(e, sel).dispatchEvent(dr);
+      return { over: over.defaultPrevented, drop: dr.defaultPrevented, hi };
+    };
+    t("LN48 본문 사진 줄(v1.149.0): '[사진 n]' 한 줄 → 그림(MD · TXT) · 이어진 줄은 나란히 · 글 속 표시와 없는 번호는 글자 그대로 · 번호 다시 매기기", () => {
+      const e = makeEnv(), M = e.w.SemisLearnMd, pic = (n) => (n < 3 ? `<img data-n="${n}">` : "");
+      const h = M.html("## 안내\n[사진 1]\n[사진 2]\n본문의 [사진 1] 참고\n\n[사진 9]", { pic });
+      const d = new JSDOM(h).window.document;
+      eq(d.querySelectorAll(".md-pics").length, 1, h); eq(d.querySelectorAll(".md-pics img").length, 2);
+      ok(/본문의 \[사진 1\] 참고/.test(d.body.textContent) && /\[사진 9\]/.test(d.body.textContent), "글 속 표시 · 없는 번호는 글자 그대로 " + h);
+      ok(!/<img/.test(M.html("[사진 1]")), "그림을 주지 않으면 그림 없음");
+      const x = new JSDOM(M.html("\u2063\u2063\n가\n[사진 1]\n나", { pic })).window.document;
+      ok(x.querySelector(".md-pics img") && /가/.test(x.body.textContent) && /나/.test(x.body.textContent), "TXT 도 그림");
+      eq(M.picsIn("[사진 2]\n글\n[사진 1]\n[사진 2]").join(), "2,1", "나온 순서 · 겹침 없이");
+      eq(M.mapPics("[사진 2]\n글\n[사진 1]", n => (n === 2 ? 1 : null)), "[사진 1]\n글", "번호 바꾸기 · 빼기");
+      ok(!/사진 1/.test(M.plain("글\n[사진 1]")), "글자만 뽑을 때는 사진 줄 없음");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+    await ta("LN49 수정 화면 끌어 놓기(v1.149.0): 사진 = 본문 · 교육 장면 사진 칸 = 그 칸 · 접수 카운터 창 안 뜸 · 빼기 · 저장하면 번호 1부터 · 다시 열기 · 결재란 설정 유지", async () => {
+      const { e, L } = lnEnv("hq", { courses: [COURSE({ body: "", items: [], minSec: 0, apprOff: true })] });
+      let n = 0; const sent = [];
+      e.w.SemisSync.uploadFile = async (f, d) => { sent.push(d); return { name: f.name, size: 10, url: PUB + "learn/up" + (++n) + "_" + f.name }; };
+      go(e, "learn"); L.openEdit("lc1");
+      let r = lnDrop(e, "#le-prev", [LNF(e, "a.jpg")]);
+      ok(r.over && r.drop && r.hi === "ed", "본문이 받음 " + JSON.stringify(r)); await tick(30);
+      eq(q(e, "#le-body").value.trim(), "[사진 1]");
+      ok(q(e, "#modal-overlay").classList.contains("hidden") && !e.w.document.body.classList.contains("desk-drag"), "접수 카운터 창이 뜨지 않음");
+      ok(q(e, "#le-prev .bp img, #le-prev .ln-bp img"), "미리보기에 그림 " + q(e, "#le-prev").innerHTML.slice(0, 200));
+      r = lnDrop(e, "#le-title", [LNF(e, "b.png", "image/png")]); await tick(30);
+      eq(q(e, "#le-body").value.trim(), "[사진 1]\n[사진 2]", "교육명 칸에 놓아도 본문");
+      r = lnDrop(e, "#le-phz", [LNF(e, "c.jpg")]); await tick(30);
+      eq(r.hi, "le-phz"); eq(L._edit().photos.length, 1, "교육 장면 사진"); ok(q(e, "#le-photos img"), "작은 그림");
+      lnDrop(e, "#le-prev", [LNF(e, "d.heic", "image/heic")]); await tick(30);
+      eq(n, 3, "그릴 수 없는 형식은 올리지 않음"); ok(sent.every(x => x === "learn"));
+      q(e, '[data-bpx="1"]').click();
+      eq(q(e, "#le-body").value.trim(), "[사진 2]", "빼기");
+      q(e, "#ln-esave").click();
+      const c = e.S.data.learn.courses[0];
+      eq(c.body, "[사진 1]"); eq(c.items.length, 1); ok(c.items[0].inb === 1 && c.items[0].name === "b.png" && c.items[0].type === "image", "남은 사진만 자료로 · 번호 1부터");
+      eq(c.photos.length, 1); eq(c.apprOff, true, "결재란 설정 유지");
+      ok(!c.items[0].url.includes("token"), "저장은 원래 주소");
+      L.openEdit("lc1");
+      ok(q(e, "#le-prev img") && !q(e, "#le-items li"), "다시 열면 미리보기에 그림 · 교육 자료 목록에는 없음");
+      // 집체 교육 — 기록부용 칸으로
+      const o = L.buildOut(Object.assign({}, L._edit(), { offline: true }));
+      ok(o.body === "" && !o.items.length && o.recBody === "[사진 1]" && o.recItems[0].inb === 1 && L.picsOf(o).length === 1, "집체 교육은 기록부에만");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+    await ta("LN50 기록부 사진(v1.149.0): 본문 사진 · 교육 장면 사진이 그림으로 · 수정 화면 [인쇄] = 기록부(파일 이름 아님) · 엑셀 그림", async () => {
+      const IT = { id: "i1", type: "image", name: "board.jpg", size: 1, url: PUB + "learn/a_board.jpg", inb: 1 }, PH = [{ id: "p1", name: "scene.jpg", size: 1, url: PUB + "learn/b_scene.jpg" }];
+      const { e, L } = lnEnv("hq", { courses: [COURSE({ body: "[사진 1]", items: [IT], photos: PH, minSec: 0 })] });
+      const c = e.S.data.learn.courses[0];
+      e.w.SemisSync.signFiles = async (ps) => ({ urls: Object.fromEntries(ps.map(p => [p, "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/sign/semis-logi-files/" + p + "?token=t"])), expires: 3600, denied: [] });
+      const m = await L.recordMedia(c);
+      const d = new JSDOM(L.recordHTML(c, {}, m)).window.document, bd = d.querySelector("td.bd");
+      ok(/a_board/.test(bd.querySelector(".tx .bp img").src) && /b_scene/.test(bd.querySelector(".mr img").src), bd.innerHTML);
+      ok(!/board\.jpg|scene\.jpg|\[사진/.test(bd.textContent) && /개요 두 줄/.test(bd.textContent), "파일 이름 · 표시 글자 없음 · 사진만이면 개요도 " + bd.textContent);
+      // 수정 화면 [인쇄]
+      go(e, "learn"); L.openEdit("lc1");
+      let generic = 0, rec = 0; e.w.print = () => { generic++; };
+      const add = e.w.document.body.appendChild.bind(e.w.document.body);
+      e.w.document.body.appendChild = (x) => { const r = add(x); if (x.tagName === "IFRAME") { x.contentWindow.print = () => { rec++; }; Object.defineProperty(x.contentWindow.HTMLImageElement.prototype, "complete", { get: () => true }); Object.defineProperty(x.contentWindow.HTMLImageElement.prototype, "naturalWidth", { get: () => 10 }); } return r; };
+      const before = JSON.stringify(e.S.data.learn);
+      q(e, "#ln-eprint").click(); await tick(900);
+      eq(rec + "/" + generic, "1/0", "기록부로 인쇄"); eq(JSON.stringify(e.S.data.learn), before, "인쇄만으로 저장하지 않음");
+      // 엑셀 — 사진 자리(본문 사진 위 · 장면 사진 아래) · jpeg 부품
+      const P = (w, h) => ({ src: "data:image/jpeg;base64,AAAA", w, h });
+      const bp = L.bookPics("한 줄", [[P(800, 600)], [P(600, 800)]]);
+      ok(bp.length === 2 && bp[0].row < bp[1].row && bp.every(x => x.jpg && x.w > 60 && x.h > 60), JSON.stringify(bp.map(x => [x.row, x.w, x.h])));
+      eq(L.bookPics(Array(30).fill("긴 줄").join("\n"), [[P(800, 600)]]).length, 0, "자리가 없으면 넣지 않음");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+    await ta("LN51 학습 화면 본문 사진(v1.149.0): [사진 n] 자리에 그림 · 아래 자료 목록에 되풀이하지 않음", async () => {
+      const IT = [{ i: 0, type: "image", name: "a.png" }, { i: 1, type: "video", name: "v.mp4", dur: 40 }, { i: 2, type: "image", name: "b.png" }];
+      const S = "https://mzyuzrxkdcpzxojenwat.supabase.co/storage/v1/object/sign/semis-logi-files/learn/";
+      const x = makeLearn({ items: IT, media: async () => ({ ok: true, urls: IT.map(z => ({ i: z.i, type: z.type, url: S + z.name + "?token=t" })) }),
+        start: () => ({ ok: true, rid: "lr" + "1".repeat(18), minSec: 0, elapsed: 0, body: "[사진 1]", items: IT, person: { name: "가나다", org: "에어제타", part: "안전보안파트", emp: "900001" } }) });
+      await tick(60);
+      $l(x, "#ln-name").value = "가나다"; $l(x, "#ln-find").click(); await tick(120);
+      $l(x, "#ln-next1").click(); await tick(450);
+      const im = $$l(x, ".ln-body img");
+      ok(im.length === 1 && /a\.png/.test(im[0].src), "본문 그림 " + $l(x, ".ln-body").innerHTML);
+      ok($$l(x, ".ln-media img").length === 1 && /b\.png/.test($l(x, ".ln-media img").src) && $l(x, ".ln-media video"), "남은 자료만 아래에");
+      eq(x.errors.length, 0, x.errors.join("|")); x.w.close();
+    });
     await ta("LN47 명단 외 제외(v1.128.0): 시스템 관리자 ⋯ '교육 대상에서 제외' = 서버 무효(void) → 대상 · 완료율 · 기록부에서 빠짐 · '제외' 보기 · 제외 취소(restore) · hq 는 단추 없음", async () => {
       const rows = ROWS().concat([{ rid: "lr5", cid: "lc1", pid: "", name: "최외부", org: "AAP", part: "", emp: "", gender: "", manual: true, state: "start", start: "2026-11-12 13:00", at: "", secs: 0, sign: false }]);
       const { e, L } = lnEnv("admin", { rows });

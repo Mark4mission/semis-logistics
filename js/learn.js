@@ -1,6 +1,7 @@
 /* 교육 전파 · 서명 — 교육 자료를 올려 임직원 · 협력업체가 PC · 휴대폰(learn.html#코드)으로 이수하고 서명한다. 진행률 · 교육 실시 결과 기록부(A4 · 엑셀).
    SeMIS.data.learn = { courses[{ id, code, state(draft|open|closed), title, kind, overview, host, place, start, end, body, minSec, ssi,
      items[{ id, type(doc|image|video), name, size, url, dur, shots[](동영상 장면 그림 주소) }],
+     items 중 inb: 1 = 본문 사진(v1.149) — 본문 글의 "[사진 n]" 줄이 n 번째 사진 자료를 가리킨다(저장할 때 맨 앞에 모아 번호를 맞춤 · 학습 화면은 자료 순서로 찾음)
      refs[같은 꼴 — AI 요약에만 쓰고 학습 화면 · 기록부에는 내보내지 않는 자료(v1.76, 서버는 items 만 읽음)], targets{ groups[], add[], except[] }, excuse{ pid: 사유 }, dissem, createdAt/By, updatedAt/By }] }
    명단은 인원 관리(js/roster.js — SeMIS.data.roster). 그룹 = 에어제타 직원은 파트, 그 밖은 소속. 대상 판정은 서버(semis_logi_private.learn_is_target)와 같다.
    이수 기록 · 서명 그림은 비공개 표 — RPC semis_logi_learn_stats(manager) · _signs(manager) · _admin(hq) */
@@ -293,10 +294,10 @@
           <dl class="ln-dl"><dt>교육 주관</dt><dd>${esc(c.host || "-")}</dd><dt>장소</dt><dd>${esc(c.place || "-")}</dd>${c.offline ? "<dt>방식</dt><dd>집체 교육 · 서명만</dd>" : `<dt>최소 학습 시간</dt><dd>${mmss(c.minSec || 0)}</dd>`}
             ${dv ? `<dt>보안 전파교육</dt><dd>${esc(dot(dv.date) + " " + (dv.title || ""))}</dd>` : ""}</dl>
           ${c.overview ? `<p class="ln-ov">${esc(c.overview)}</p>` : ""}
-          <div class="ln-sum">${md() ? md().html(RC(c).body || "") : esc(RC(c).body || "")}</div>
-          ${arrOf(RC(c).items).length ? `<ul class="ln-items">${arrOf(RC(c).items).map(itemLine).join("")}</ul>` : ""}
+          <div class="ln-sum">${md() ? md().html(RC(c).body || "", { pic: (n) => picFig(picsOf(c)[n - 1]) }) : esc(RC(c).body || "")}</div>
+          ${filesOf(c).length ? `<ul class="ln-items">${filesOf(c).map(itemLine).join("")}</ul>` : ""}
           ${arrOf(c.refs).length ? `<p class="ln-dim ln-note">요약에만 쓴 자료(첨부 배포 안 함) ${arrOf(c.refs).length}개</p><ul class="ln-items ln-refs">${arrOf(c.refs).filter(isObj).map(itemLine).join("")}</ul>` : ""}
-          ${arrOf(c.photos).length ? `<p class="ln-dim">교육 장면 사진 ${arrOf(c.photos).length}장(기록부에 들어갑니다)</p>` : ""}
+          ${arrOf(c.photos).length ? `<p class="ln-dim">교육 장면 사진 ${arrOf(c.photos).length}장(기록부에 들어갑니다)</p><div class="ln-ths">${arrOf(c.photos).map(p => `<a href="${esc(p.url)}" target="_blank" rel="noopener" data-name="${esc(p.name)}">${thumb(p)}</a>`).join("")}</div>` : ""}
         </section>`;
     $("#ln-back", root).onclick = () => go("list");
     $("#ln-print", root).onclick = () => printRecord(c);
@@ -617,10 +618,16 @@
   /* 집체 교육(offline) — 학습 화면에는 내용을 보내지 않고(body · items 비움 → 이름 확인 뒤 바로 서명),
      기록부에 넣을 내용은 recBody · recItems 에 둔다. 화면 · 기록부는 RC(c) 로 읽는다 */
   const RC = (c) => (c && c.offline ? Object.assign({}, c, { body: c.recBody || "", items: arrOf(c.recItems) }) : c);
+  /* 본문 사진 · 그 밖 자료. 화면에 놓는 그림 — 서명 주소를 이미 알면 바로(다시 그릴 때 깜빡이지 않게), 모르면 fileauth 가 바꿔 끼운다 */
+  const picsOf = (c) => arrOf(RC(c).items).filter(i => isObj(i) && i.inb && i.type === "image");
+  const filesOf = (c) => arrOf(RC(c).items).filter(i => isObj(i) && !i.inb);
+  const srcOf = (u) => { const FA = window.SemisFileAuth; return (FA && FA.resolveSync && FA.resolveSync(u)) || u || ""; };
+  const thumb = (it) => `<img class="ln-th" src="${esc(srcOf(it.url))}" alt="${esc(it.name)}">`;
+  const picFig = (it, x) => (it ? `<figure class="ln-bp"><img src="${esc(srcOf(it.url))}" alt="${esc(it.name)}">${x || ""}</figure>` : "");
   function blank() {
     const t = todayISO();
     return { id: "", code: "", state: "draft", title: "", kind: "보안", overview: "", host: "안전보안파트", place: "온라인", start: t, end: addDays(t, 7),
-      body: "", fmt: "md", minSec: 0, ssi: false, offline: false, items: [], photos: [], targets: { groups: [], add: [], except: [] }, excuse: {}, dissem: "" };
+      body: "", fmt: "md", minSec: 0, ssi: false, offline: false, items: [], pics: [], photos: [], targets: { groups: [], add: [], except: [] }, excuse: {}, dissem: "" };
   }
   function openEdit(id) {
     if (!canW()) return;
@@ -633,7 +640,8 @@
     delete edit.recBody; delete edit.recItems;
     edit.fmt = md() && md().isTxt(edit.body) ? "txt" : "md";
     edit.body = md() ? md().unTxt(edit.body) : String(edit.body || "");
-    edit.items = arrOf(edit.items).filter(isObj).map(i => Object.assign({}, i, { nosh: false }))
+    edit.pics = picsOf({ items: edit.items }).map((i, k) => Object.assign({}, i, { n: k + 1 }));   // 본문 사진 — n = 글의 [사진 n]
+    edit.items = arrOf(edit.items).filter(i => isObj(i) && !(i.inb && i.type === "image")).map(i => Object.assign({}, i, { nosh: false }))
       .concat(arrOf(edit.refs).filter(isObj).map(i => Object.assign({}, i, { nosh: true })));
     delete edit.refs;
     edit.photos = arrOf(edit.photos).slice();
@@ -675,24 +683,66 @@
       <label class="ln-sh" title="끄면 AI 요약에만 쓰고 학습 화면 · 기록부 첨부에는 넣지 않습니다"><input type="checkbox" data-ish="${i}" ${it.nosh ? "" : "checked"}> 첨부 배포</label>
       <span class="ln-it-a">${i ? `<button type="button" class="mt-btn" data-iu="${i}" title="위로" aria-label="${esc(it.name)} 위로">${icon("chevup", 15)}</button>` : ""}<button type="button" class="mt-btn" data-ix="${i}" title="빼기" aria-label="${esc(it.name)} 빼기">${icon("x", 15)}</button></span></li>`;
   }
-  const photoRow = (it, i) => `<li><span class="ln-it-k">사진</span><span class="ln-it-n">${esc(it.name)}</span><span class="ln-dim mono">${kb(it.size)}</span>
+  const photoRow = (it, i) => `<li>${thumb(it)}<span class="ln-it-n">${esc(it.name)}</span><span class="ln-dim mono">${kb(it.size)}</span>
       <span class="ln-it-a"><button type="button" class="mt-btn" data-px="${i}" title="빼기" aria-label="${esc(it.name)} 빼기">${icon("x", 15)}</button></span></li>`;
   function paintPhotos(root) {
     const ul = $("#le-photos", root); if (!ul) return;
     ul.innerHTML = edit.photos.map(photoRow).join("");
     $$("[data-px]", ul).forEach(b => b.onclick = () => { edit.photos.splice(Number(b.dataset.px), 1); paintPhotos(root); });
   }
+  /* 사진 한 장 올리기 — 큰 사진은 긴 변 2400px 로 줄이고(SemisDocRead.prep), 브라우저가 그리지 못하는 형식(PC 의 HEIC 등)은 받지 않는다(인쇄에 빈칸으로 나옴) */
+  const PIC_OK = /\.(jpe?g|png|webp|gif)$/i;
+  let picBusy = 0;
+  async function upPic(f) {
+    if (typeOf(f) !== "image") { toast(f.name + " — 사진 파일만 넣습니다.", true); return null; }
+    if (f.size > FILE_MAX) { toast(f.name + " — 50MB 를 넘습니다.", true); return null; }
+    toast(f.name + " 올리는 중…");
+    picBusy++;
+    try {
+      let g = f;
+      if (window.SemisDocRead && SemisDocRead.prep) { try { g = await SemisDocRead.prep(f); } catch (e) { g = f; } }
+      if (!PIC_OK.test(g.name || "")) { toast(f.name + " — 화면에 보일 수 없는 형식입니다. JPG 로 바꿔 넣어 주세요.", true); return null; }
+      const up = await SemisSync.uploadFile(g, "learn");
+      return { name: up.name, size: up.size, url: up.url };
+    } catch (e) { toast(f.name + " — 올리지 못했습니다.", true); return null; } finally { picBusy--; }
+  }
+  const canUp = () => { if (window.SemisSync && SemisSync.uploadFile) return true; toast("오프라인에서는 올릴 수 없습니다.", true); return false; };
   async function addPhotos(root, files) {
-    if (!files.length) return;
-    if (!window.SemisSync || !SemisSync.uploadFile) { toast("오프라인에서는 올릴 수 없습니다.", true); return; }
+    if (!files.length || !canUp()) return;
+    const e = edit;
     for (const f of files) {
-      if (edit.photos.length >= 4) { toast("사진은 4장까지 넣습니다.", true); break; }
-      if (typeOf(f) !== "image") { toast(f.name + " — 사진 파일만 넣습니다.", true); continue; }
-      if (f.size > FILE_MAX) { toast(f.name + " — 50MB 를 넘습니다.", true); continue; }
-      toast(f.name + " 올리는 중…");
-      try { const up = await SemisSync.uploadFile(f, "learn"); edit.photos.push({ id: uid("lp"), name: up.name, size: up.size, url: up.url }); paintPhotos(root); }
-      catch (e) { toast(f.name + " — 올리지 못했습니다.", true); }
+      if (e.photos.length >= 4) { toast("사진은 4장까지 넣습니다.", true); break; }
+      const p = await upPic(f);
+      if (p && edit === e) { e.photos.push(Object.assign({ id: uid("lp") }, p)); paintPhotos(root); toast("교육 장면 사진을 넣었습니다."); }
     }
+  }
+  /* 본문 사진 — 올린 뒤 글에 "[사진 n]" 줄로 넣는다(커서가 있던 줄 아래, 없으면 끝). AI 에는 보내지 않는다 */
+  const PIC_MAX = 6;
+  const usedPics = (e) => (md() ? md().picsIn(e.body).filter(n => e.pics.some(p => p.n === n)) : []);
+  async function addPics(root, files) {
+    if (!files.length || !md() || !canUp()) return;
+    pullForm(root);
+    const e = edit, ns = [];
+    for (const f of files) {
+      if (usedPics(e).length + ns.length >= PIC_MAX) { toast("본문 사진은 " + PIC_MAX + "장까지 넣습니다.", true); break; }
+      const p = await upPic(f);
+      if (!p || edit !== e) continue;
+      const n = e.pics.reduce((m, x) => Math.max(m, x.n), 0) + 1;
+      e.pics.push(Object.assign({ id: uid("li"), type: "image", inb: 1, n }, p)); ns.push(n);
+    }
+    const ta = document.getElementById("le-body");
+    if (!ns.length || edit !== e || !ta) return;
+    const v = ta.value;
+    let at = ta._seen ? ta.selectionEnd : v.length;
+    const nl = v.indexOf("\n", at); at = nl < 0 ? v.length : nl;
+    const line = v.slice(v.lastIndexOf("\n", at - 1) + 1, at);
+    const s = (line.trim() ? "\n" : "") + ns.map(md().picMark).join("\n") + (nl < 0 ? "\n" : "");
+    mdPut(ta, v, at, at, s, at + s.length, at + s.length);
+    toast(ns.length > 1 ? "본문에 사진 " + ns.length + "장을 넣었습니다." : "본문에 사진을 넣었습니다.");
+  }
+  function dropPic(ta, n) {
+    const v = ta.value, out = md().mapPics(v, x => (x === n ? null : x));
+    if (out !== v) mdPut(ta, v, 0, v.length, out, out.length, out.length);
   }
   function editView(root) {
     const e = edit;
@@ -701,7 +751,8 @@
     const dvs = arrOf(D().dissem && D().dissem.events).filter(Boolean).sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))).slice(0, 60);
     const am = autoMin(e);
     root.innerHTML = ui.head({ title: e.id ? "교육 수정" : "새 교육", meta: e.id ? e.title : "",
-      actions: `<button type="button" class="btn btn-ghost" id="ln-ecancel">취소</button><button type="button" class="btn btn-primary" id="ln-esave">${icon("check", 17)}<span>저장</span></button>` })
+      actions: `<button type="button" class="btn btn-ghost" id="ln-ecancel">취소</button><button type="button" class="btn btn-primary" id="ln-esave">${icon("check", 17)}<span>저장</span></button>
+        <button type="button" class="btn btn-ghost btn-sm no-print" data-print-btn="1" id="ln-eprint" title="지금 적은 내용으로 기록부 인쇄">${icon("print", 17)}<span>인쇄</span></button>` })
       + `<section class="card ln-form"><h2 class="card-title"><span class="ct-t">기본 정보</span></h2>
         <div class="ln-grid">
           <div class="form-row ln-span2"><label for="le-title">교육명</label><input id="le-title" maxlength="80" value="${esc(e.title)}" placeholder="예: 11월 협력업체 합동안전보건협의체 결과"></div>
@@ -724,13 +775,13 @@
         <p class="ln-dim ln-note">문서(PDF · HWPX · DOCX · PPTX · XLSX) · 사진 · 동영상을 올리면 기록부 한 칸 분량으로 자동 정리해 왼쪽에 넣고, 오른쪽에 미리 보여 줍니다. 동영상은 화면 장면의 글 · 자막만 읽습니다(말소리 제외). 다시 만들려면 [AI 요약 만들기].<span class="ln-mdonly"${txt ? " hidden" : ""}> 표는 <span class="mono">| 칸 | 칸 |</span>, 흐름은 <span class="mono">[접수] -&gt; [보고]</span>, 글자색은 글을 고른 뒤 색 단추(<span class="mono">{빨강:글}</span>)로 적습니다.</span></p>
         <div class="ln-mdbar"><span class="ln-fmtw"><span class="ln-fmt-l" id="le-fmt-l">편집 방식</span><span class="ln-fmt" role="group" aria-labelledby="le-fmt-l" data-on="${e.fmt}">${FMTS.map(([k, lb]) => `<button type="button" class="ln-fmt-b" data-lefmt="${k}" aria-pressed="${e.fmt === k}">${lb}</button>`).join("")}</span></span>
           <span class="ln-mdsep" aria-hidden="true"></span>
-          <span class="ln-mdtools" role="toolbar" aria-label="글자 서식"><button type="button" class="ln-mdb" data-md="b"><b>굵게</b></button><span class="ln-mdsep" aria-hidden="true"></span>${MD_BTNS}<button type="button" class="ln-mdb mdc-x" data-md="x">서식 지우기</button></span>
+          <span class="ln-mdtools" role="toolbar" aria-label="글자 서식"><button type="button" class="ln-mdb" data-md="b"><b>굵게</b></button><span class="ln-mdsep" aria-hidden="true"></span>${MD_BTNS}<button type="button" class="ln-mdb mdc-x" data-md="x">서식 지우기</button><span class="ln-mdsep" aria-hidden="true"></span><button type="button" class="ln-mdb ln-mdpic" id="le-pic-btn">${icon("image", 15)}<span>사진 넣기</span></button><input type="file" id="le-pic" multiple hidden accept="image/*"></span>
           <small class="ln-dim ln-txtonly"${txt ? "" : " hidden"}>줄바꿈 · 띄어쓰기 그대로</small></div>
         <div class="ln-ed"><textarea id="le-body" rows="14" maxlength="20000" placeholder="${txt ? TXT_PH : MD_PH}">${esc(e.body)}</textarea>
-          <div class="ln-sum ln-prev" id="le-prev" aria-label="미리보기">${prevHTML(e.fmt, e.body)}</div></div>
-        <div class="ln-sumbar"><b>교육 장면 사진</b><small class="ln-dim">기록부에만 들어갑니다(4장까지) — 교육이 끝난 뒤 추가</small><span class="spacer"></span>
+          <div class="ln-sum ln-prev" id="le-prev" aria-label="미리보기" data-ph="사진을 여기에 끌어다 놓으면 본문에 들어갑니다">${prevHTML(e.fmt, e.body)}</div></div>
+        <div id="le-phz"><div class="ln-sumbar"><b>교육 장면 사진</b><small class="ln-dim">기록부에만 들어갑니다(4장까지) — 교육이 끝난 뒤 추가</small><span class="spacer"></span>
           <button type="button" class="btn btn-ghost btn-sm" id="le-photo-btn">${icon("plus", 15)}<span>사진 추가</span></button><input type="file" id="le-photo" multiple hidden accept="image/*"></div>
-        <ul class="ln-items" id="le-photos">${e.photos.map(photoRow).join("")}</ul>
+        <ul class="ln-items" id="le-photos">${e.photos.map(photoRow).join("")}</ul></div>
         <div class="form-row ln-min"${e.offline ? " hidden" : ""}><label for="le-min">최소 학습 시간</label><div class="ln-dates"><input type="number" id="le-min" min="0" max="3600" step="10" value="${e._auto ? am : Number(e.minSec) || 0}"><span>초</span>
           <button type="button" class="link-btn" id="le-auto">자동(${mmss(am)})</button></div></div>
       </section>
@@ -753,7 +804,8 @@
   const FMTS = [["md", "MD"], ["txt", "TXT"]];
   const MD_PH = "## 소제목&#10;- 실무자가 지킬 것&#10;**강조**", TXT_PH = "메일 · 문서의 글을 그대로 붙여 넣으세요";
   const packBody = (fmt, text) => (md() ? md().pack(fmt, text) : String(text || ""));
-  const prevHTML = (fmt, text) => (md() ? md().html(packBody(fmt, text)) : esc(text));
+  const prevHTML = (fmt, text) => (md() ? md().html(packBody(fmt, text), { pic: (n) => picFig(edit && arrOf(edit.pics).find(p => p.n === n),
+    `<button type="button" class="ln-bpx" data-bpx="${n}" title="본문에서 빼기" aria-label="사진 ${n} 본문에서 빼기">${icon("x", 15)}</button>`) }) : esc(text));
   const MD_SKIP = /^\s*\|.*\|\s*$|^\s*\[[^\]\n]{1,40}\](\s*(->|→)\s*\[[^\]\n]{1,40}\]){1,7}\s*$/;
   const MD_CNAME = "빨강|파랑|초록|주황";
   const MD_CUNIT = new RegExp("^\\{(" + MD_CNAME + "):([\\s\\S]*)\\}$");
@@ -876,10 +928,30 @@
     const e = edit;
     $("#ln-ecancel", root).onclick = () => { edit = null; go(e.id ? "detail" : "list", e.id || sel); };
     $("#ln-esave", root).onclick = () => saveEdit(root);
+    /* 수정 화면의 인쇄도 기록부 — 저장하지 않은 지금 내용으로 */
+    $("#ln-eprint", root).onclick = () => {
+      if (picBusy) { toast("사진을 올리는 중입니다. 잠시 뒤 다시 눌러 주세요."); return; }
+      pullForm(root);
+      const c = buildOut(e);
+      if (!sheetData(c).length) { toast("대상을 먼저 고르세요.", true); return; }
+      printRecord(c);
+    };
     const tl0 = $("#le-title", root); if (tl0) tl0.addEventListener("input", () => { e._tAuto = false; });
     $$("[data-lek]", root).forEach(b => b.onclick = () => { e.kind = b.dataset.lek; $$("[data-lek]", root).forEach(x => x.setAttribute("aria-pressed", String(x === b))); });
     const body = $("#le-body", root), prev = $("#le-prev", root), mn = $("#le-min", root);
     body.oninput = () => { e.body = body.value; if (prev) prev.innerHTML = prevHTML(e.fmt, body.value); if (e._auto) mn.value = autoMin(e); $("#le-auto", root).textContent = "자동(" + mmss(autoMin(e)) + ")"; };
+    body.addEventListener("focus", () => { body._seen = true; });
+    /* 화면 캡처 · 복사한 사진 붙여넣기 — 글이 함께 있으면(표 · 문서 복사) 글을 그대로 둔다 */
+    body.addEventListener("paste", (ev) => {
+      const cd = ev.clipboardData, fs = cd ? Array.from(cd.files || []).filter(f => typeOf(f) === "image") : [];
+      if (!fs.length || (cd.getData && cd.getData("text/plain"))) return;
+      ev.preventDefault(); addPics(root, fs);
+    });
+    if (prev) prev.onclick = (ev) => { const b = ev.target.closest && ev.target.closest("[data-bpx]"); if (b) dropPic(body, Number(b.dataset.bpx)); };
+    const cb = $("#le-pic-btn", root), ci = $("#le-pic", root);
+    cb.addEventListener("mousedown", (ev) => ev.preventDefault());
+    cb.onclick = () => ci.click();
+    ci.onchange = () => { const fs = Array.from(ci.files || []); ci.value = ""; addPics(root, fs); };
     $$("[data-md]", root).forEach(b => {
       b.addEventListener("mousedown", (ev) => ev.preventDefault());   // 입력 칸 선택을 잃지 않게
       b.onclick = () => mdApply(body, b.dataset.md, e.fmt === "txt");
@@ -924,6 +996,36 @@
     drop.addEventListener("drop", (ev) => { ev.preventDefault(); ev.stopPropagation(); drop.classList.remove("on"); addFiles(root, Array.from((ev.dataTransfer && ev.dataTransfer.files) || [])); });
     wireItems(root);
     const ai = $("#le-ai", root); if (ai) ai.onclick = () => aiSum(root);
+  }
+  /* 수정 화면에 끌어 놓기 — 사진은 본문으로(교육 장면 사진 칸 위면 그 칸으로), 문서 · 동영상은 교육 자료로.
+     창 전체가 받는 접수 카운터(js/desk.js)보다 먼저 받아 '접수 카운터로 보낼까요?' 가 뜨지 않게 한다. 자료 칸(#le-drop)은 스스로 받는다 */
+  let dragT = null;
+  const dragOff = () => { clearTimeout(dragT); $$(".ln-dragon").forEach(x => x.classList.remove("ln-dragon")); };
+  const dragTo = (ev) => {
+    if (ev.defaultPrevented || view !== "edit" || !edit || !routeIs()) return null;
+    const v = $("#view"), t = ev.target, ty = ev.dataTransfer && ev.dataTransfer.types;
+    if (!v || !t || !t.closest || !v.contains(t) || !$("#le-body", v) || !ty || Array.from(ty).indexOf("Files") < 0) return null;
+    const ph = !!t.closest("#le-phz");
+    return { root: v, ph, el: ph ? $("#le-phz", v) : $(".ln-ed", v) };
+  };
+  if (typeof document !== "undefined") {
+    document.addEventListener("dragover", (ev) => {
+      const z = dragTo(ev);
+      if (!z) { if (dragT) dragOff(); return; }
+      ev.preventDefault();
+      try { ev.dataTransfer.dropEffect = "copy"; } catch (e) { /* 읽기 전용 */ }
+      if (!z.el.classList.contains("ln-dragon")) { dragOff(); z.el.classList.add("ln-dragon"); }
+      clearTimeout(dragT); dragT = setTimeout(dragOff, 400);
+    });
+    document.addEventListener("drop", (ev) => {
+      const z = dragTo(ev);
+      dragOff();
+      if (!z) return;
+      ev.preventDefault();
+      const fs = Array.from(ev.dataTransfer.files || []), im = fs.filter(f => typeOf(f) === "image"), etc = fs.filter(f => typeOf(f) !== "image");
+      if (z.ph) { addPhotos(z.root, fs); return; }
+      if (im.length) addPics(z.root, im).then(() => { if (etc.length) addFiles(z.root, etc); }); else addFiles(z.root, etc);
+    });
   }
   function paintTp(root) {
     const box = $("#le-tp", root);
@@ -1102,6 +1204,7 @@
     const m = AI_MSG[code] || ("요약하지 못했습니다(" + code + "). [AI 요약 만들기]로 다시 해 보세요.");
     return detail && SeMIS.isAdmin && SeMIS.isAdmin() ? m + " — AI 사유: " + String(detail).slice(0, 160) : m;
   }
+  const bodyTxt = (s) => (md() ? md().noPics(s || "") : String(s || "")).trim();   // 본문 사진 줄을 뺀 글
   let aiBusy = false;
   async function aiSum(root, auto) {
     pullForm(root);
@@ -1144,13 +1247,16 @@
         const put = () => {
           if (d.data.title && (!e.title || e._tAuto)) { e.title = d.data.title; e._tAuto = false; }
           if (d.data.overview && (!e.overview || e.overview === e._aiOv)) { e.overview = d.data.overview; e._aiOv = e.overview; }
-          if (d.data.body) { e.body = d.data.body; e._aiBody = e.body; e.fmt = "md"; }   // AI 요약은 서식 글
+          if (d.data.body) {   // AI 요약은 서식 글 · 본문 사진은 끝에 그대로 둔다
+            const ps = usedPics(e).map(md().picMark).join("\n");
+            e.body = d.data.body + (ps ? "\n\n" + ps : ""); e._aiBody = e.body; e.fmt = "md";
+          }
           if (e._auto) e.minSec = autoMin(e);
           toast(vids.length && !docs.length ? "동영상 장면으로 정리했습니다(말소리는 반영되지 않음). 확인하고 고치세요." : "교육명 · 개요 · 교육 내용을 넣었습니다. 확인하고 고치세요.");
           if (view === "edit" && edit === e) SeMIS.renderView();
         };
         // 기다리는 동안 손으로 고친 내용은 묻고 바꾼다
-        if (String(e.body || "").trim() && e.body !== body0) confirmModal("정리하는 동안 고친 교육 내용을 AI 요약으로 바꿀까요?", put); else put();
+        if (bodyTxt(e.body) && bodyTxt(e.body) !== bodyTxt(body0)) confirmModal("정리하는 동안 고친 교육 내용을 AI 요약으로 바꿀까요?", put); else put();
       } catch (x) {
         toast(aiErrText(x && x.name === "TypeError" ? "network" : String(x.message || x), x.detail), true);
       } finally {
@@ -1158,26 +1264,35 @@
         const b2 = $("#le-ai", root); if (b2) b2.disabled = false;
       }
     };
-    const cur = String(e.body || "").trim();
-    if (cur && !(auto && e.body === e._aiBody)) confirmModal(auto ? "새로 올린 자료로 교육 내용을 다시 정리할까요? 지금 적힌 내용이 바뀝니다." : "지금 적힌 교육 내용을 AI 요약으로 바꿀까요?", go2); else go2();
+    const cur = bodyTxt(e.body);
+    if (cur && !(auto && cur === bodyTxt(e._aiBody))) confirmModal(auto ? "새로 올린 자료로 교육 내용을 다시 정리할까요? 지금 적힌 내용이 바뀝니다." : "지금 적힌 교육 내용을 AI 요약으로 바꿀까요?", go2); else go2();
   }
-  const itemOut = (i) => Object.assign({ id: i.id, type: i.type, name: i.name, size: i.size, url: i.url }, i.dur ? { dur: i.dur } : {}, arrOf(i.shots).length ? { shots: arrOf(i.shots).slice(0, 4) } : {});
-  function saveEdit(root) {
-    pullForm(root);
-    const e = edit;
-    if (!e.title) { toast("교육명을 적으세요.", true); $("#le-title", root).focus(); return; }
-    if (!isISO(e.start) || !isISO(e.end) || e.start > e.end) { toast("교육 기간을 확인하세요.", true); $("#le-start", root).focus(); return; }
-    if (!e.offline && !String(e.body || "").trim() && !e.items.some(i => !i.nosh)) { toast(e.items.length ? "교육 내용(요약)을 넣거나 자료 하나는 '첨부 배포'로 두세요." : "교육 내용(요약)이나 자료를 넣으세요.", true); return; }
-    const now = new Date().toISOString();
+  const itemOut = (i) => Object.assign({ id: i.id, type: i.type, name: i.name, size: i.size, url: i.url }, i.dur ? { dur: i.dur } : {}, arrOf(i.shots).length ? { shots: arrOf(i.shots).slice(0, 4) } : {}, i.inb ? { inb: 1 } : {});
+  /* 편집 중인 내용 → 저장할 교육 정의. 본문 사진은 글에 남은 것만, 나온 순서대로 자료 맨 앞에 두고 번호를 1부터 다시 매긴다 */
+  function buildOut(e) {
+    const now = new Date().toISOString(), used = usedPics(e);
+    const pics = used.map(n => e.pics.find(p => p.n === n));
+    const text = md() ? md().mapPics(e.body, n => (used.indexOf(n) >= 0 ? used.indexOf(n) + 1 : n)) : e.body;
     const out = { id: e.id || uid("lc"), code: e.code || newCode(), state: e.state || "draft", title: e.title, kind: KINDS.indexOf(e.kind) >= 0 ? e.kind : "기타",
-      overview: e.overview, host: e.host, place: e.place, start: e.start, end: e.end, body: packBody(e.fmt, e.body), minSec: e.minSec, ssi: !!e.ssi,
-      items: e.items.filter(i => !i.nosh).map(itemOut), refs: e.items.filter(i => i.nosh).map(itemOut),
+      overview: e.overview, host: e.host, place: e.place, start: e.start, end: e.end, body: packBody(e.fmt, text), minSec: e.minSec, ssi: !!e.ssi,
+      items: pics.concat(e.items.filter(i => !i.nosh)).map(itemOut), refs: e.items.filter(i => i.nosh).map(itemOut),
       photos: arrOf(e.photos).slice(0, 4).map(i => ({ id: i.id, name: i.name, size: i.size, url: i.url })),
       targets: { groups: e.targets.groups.slice(), add: e.targets.add.slice(), except: e.targets.except.slice() },
       excuse: isObj(e.excuse) ? e.excuse : {}, dissem: e.dissem || "",
       createdAt: e.createdAt || now, createdBy: e.createdBy || who(), updatedAt: now, updatedBy: who() };
     if (e.openedBy) out.openedBy = e.openedBy;
+    ["apprOff", "apprNoRev"].forEach(k => { if (e[k]) out[k] = e[k]; });   // 결재란 설정 — 고쳐 저장해도 유지
     if (e.offline) { out.offline = true; out.recBody = out.body; out.recItems = out.items; out.body = ""; out.items = []; out.minSec = 0; }
+    return out;
+  }
+  function saveEdit(root) {
+    if (picBusy) { toast("사진을 올리는 중입니다. 잠시 뒤 저장해 주세요."); return; }
+    pullForm(root);
+    const e = edit;
+    if (!e.title) { toast("교육명을 적으세요.", true); $("#le-title", root).focus(); return; }
+    if (!isISO(e.start) || !isISO(e.end) || e.start > e.end) { toast("교육 기간을 확인하세요.", true); $("#le-start", root).focus(); return; }
+    if (!e.offline && !String(e.body || "").trim() && !e.items.some(i => !i.nosh)) { toast(e.items.length ? "교육 내용(요약)을 넣거나 자료 하나는 '첨부 배포'로 두세요." : "교육 내용(요약)이나 자료를 넣으세요.", true); return; }
+    const out = buildOut(e);
     const i = courses().findIndex(x => x.id === out.id);
     if (i >= 0) L().courses.splice(L().courses.indexOf(courses()[i]), 1, out); else L().courses.push(out);
     SeMIS.save();
@@ -1233,6 +1348,9 @@
   .bd .mr span { flex: 1 1 0; min-width: 0; display: block; text-align: center; }
   .bd .mr img { display: inline-block; max-width: 100%; object-fit: contain; border: .3px solid #999; vertical-align: top; }
   .bd .mr.vd img { width: 100%; height: auto; max-height: 30mm; }
+  .bd .md-pics { display: flex; gap: 1.5mm; justify-content: center; align-items: center; margin: .8mm 0; } .bd .md-pics:first-child { margin-top: 0; }
+  .bd .md-pics .bp { flex: 1 1 0; min-width: 0; display: block; text-align: center; line-height: 0; }
+  .bd .md-pics img { display: inline-block; max-width: 100%; max-height: 76mm; object-fit: contain; border: .3px solid #999; }
   .lgf { position: fixed; right: 0; bottom: 0; width: 26mm; height: 5mm; } .lgf svg { display: block; width: 100%; height: 100%; }
   .bd h3 { font-size: 1.05em; margin: 2mm 0 1mm; } .bd h3:first-child { margin-top: 0; } .bd h4 { font-size: 1em; margin: 1.5mm 0 .5mm; }
   .bd .tx.tight h3 { margin: 1mm 0 .4mm; } .bd .tx.tight h4 { margin: .8mm 0 .2mm; } .bd .tx.tight p { margin: .3mm 0; } .bd .tx.tight ul, .bd .tx.tight ol { margin: .2mm 0 .4mm 4mm; } .bd .tx.tight li { margin: 0; }
@@ -1259,11 +1377,18 @@
   const memTable = (part, signs) => `<tr><th>교육 대상자</th><td colspan="7" class="mt"><table class="mem"><colgroup>${'<col style="width:16.666%">'.repeat(6)}</colgroup>
         <tr><th>대상자명</th><th>사번</th><th>서명</th><th>대상자명</th><th>사번</th><th>서명</th></tr>${memRowsHTML(part, signs)}</table></td></tr>`;
   /* 교육 내용 칸 — 요약 글 + 사진(칸에 맞춤) + 동영상 주요 장면(나란히) */
+  /* 기록부에 넣을 글 — 본문. 글이 없으면 개요, 본문 사진만 있으면 개요 + 사진 */
+  function recText(c) {
+    const b = String(c.body || ""), raw = md() ? md().unTxt(b) : b, ov = String(c.overview || "").trim();
+    if (bodyTxt(raw) || !ov) return b;
+    return ov + (raw.trim() ? "\n\n" + raw.trim() : "");
+  }
   function contentHTML(c0, media) {
-    const c = RC(c0);
-    const txt = String(c.body || c.overview || "").trim();
-    const body = txt ? (md() ? md().html(txt) : esc(txt)) : "";
-    const m = media || {}, imgs = arrOf(m.images).slice(0, 4), vids = arrOf(m.videos).filter(v => v && v.length).slice(0, 2);
+    const c = RC(c0), m = media || {}, pics = picsOf(c0);
+    const txt = recText(c).trim();
+    const pic = (n) => (pics[n - 1] ? `<span class="bp"><img src="${esc((m.pics && m.pics[n - 1]) || pics[n - 1].url)}" alt=""></span>` : "");
+    const body = txt ? (md() ? md().html(txt, { pic }) : esc(txt)) : "";
+    const imgs = arrOf(m.images).slice(0, 4), vids = arrOf(m.videos).filter(v => v && v.length).slice(0, 2);
     const ih = (txt ? 28 : 70) - (imgs.length ? vids.length * (txt ? 8 : 26) : 0);
     return `<div class="in">${body ? `<div class="tx">${body}</div>` : ""}
       ${imgs.length ? `<div class="mr">${imgs.map(u => `<span><img src="${esc(u)}" alt="" style="max-height:${Math.max(18, ih)}mm"></span>`).join("")}</div>` : ""}
@@ -1301,9 +1426,10 @@
   /* 기록부에 넣을 사진 · 동영상 장면 — 서명 주소로 바꿔서. 장면이 저장돼 있지 않은 옛 동영상은 그 자리에서 뽑는다 */
   async function recordMedia(c) {
     const FA = window.SemisFileAuth, sign = async (u) => { try { return FA && FA.resolve ? (await FA.resolve(u)) || u : u; } catch (e) { return u; } };
-    const out = { images: [], videos: [] };
+    const out = { images: [], videos: [], pics: [] };
+    for (const p of picsOf(c)) out.pics.push(await sign(p.url));
     for (const ph of arrOf(c.photos)) { if (out.images.length < 4) { try { out.images.push(await sign(ph.url)); } catch (e) { /* 그 사진만 빼고 */ } } }
-    for (const it of arrOf(RC(c).items)) {
+    for (const it of filesOf(c)) {
       try {
         if (it.type === "image" && out.images.length < 4) out.images.push(await sign(it.url));
         else if (it.type === "video" && out.videos.length < 2) {
@@ -1316,8 +1442,9 @@
     }
     return out;
   }
-  /* '교육 내용' 칸에 글 · 표가 다 들어가게 — 글이 먼저다. 넘치면 사진 → 동영상 장면 → 글자(8pt) → 줄 간격 · 표 여백 → 글자(7pt)
-     → 사진 더 작게(12mm) 순으로 줄이고, 그래도 넘치면 사진 · 장면을 빼고 글자를 6pt 까지. 다 못 넣으면 false. 표 · 소제목 글자는 em 이라 함께 줄어든다 */
+  /* '교육 내용' 칸에 글 · 표가 다 들어가게 — 글이 먼저다. 넘치면 본문 사진(76 → 40mm) → 사진 → 동영상 장면 → 본문 사진(26mm) → 글자(8pt)
+     → 줄 간격 · 표 여백 → 글자(7pt) → 사진 더 작게(12mm) → 본문 사진(14mm) 순으로 줄이고, 그래도 넘치면 사진 · 장면을 빼고 글자를 6pt 까지.
+     다 못 넣으면 false. 표 · 소제목 글자는 em 이라 함께 줄어든다. 자리가 남으면 교육 장면 사진을 빈자리까지 키운다(v1.149) */
   function fitRecord(doc) {
     let left = 0;
     try {
@@ -1327,19 +1454,30 @@
         const over = () => tx.scrollHeight > tx.clientHeight + 1;
         const imgs = Array.from(box.querySelectorAll(".mr:not(.vd) img")), vd = Array.from(box.querySelectorAll(".mr.vd img"));
         const setI = (h) => imgs.forEach(im => { im.style.maxHeight = h + "mm"; });
+        const bp = Array.from(tx.querySelectorAll(".bp img"));
+        const setP = (h) => bp.forEach(im => { im.style.maxHeight = h + "mm"; });
         const setV = (h) => vd.forEach(im => { im.style.maxHeight = h + "mm"; im.style.width = "auto"; });
         const font = (to) => { while (over() && fs > to) { fs -= 0.5; tx.style.fontSize = fs + "pt"; tx.style.lineHeight = fs < 7 ? "1.25" : fs < 9 ? "1.35" : "1.45"; } };
-        let h = 28, vh = 30, fs = 10;
+        let h = 28, vh = 30, ph = 76, fs = 10;
+        const pics = (to) => { while (over() && bp.length && ph > to) { ph -= 2; setP(ph); } };
+        pics(40);
         while (over() && imgs.length && h > 18) { h -= 2; setI(h); }
         while (over() && vd.length && vh > 16) { vh -= 2; setV(vh); }
+        pics(26);
         font(8);
         if (over()) tx.classList.add("tight");
         font(7);
         while (over() && imgs.length && h > 12) { h -= 2; setI(h); }
         while (over() && vd.length && vh > 12) { vh -= 2; setV(vh); }
+        pics(14);
+        font(6.5);   // 사진을 빼기 전에 글을 한 번 더 줄인다
         if (over()) Array.from(box.querySelectorAll(".mr")).reverse().forEach(r => { if (over()) r.style.display = "none"; });
         font(6);
-        if (over()) left++;
+        if (over()) { left++; return; }
+        /* 남는 자리만큼 다시 키운다 — 본문 사진 먼저, 다음 교육 장면 사진 */
+        const grow = (n, set, from, to) => { let g = from; while (n && g < to) { set(g + 2); if (over()) { set(g); break; } g += 2; } };
+        grow(bp.length, setP, ph, 76);
+        if (!vd.length) grow(imgs.length, setI, h, 70);
       });
     } catch (e) { /* 맞추지 못하면 그대로 인쇄 */ }
     return left === 0;
@@ -1370,34 +1508,45 @@
     const imgs = Array.from(doc.images || []).filter(i => !i.complete);
     const ready = Promise.all(imgs.map(i => new Promise(r => { i.onload = i.onerror = r; })));
     await Promise.race([ready, new Promise(r => setTimeout(r, REC_WAIT))]);
-    return { fr, doc, fit: fitRecord(doc) };
+    const lost = Array.from(doc.querySelectorAll(".bd img")).some(i => i.complete && !i.naturalWidth);
+    const fit = fitRecord(doc), cut = Array.from(doc.querySelectorAll(".bd .mr")).some(r => r.style.display === "none");
+    return { fr, doc, lost, fit, cut };
   }
   async function printRecord(c) {
     let f;
     try { f = await recordFrame(c); } catch (e) { toast("인쇄 대화상자를 열 수 없습니다.", true); return; }
-    if (!f.fit) toast("교육 내용이 길어 기록부 칸에 다 들어가지 않습니다. 내용을 줄여 주세요.", true);
+    if (f.lost) toast("사진을 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 인쇄해 주세요.", true);
+    else if (!f.fit) toast("교육 내용이 길어 기록부 칸에 다 들어가지 않습니다. 내용을 줄여 주세요.", true);
+    else if (f.cut) toast("교육 내용이 길어 교육 장면 사진이 기록부에서 빠졌습니다. 내용을 줄여 주세요.", true);
     setTimeout(() => { try { f.fr.contentWindow.focus(); f.fr.contentWindow.print(); } catch (e) { /* 무시 */ } }, 300);
     setTimeout(() => { try { f.fr.remove(); } catch (e) { /* 무시 */ } }, 60000);
   }
-  /* 결재 요청에 넣을 기록부 — 그림 주소(서명 주소는 시간이 지나면 막힘)를 그림 자체(JPEG, 긴 변 1400px)로 바꿔 한 장으로 */
-  async function imgData(u) {
+  /* 결재 요청에 넣을 기록부 — 그림 주소(서명 주소는 시간이 지나면 막힘)를 그림 자체(JPEG)로 바꿔 한 장으로.
+     파트마다 같은 사진이 되풀이되므로 서버 한도(1,200만 자)에 가까우면 사진을 더 줄여 다시 */
+  const SNAP_MAX = 11e6, SNAP_STEPS = [[1400, 0.82], [1000, 0.75], [700, 0.7]];
+  async function imgShot(u, side, q) {
     const b = await (await fetch(u)).blob();
     const bm = await createImageBitmap(b);
-    const k = Math.min(1, 1400 / Math.max(bm.width, bm.height));
+    const k = Math.min(1, side / Math.max(bm.width, bm.height));
     const cv = document.createElement("canvas");
     cv.width = Math.max(1, Math.round(bm.width * k)); cv.height = Math.max(1, Math.round(bm.height * k));
     cv.getContext("2d").drawImage(bm, 0, 0, cv.width, cv.height);
-    return cv.toDataURL("image/jpeg", 0.82);
+    return { src: cv.toDataURL("image/jpeg", q), w: cv.width, h: cv.height };
   }
   async function recordSnapshot(c) {
     const f = await recordFrame(c, true);
     try {
-      for (const im of Array.from(f.doc.images || [])) {
-        const src = im.getAttribute("src") || "";
-        if (!/^https?:/i.test(src)) continue;
-        try { im.setAttribute("src", await imgData(src)); } catch (e) { /* 그 그림은 주소 그대로 */ }
+      const web = Array.from(f.doc.images || []).map(im => ({ im, src: im.getAttribute("src") || "" })).filter(x => /^https?:/i.test(x.src));
+      let out = "";
+      for (const [side, q] of SNAP_STEPS) {
+        const got = {};
+        for (const x of web) {
+          try { if (!got[x.src]) got[x.src] = (await imgShot(x.src, side, q)).src; x.im.setAttribute("src", got[x.src]); } catch (e) { /* 그 그림은 주소 그대로 */ }
+        }
+        out = "<!doctype html>" + f.doc.documentElement.outerHTML;
+        if (!web.length || out.length <= SNAP_MAX) break;
       }
-      return "<!doctype html>" + f.doc.documentElement.outerHTML;
+      return out;
     } finally { try { f.fr.remove(); } catch (e) { /* 무시 */ } }
   }
   function printQR(c, url, o) {
@@ -1426,7 +1575,42 @@
   const b64u8 = (s) => { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
   const pngSize = (u8) => (u8.length > 24 && u8[1] === 0x50 ? { w: (u8[16] << 24 | u8[17] << 16 | u8[18] << 8 | u8[19]) >>> 0, h: (u8[20] << 24 | u8[21] << 16 | u8[22] << 8 | u8[23]) >>> 0 } : { w: 480, h: 200 });
   /* 셀 모양: 0 기본 · 1 제목 · 2 머리(회색 · 가운데) · 3 값(가운데) · 4 값(왼쪽) · 5 내용(왼쪽 위 · 줄바꿈) · 6 빈 칸(테두리 없음) */
-  function recordBook(c, signs) {
+  /* 엑셀 '교육 내용' 칸(C16:I36 — 약 520 × 470px) 사진 자리 — 글이 차지할 높이를 어림해 그 아래 남는 자리에 줄(본문 사진 · 교육 장면 사진)마다 나란히. 자리가 없으면 넣지 않는다 */
+  const XL_COLS = [["C", 111], ["D", 85], ["E", 68], ["F", 68], ["G", 30], ["H", 81], ["I", 90]], XL_ROW = 23, XL_W = 520, XL_H = 470;
+  function bookPics(text, rows) {
+    const live = rows.filter(r => r.length);
+    if (!live.length) return [];
+    const wide = (x) => Array.from(x).reduce((n, ch) => n + (ch.charCodeAt(0) > 255 ? 2 : 1), 0);
+    const used = text.trim() ? text.split("\n").reduce((n, x) => n + Math.max(1, Math.ceil(wide(x) / 72)), 0) * 18 + 8 : 6;
+    const rh = Math.floor((XL_H - used) / live.length) - 6, out = [];
+    if (rh < 60) return [];
+    let y = used;
+    live.forEach(r => {
+      const cw = (XL_W - 6 * (r.length - 1)) / r.length;
+      const box = r.map(p => { const k = Math.min(cw / p.w, rh / p.h, 1); return { p, w: Math.round(p.w * k), h: Math.round(p.h * k) }; });
+      let x = Math.max(4, Math.round((XL_W - box.reduce((n, b) => n + b.w, 0) - 6 * (r.length - 1)) / 2));
+      box.forEach(b => {
+        let k = 0, dx = x;
+        while (k < XL_COLS.length - 1 && dx >= XL_COLS[k][1]) { dx -= XL_COLS[k][1]; k++; }
+        out.push({ col: 2 + k, row: 15 + Math.floor(y / XL_ROW), dx, dy: y % XL_ROW, w: b.w, h: b.h, jpg: true, b64: b.p.src.replace(/^data:image\/jpeg;base64,/, "") });
+        x += b.w + 6;
+      });
+      y += Math.max.apply(null, box.map(b => b.h)) + 6;
+    });
+    return out;
+  }
+  /* 엑셀에 넣을 사진(그림 자체) — [본문 사진[], 교육 장면 사진[]] */
+  async function bookMedia(c) {
+    if (!picsOf(c).length && !arrOf(c.photos).length) return [];
+    const m = await recordMedia(Object.assign({}, c, { items: picsOf(c), recItems: picsOf(c) })), out = [];
+    for (const us of [m.pics, m.images]) {
+      const r = [];
+      for (const u of us) { try { r.push(await imgShot(u, 1400, 0.82)); } catch (e) { /* 그 사진만 빼고 */ } }
+      out.push(r);
+    }
+    return out;
+  }
+  function recordBook(c, signs, media) {
     const sheets = sheetData(c).map(s => {
       const cells = {}, merges = [], heights = {}, imgs = [];
       const put = (ref, v, st) => { cells[ref] = { v, s: st }; };
@@ -1446,7 +1630,9 @@
       put("C15", c.host || "", 3); put("D15", c.place || "", 3); box(15, 4, 15, 5, 3); mg("D15", "F15"); put("G15", period(c), 3); box(15, 7, 15, 8, 3); mg("G15", "I15");
       heights[15] = 27;
       put("B16", "교육 내용", 2); box(17, 1, 36, 1, 2); mg("B16", "B36");
-      put("C16", md() ? md().plain(RC(c).body || c.overview || "") : String(RC(c).body || ""), 5); box(16, 2, 36, 8, 5); mg("C16", "I36");
+      const txt = md() ? md().plain(recText(RC(c))) : String(RC(c).body || "");
+      bookPics(txt, arrOf(media)).forEach(p => imgs.push(p));
+      put("C16", txt, 5); box(16, 2, 36, 8, 5); mg("C16", "I36");
       for (let r = 16; r <= 36; r++) heights[r] = 17.25;
       const n = Math.max(1, Math.ceil(s.mem.length / 2)), r0 = 37, rn = r0 + n;
       put("B37", "교육 대상자", 2); box(38, 1, rn, 1, 2); mg("B37", "B" + rn);
@@ -1500,11 +1686,11 @@
       parts.push({ name: `xl/worksheets/_rels/sheet${si + 1}.xml.rels`, text: X + `<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${NSR}/drawing" Target="../drawings/drawing${si + 1}.xml"/></Relationships>` });
       const rels = [], anchors = [];
       sh.imgs.forEach((im, k) => {
-        const u8 = b64u8(im.b64), sz = pngSize(u8);
-        media.push({ name: `xl/media/sign${si + 1}_${k + 1}.png`, data: u8 });
-        rels.push(`<Relationship Id="rId${k + 1}" Type="${NSR}/image" Target="../media/sign${si + 1}_${k + 1}.png"/>`);
-        const hpx = 34, wpx = Math.max(20, Math.min(140, Math.round(hpx * sz.w / Math.max(1, sz.h)))), E = 9525;
-        anchors.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${im.col}</xdr:col><xdr:colOff>${E * 6}</xdr:colOff><xdr:row>${im.row}</xdr:row><xdr:rowOff>${E * 3}</xdr:rowOff></xdr:from><xdr:ext cx="${wpx * E}" cy="${hpx * E}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${k + 2}" name="서명 ${k + 1}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${k + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${wpx * E}" cy="${hpx * E}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`);
+        const u8 = b64u8(im.b64), sz = im.jpg ? im : pngSize(u8), fn = im.jpg ? `photo${si + 1}_${k + 1}.jpeg` : `sign${si + 1}_${k + 1}.png`;
+        media.push({ name: "xl/media/" + fn, data: u8 });
+        rels.push(`<Relationship Id="rId${k + 1}" Type="${NSR}/image" Target="../media/${fn}"/>`);
+        const hpx = im.jpg ? im.h : 34, wpx = im.jpg ? im.w : Math.max(20, Math.min(140, Math.round(hpx * sz.w / Math.max(1, sz.h)))), E = 9525;
+        anchors.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${im.col}</xdr:col><xdr:colOff>${E * (im.jpg ? im.dx : 6)}</xdr:colOff><xdr:row>${im.row}</xdr:row><xdr:rowOff>${E * (im.jpg ? im.dy : 3)}</xdr:rowOff></xdr:from><xdr:ext cx="${wpx * E}" cy="${hpx * E}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${k + 2}" name="${im.jpg ? "사진" : "서명"} ${k + 1}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${k + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${wpx * E}" cy="${hpx * E}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`);
       });
       parts.push({ name: `xl/drawings/drawing${si + 1}.xml`, text: X + `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${NSR}">${anchors.join("")}</xdr:wsDr>` });
       parts.push({ name: `xl/drawings/_rels/drawing${si + 1}.xml.rels`, text: X + `<Relationships xmlns="${PR}">${rels.join("")}</Relationships>` });
@@ -1512,7 +1698,7 @@
     const used = new Set();
     const names = sheets.map((s, i) => { let n = s.name || "시트" + (i + 1), k = 2; while (used.has(n)) n = (s.name || "시트").slice(0, 28) + " " + k++; used.add(n); return n; });
     const head = [
-      { name: "[Content_Types].xml", text: X + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>${s.imgs.length ? `<Override PartName="/xl/drawings/drawing${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>` : ""}`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
+      { name: "[Content_Types].xml", text: X + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>${s.imgs.length ? `<Override PartName="/xl/drawings/drawing${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>` : ""}`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
       { name: "_rels/.rels", text: X + `<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${NSR}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
       { name: "xl/workbook.xml", text: X + `<workbook xmlns="${NSM}" xmlns:r="${NSR}"><bookViews><workbookView/></bookViews><sheets>${names.map((n, i) => `<sheet name="${xesc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets><definedNames>${names.map((n, i) => `<definedName name="_xlnm.Print_Area" localSheetId="${i}">'${xesc(n.replace(/'/g, "''"))}'!$A$1:$J$${Math.max(sheets[i].last, 45)}</definedName>`).join("")}</definedNames></workbook>` },
       { name: "xl/_rels/workbook.xml.rels", text: X + `<Relationships xmlns="${PR}">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${NSR}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="${NSR}/styles" Target="styles.xml"/></Relationships>` },
@@ -1520,17 +1706,17 @@
     ];
     return head.concat(parts).map(p => ({ name: p.name, data: te.encode(p.text) })).concat(media);
   }
-  async function xlsxBytes(c, signs) {
+  async function xlsxBytes(c, signs, media) {
     const Z = window.SemisHwpx;
     if (!Z || !Z.zip) throw new Error("zip");
-    const sh = recordBook(c, signs);
+    const sh = recordBook(c, signs, media);
     if (!sh.length) throw new Error("empty");
     return Z.zip(bookParts(sh));
   }
   async function exportXlsx(c) {
     try {
       const signs = await getSigns(c);
-      const u8 = await xlsxBytes(c, signs);
+      const u8 = await xlsxBytes(c, signs, await bookMedia(c));
       const blob = new Blob([u8], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
       const url = URL.createObjectURL(blob), a = document.createElement("a");
       a.href = url; a.download = "교육실시결과기록부_" + String(c.title || "교육").replace(/[\\/:*?"<>|]/g, " ").slice(0, 40) + ".xlsx"; a.rel = "noopener";
@@ -1617,7 +1803,7 @@
 
   window.SemisLearn = {
     TITLE, SELF, KINDS, groupOf, groups, isTarget, isOwner, prog, statusOf, loadStats, loadSigns, calItems, todayData, todaySub, mountToday, dashPane, wireDash, remote,
-    RC, dissemRows, fitRecord, recordHTML, contentHTML, apprBox, apprUrl, recordSnapshot, loadAppr, recordMedia, frames, LOGO_SVG, recordBook, bookParts, xlsxBytes, sheetData, learnUrl, newCode, autoMin, period,
+    RC, picsOf, buildOut, bookPics, dissemRows, fitRecord, recordHTML, contentHTML, apprBox, apprUrl, recordSnapshot, loadAppr, recordMedia, frames, LOGO_SVG, recordBook, bookParts, xlsxBytes, sheetData, learnUrl, newCode, autoMin, period,
     open(id) { go("detail", id); }, openEdit, go,
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
     setState(o) { o = o || {}; if (o.view) view = o.view; if (o.sel !== undefined) sel = o.sel; if (o.filt) filt = o.filt; if (o.q !== undefined) q = o.q; if (o.dfilt) dfilt = o.dfilt; if (o.dtab) dtab = o.dtab; if (o.dgrp !== undefined) dgrp = o.dgrp; if (o.reset) { view = "list"; sel = ""; filt = "all"; q = ""; dq = ""; dfilt = "all"; dgrp = ""; dtab = "mem"; edit = null; } },
