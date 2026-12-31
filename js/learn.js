@@ -123,7 +123,7 @@
     gl.forEach(g => { g.n = g.mem.length; g.ok = g.mem.filter(m => m.st === "ok").length; g.pct = g.n ? Math.round(g.ok / g.n * 100) : 0; });
     const ok = mem.filter(m => m.st === "ok").length;
     /* 제외(v1.128) — 무효(void) 기록 가운데 진행 현황에 남지 않는 사람(명단 외 · 대상 밖). 집계 · 기록부에는 없고 '제외' 보기에서만(제외 취소).
-       초기화한 기록(reset, v1.150)은 '아직 시작하지 않은 사람'이라 제외에도 넣지 않는다 */
+       초기화한 기록(reset, v1.152)은 '아직 시작하지 않은 사람'이라 제외에도 넣지 않는다 */
     const shown = new Set(mem.map(m => m.pid).filter(Boolean));
     const out = (S.rows || []).filter(r => r.cid === c.id && r.state === "void" && !r.reset && !(r.pid && shown.has(r.pid)))
       .map(r => ({ key: "r:" + r.rid, pid: "", name: r.name, org: r.org, part: r.part, emp: r.emp, gender: r.gender || "", title: "",
@@ -403,7 +403,7 @@
     }
   }
 
-  /* ── 교육 진행 초기화(v1.150) — 한 사람(진행 중) 또는 교육 전체. 기록을 '시작 전'으로 돌려 처음부터 다시 받게 한다(학습 화면의 이어 하기도 버린다 — learn-app.js).
+  /* ── 교육 진행 초기화(v1.152) — 한 사람(진행 중) 또는 교육 전체. 기록을 '시작 전'으로 돌려 처음부터 다시 받게 한다(학습 화면의 이어 하기도 버린다 — learn-app.js).
      서버는 지우지 않고 초기화 표시만 하므로 토스트의 [되돌리기]로 돌아온다. 이수를 마친 한 사람은 종전 '이수 무효(다시 받기)' */
   const going = (g) => g.mem.filter(m => m.row && m.row.state === "start").length;
   /* 마감 · 기간 끝남이면 다시 받을 수 없으므로 단추를 보이지 않는다 */

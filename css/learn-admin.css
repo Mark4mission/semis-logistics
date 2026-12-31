@@ -153,7 +153,7 @@
 .dv-auto { display: flex; gap: 6px; align-items: flex-start; }
 .dv-auto svg { flex: none; margin-top: 2px; }
 
-/* 교육 진행 초기화(v1.150) — 초기화할 사람 고르기 */
+/* 교육 진행 초기화(v1.152) — 초기화할 사람 고르기 */
 .ln-rs { display: grid; gap: 8px; margin: 12px 0; }
 .ln-rso { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 4px; font-size: .95rem; color: var(--text); cursor: pointer; }
 .ln-rso:has(input:checked) { border-color: var(--primary); background: var(--surface-2); }

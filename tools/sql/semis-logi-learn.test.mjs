@@ -319,7 +319,7 @@ await setCtx(null);
   await setCtx(null);
 }
 
-/* ─ 진행 초기화(v1.150) ─ */
+/* ─ 진행 초기화(v1.152) ─ */
 {
   await setCtx(3);
   const L = "semis_logi_private.learn_done", ad = (p) => rpc("semis_logi_learn_admin", [JSON.stringify(p)]);

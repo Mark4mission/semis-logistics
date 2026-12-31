@@ -30,7 +30,9 @@
   ];
   const kindById = (id) => KINDS.find(k => k.id === id) || null;
   const LEAD = [[0, 0, "당일"], [1, 3, "1~3일"], [4, 7, "4~7일"], [8, 14, "8~14일"], [15, Infinity, "15일 이상"]];
-  const C_CHK = "#2b59c3", C_DONE = "#0d9488", C_PREV = "#d97706";   // 점검 · 당월 조치 완료 · 지난해 (dataviz 검증기 통과 조합)
+  /* 월별 누적 막대 — 아래부터 당월 완료 · 다음 달 이후 완료 · 완료일 미기재 · 진행 중 (청록 · 파랑 · 호박 = dataviz 검증기 통과 조합, 회색 = 날짜 모름) */
+  const PARTS = [{ k: "inMonth", name: "당월 완료", color: "#0d9488" }, { k: "late", name: "다음 달 이후 완료", color: "#2b59c3" },
+    { k: "nod", name: "완료일 미기재", color: "#7b8a90" }, { k: "prog", name: "진행 중", color: "#d97706" }];
 
   const D = () => SeMIS.data;
   const list = () => (Array.isArray(D()[KEY]) ? D()[KEY] : []).filter(r => r && typeof r === "object" && r.id);
@@ -77,7 +79,7 @@
   const byDate = (a, b) => String(a.date || "").localeCompare(String(b.date || "")) || String(a.at || "").localeCompare(String(b.at || ""));
 
   function agg(rows) {
-    const o = { n: rows.length, done: 0, prog: 0, inMonth: 0, days: 0, dayN: 0, chk: 0, rate: null, inRate: null, avg: null };
+    const o = { n: rows.length, done: 0, prog: 0, inMonth: 0, late: 0, nod: 0, days: 0, dayN: 0, chk: 0, rate: null, inRate: null, avg: null };
     rows.forEach(r => {
       if (r.chk) o.chk++;
       if (!isDone(r)) { o.prog++; return; }
@@ -85,7 +87,7 @@
       const d = doneDate(r);
       if (isISO(d) && isISO(r.date) && d.slice(0, 7) === r.date.slice(0, 7) && d >= r.date) o.inMonth++;
       const n = leadDays(r);
-      if (n != null) { o.days += n; o.dayN++; }
+      if (n != null) { o.days += n; o.dayN++; if (d.slice(0, 7) !== r.date.slice(0, 7)) o.late++; } else o.nod++;
     });
     o.rate = pct(o.done, o.n); o.inRate = pct(o.inMonth, o.n); o.avg = o.dayN ? o.days / o.dayN : null;
     return o;
@@ -166,24 +168,58 @@
   const scopeLabel = () => yearF + "년" + (monF ? " " + Number(monF) + "월" : "");
 
   /* ── 대시보드 ── */
-  function legendHTML(items) {
-    return `<div class="sd-legend">${items.map(x => `<span><i style="--c:${x.color}"></i>${esc(x.name)}</span>`).join("")}</div>`;
-  }
-  function lineHTML(ms) {
-    const SD = window.SemisSecDash;
-    if (!SD || !SD.lineChart) return "";
-    const pts = (f) => ms.map(x => [x.m, x.fut ? null : f(x.a)]);
-    /* 두 선 = 점검 건수 · 그 달 안에 끝낸 건수(당월 조치 완료) — 전체 완료는 거의 점검과 겹쳐 선으로는 구별이 안 됨(표 · 말풍선에) */
-    const series = [{ key: "n", name: "점검", color: C_CHK, pts: pts(a => a.n) }, { key: "in", name: "당월 조치 완료", color: C_DONE, pts: pts(a => a.inMonth) }];
-    const html = SD.lineChart({ id: "skc-trend", series, x0: 0.6, x1: 12.4, yMin: 0, markers: "all", h: 150, fmt: (v) => String(Math.round(v)),
-      xTicks: [1, 3, 5, 7, 9, 11].map(m => ({ t: m, label: m + "월" })), label: yearF + "년 월별 점검 · 당월 조치 완료 " + ms.filter(x => !x.fut).map(x => x.m + "월 " + x.a.n + "건 당월 완료 " + x.a.inMonth).join(", ") });
-    const ch = SD.charts && SD.charts["skc-trend"];
-    if (ch) {
-      ch.idx = ms.map(x => x.m);
-      ch.tip = (i) => { const x = ms[i]; return `<b>${yearF}년 ${x.m}월</b>` + (x.fut ? "<span>-</span>"
-        : `<span><i style="--c:${C_CHK}"></i>점검 <b class="mono">${x.a.n}</b></span><span><i style="--c:${C_DONE}"></i>당월 조치 완료 <b class="mono">${x.a.inMonth}</b></span>` + (x.a.n ? `<span>지금까지 완료 <b class="mono">${x.a.done}</b> · ${pctTxt(x.a.rate)}</span>` : "")); };
+  const barPct = (v, mx) => (v / Math.max(1, mx) * 100).toFixed(1);
+  /* 월별 점검 · 조치 결과 — 막대 하나가 그 달 점검 건수, 칸은 조치 결과. 지난해 자료가 있으면 왼쪽에 같은 달 건수를 회색 막대로. 막대를 누르면 그 달 내역 */
+  function trendHTML(ms, prev) {
+    const mx = Math.max(1, ...ms.map(x => x.a.n), ...(prev || []).map(x => x.a.n));
+    const py = String(+yearF - 1), used = PARTS.filter(p => p.k !== "nod" || ms.some(x => x.a.nod));
+    const cols = ms.map((x, i) => {
+      const a = x.a, p = prev ? prev[i].a.n : 0;
+      const tt = x.m + "월 점검 " + a.n + "건" + (a.n ? " — " + used.filter(k => a[k.k]).map(k => k.name + " " + a[k.k]).join(" · ") + " · 완료율 " + pctTxt(a.rate) : "") + (prev ? " · " + py + "년 " + p + "건" : "");
+      const inner = (prev ? `<span class="skc-tr-py" style="height:${barPct(p, mx)}%"></span>` : "")
+        + `<span class="skc-tr-bar" style="height:${barPct(a.n, mx)}%">${a.n ? `<b class="skc-tr-v mono">${a.n}</b>` : ""}${used.filter(k => a[k.k]).map(k => `<i style="flex:${a[k.k]};--c:${k.color}"></i>`).join("")}</span>`;
+      return a.n ? `<button type="button" class="skc-tr-col" data-skctm="${pad(x.m)}" data-tt="${esc(tt)}" aria-label="${esc(tt)}">${inner}</button>`
+        : `<div class="skc-tr-col" role="img" aria-label="${esc(x.fut ? x.m + "월 -" : tt)}"${x.fut && !p ? "" : ` data-tt="${esc(x.fut ? x.m + "월 · " + py + "년 " + p + "건" : tt)}"`}>${inner}</div>`;
+    }).join("");
+    let foot = "";
+    if (prev) {
+      const last = ms.filter(x => !x.fut).length, sum = (arr) => arr.slice(0, last).reduce((n, x) => n + x.a.n, 0);
+      const c = sum(ms), p = sum(prev), chg = p ? Math.round((c - p) / p * 1000) / 10 : null;
+      foot = `<p class="sd-foot skc-yoy">${yearF}년 1~${last}월 <b class="mono">${c}</b>건 · ${py}년 같은 기간 <b class="mono">${p}</b>건${chg == null ? "" : ` (${chg > 0 ? "+" : ""}${chg}%)`}</p>`;
     }
-    return html;
+    return `<div class="sd-pane"><div class="sd-ph"><b>월별 점검 · 조치 결과</b><div class="sd-legend skc-lg">${used.map(k => `<span><i style="--c:${k.color}"></i>${k.name}</span>`).join("")}${prev ? `<span><i class="py"></i>${py}년 같은 달</span>` : ""}</div></div>
+      <div class="skc-tr${prev ? " has-py" : ""}" role="group" aria-label="${yearF}년 월별 점검 건수와 조치 결과"><div class="skc-tr-plot">${cols}</div>
+        <div class="skc-tr-x" aria-hidden="true">${ms.map(x => `<span${x.fut ? ' class="is-fut"' : ""}>${x.m}<i class="skc-mu">월</i></span>`).join("")}</div></div>${foot}</div>`;
+  }
+  /* 조치 기간 — 점검일에서 완료일까지 며칠 걸렸나(순서 있는 구간 막대) · 7일 이내 비율 · 가장 오래 걸린 건 */
+  function leadHTML(rows) {
+    const ds = rows.map(r => ({ r, n: leadDays(r) })).filter(x => x.n != null), n = ds.length;
+    const head = `<div class="sd-ph"><b>조치 기간</b><span class="dc-meta">점검일 → 완료일 · ${n}건</span></div>`;
+    if (!n) return `<div class="sd-pane">${head}${ui.empty("완료일이 있는 기록이 없습니다.")}</div>`;
+    const bins = LEAD.map(([a, b, lb]) => ({ lb, v: ds.filter(x => x.n >= a && x.n <= b).length }));
+    const mx = Math.max(...bins.map(x => x.v)), top = ds.reduce((a, x) => (x.n > a.n ? x : a));
+    const wk = pct(ds.filter(x => x.n <= 7).length, n);
+    return `<div class="sd-pane">${head}
+      <div class="skc-ld" role="img" aria-label="${esc("조치 기간 " + bins.map(x => x.lb + " " + x.v + "건").join(", "))}">
+        <div class="skc-ld-plot">${bins.map(x => `<div class="skc-ld-col" data-tt="${esc(x.lb + " " + x.v + "건 · " + pctTxt(pct(x.v, n)))}"><span class="skc-ld-bar" style="height:${barPct(x.v, mx)}%"><b class="skc-tr-v mono">${x.v}</b></span></div>`).join("")}</div>
+        <div class="skc-ld-x">${bins.map(x => `<span>${x.lb}<small class="mono">${pctTxt(pct(x.v, n))}</small></span>`).join("")}</div></div>
+      <p class="sd-foot">7일 이내 완료 <b class="mono">${pctTxt(wk)}</b>${top.n > 7 ? ` · 최장 <button type="button" class="skc-mxb" data-skcopen="${esc(top.r.id)}">${top.n}일 (${esc(dot(top.r.date))} 점검)</button>` : ""}</p></div>`;
+  }
+  /* 위험 유형 × 월 — 칸이 진할수록 많음(숫자 함께). 유형 이름 = 그 유형 한 해 내역, 칸 = 그 유형 그 달 내역 */
+  function heatHTML(rows, ms) {
+    const n = rows.length;
+    const ks = KINDS.map(k => { const rs = rows.filter(r => kindOf(r) === k.id); return { id: k.id, label: k.label, a: agg(rs), ms: ms.map(x => agg(rs.filter(r => inYM(r, x.ym)))) }; })
+      .filter(k => k.a.n).sort((a, b) => (a.id === "etc") - (b.id === "etc") || b.a.n - a.a.n);
+    const mx = Math.max(1, ...ks.map(k => Math.max(...k.ms.map(a => a.n)))), top = Math.max(1, ...ks.map(k => k.a.n));
+    const lv = (v) => Math.max(1, Math.ceil(v / mx * 5));
+    return `<div class="sd-grid-b"><div class="sd-ph"><b>위험 유형 · 월별 분포</b><span class="dc-meta">점검내용 기준 자동 분류</span></div>
+      <div class="table-wrap skc-ht-wrap"><table class="tbl tbl-keep skc-ht" data-no-stack>
+      <thead><tr><th scope="col"><span class="sr-only">위험 유형</span></th>${ms.map(x => `<th scope="col" class="mono">${x.m}<i class="skc-mu">월</i></th>`).join("")}<th scope="col" class="skc-ht-t">합계</th></tr></thead>
+      <tbody>${ks.map(k => `<tr${kindF === k.id ? ' class="is-on"' : ""}><th scope="row"><button type="button" class="skc-hk${kindF === k.id ? " on" : ""}" data-skckind="${k.id}" aria-pressed="${kindF === k.id}">${esc(k.label)}</button></th>${ms.map((x, i) => {
+          const a = k.ms[i], mm = pad(x.m), on = kindF === k.id && monF === mm;
+          return a.n ? `<td><button type="button" tabindex="-1" class="skc-hc l${lv(a.n)}${on ? " on" : ""}" data-skccell="${k.id}|${mm}" aria-pressed="${on}" aria-label="${esc(k.label + " " + x.m + "월 " + a.n + "건")}" data-tt="${esc(k.label + " · " + x.m + "월 " + a.n + "건" + (a.prog ? " · 진행 중 " + a.prog + "건" : ""))}">${a.n}</button></td>`
+            : `<td><span class="skc-hc${x.fut ? " fut" : ""}"></span></td>`;
+        }).join("")}<td class="skc-ht-t" data-tt="${esc(k.label + " " + k.a.n + "건 · " + pctTxt(pct(k.a.n, n)) + (k.a.avg == null ? "" : " · 평균 조치 " + Math.round(k.a.avg * 10) / 10 + "일"))}"><span class="skc-tb"><span class="skc-tk"><i style="width:${barPct(k.a.n, top)}%"></i></span><b class="mono">${k.a.n}</b><small class="mono">${pctTxt(pct(k.a.n, n))}</small></span></td></tr>`).join("")}</tbody></table></div></div>`;
   }
   function monthTableHTML(ms, tot) {
     const cell = (x, f) => `<td class="mono${x && x.fut ? " skc-fut" : ""}">${x && x.fut ? "" : f(x ? x.a : tot)}</td>`;
@@ -191,44 +227,7 @@
     return `<div class="table-wrap skc-mt-wrap"><table class="tbl tbl-keep skc-mt" data-no-stack>
       <thead><tr><th></th>${ms.map(x => `<th class="mono">${x.m}월</th>`).join("")}<th>합계</th></tr></thead>
       <tbody>${row("점검", a => a.n)}${row("조치 완료", a => a.done)}${row("진행", a => a.prog || (a.n ? 0 : ""))}
-        ${row("조치 완료율", a => (a.n ? pctTxt(a.rate) : ""))}${row("당월 완료율", a => (a.n ? pctTxt(a.inRate) : ""))}</tbody></table></div>`;
-  }
-  function hbars(rows, sel) {
-    const mx = Math.max(1, ...rows.map(x => x.v));
-    return `<div class="sd-bars skc-bars">${rows.map(x => `<${x.id ? "button type=\"button\"" : "div"} class="av-row sd-hb skc-hb${x.id && sel === x.id ? " on" : ""}"${x.id ? ` data-skckind="${esc(x.id)}" aria-pressed="${sel === x.id}"` : ""} data-tt="${esc(x.tt || (x.label + " " + x.v + "건"))}">
-        <span class="av-lb">${esc(x.label)}</span><span class="av-track"><i class="av-bar" style="width:${Math.max(x.v ? 1 : 0, x.v / mx * 100).toFixed(1)}%"></i></span>
-        <span class="av-v mono">${x.v}</span><span class="av-s mono">${esc(x.sub || "")}</span></${x.id ? "button" : "div"}>`).join("")}</div>`;
-  }
-  function kindRows(rows) {
-    const n = rows.length;
-    return KINDS.map(k => {
-      const rs = rows.filter(r => kindOf(r) === k.id), a = agg(rs);
-      return { id: k.id, label: k.label, v: rs.length, sub: n ? pctTxt(pct(rs.length, n)) : "", tt: k.label + " " + rs.length + "건 · 진행 " + a.prog + "건" };
-    }).filter(x => x.v).sort((a, b) => b.v - a.v);
-  }
-  function leadRows(rows) {
-    const ds = rows.map(leadDays).filter(n => n != null), n = ds.length;
-    const out = LEAD.map(([a, b, lb]) => { const v = ds.filter(d => d >= a && d <= b).length; return { label: lb, v, sub: n ? pctTxt(pct(v, n)) : "" }; });
-    const prog = rows.filter(r => !isDone(r)).length;
-    if (prog) out.push({ label: "진행 중", v: prog, sub: "" });
-    return out;
-  }
-  function yoyHTML(cur, prev, y) {
-    const mx = Math.max(1, ...cur.map(x => x.a.n), ...prev.map(x => x.a.n));
-    const py = String(+y - 1);
-    const last = cur.filter(x => !x.fut).length;
-    const sumC = cur.slice(0, last).reduce((s, x) => s + x.a.n, 0), sumP = prev.slice(0, last).reduce((s, x) => s + x.a.n, 0);
-    const chg = sumP ? Math.round((sumC - sumP) / sumP * 1000) / 10 : null;
-    return `<div class="sd-grid-b skc-yoy-box"><div class="sd-ph"><b>지난해 같은 달 대비</b>${legendHTML([{ name: py + "년", color: C_PREV }, { name: y + "년", color: C_CHK }])}</div>
-      <div class="skc-yoy" role="img" aria-label="${esc("월별 점검 건수 " + py + "년 대 " + y + "년 " + cur.map((x, i) => x.m + "월 " + prev[i].a.n + " 대 " + (x.fut ? "-" : x.a.n)).join(", "))}">
-        <div class="skc-yoy-plot">${cur.map((x, i) => {
-          const p = prev[i].a.n, c = x.fut ? null : x.a.n;
-          return `<div class="skc-yoy-col" data-tt="${esc(x.m + "월 · " + py + "년 " + p + "건 · " + y + "년 " + (c == null ? "-" : c + "건"))}" tabindex="-1">
-            <span class="skc-yoy-bar prev" style="height:${(p / mx * 100).toFixed(1)}%"></span>
-            <span class="skc-yoy-bar cur" style="height:${c == null ? 0 : (c / mx * 100).toFixed(1)}%">${c ? `<em class="mono">${c}</em>` : ""}</span></div>`;
-        }).join("")}</div>
-        <div class="skc-yoy-x">${cur.map(x => `<span>${x.m}월</span>`).join("")}</div></div>
-      <p class="sd-foot">${y}년 1~${last}월 <b class="mono">${sumC}</b>건 · ${py}년 같은 기간 <b class="mono">${sumP}</b>건${chg == null ? "" : ` (${chg > 0 ? "+" : ""}${chg}%)`}</p></div>`;
+        ${row("조치 완료율", a => (a.n ? pctTxt(a.rate) : ""))}${row("당월 완료율", a => (a.n ? pctTxt(a.inRate) : ""))}${row("평균 조치 기간", a => (a.avg == null ? "" : Math.round(a.avg * 10) / 10 + "일"))}</tbody></table></div>`;
   }
   function dashHTML() {
     const ms = monthly(yearF);
@@ -239,12 +238,7 @@
     return `<section class="card sd-card skc-dash" id="skc-dash" aria-label="월별 현황">
       <h2 class="card-title"><span class="ct-t">월별 현황</span><span class="dc-meta">${esc(yearF)}년 · 점검일 기준</span><span class="spacer"></span>
         ${ys.length > 1 ? `<div class="seg" role="group" aria-label="연도">${ys.slice().reverse().map(v => `<button type="button" class="seg-btn" data-skcy="${esc(v)}" aria-pressed="${v === yearF}">${esc(v)}</button>`).join("")}</div>` : ""}</h2>
-      ${yr.length ? `<div class="sd-grid">
-        <div class="sd-pane"><div class="sd-ph"><b>월별 추이</b>${legendHTML([{ name: "점검", color: C_CHK }, { name: "당월 조치 완료", color: C_DONE }])}</div>
-          ${lineHTML(ms)}</div>
-        <div class="sd-pane"><div class="sd-ph"><b>위험 유형</b><span class="dc-meta">점검내용 기준 자동 분류</span></div>${hbars(kindRows(yr), kindF)}
-          <div class="sd-ph skc-ph2"><b>조치 기간</b><span class="dc-meta">점검일 → 완료일</span></div>${hbars(leadRows(yr))}</div>
-      </div>${monthTableHTML(ms, agg(yr))}${hasPrev ? yoyHTML(ms, prev, yearF) : ""}` : ui.empty(yearF + "년 점검 기록이 없습니다.")}
+      ${yr.length ? `<div class="sd-grid">${trendHTML(ms, hasPrev ? prev : null)}${leadHTML(yr)}</div>${heatHTML(yr, ms)}${monthTableHTML(ms, agg(yr))}` : ui.empty(yearF + "년 점검 기록이 없습니다.")}
     </section>`;
   }
 
@@ -1564,6 +1558,7 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
     const open = list().filter(r => !isDone(r)).length;
     return { y, yr, prev, mo, open };
   }
+  const toList = () => { const l = document.getElementById("skc-listcard"); if (l && l.scrollIntoView) l.scrollIntoView({ block: "start", behavior: "smooth" }); };
   function wire(root) {
     $$("[data-skr]", root).forEach(el => el.onclick = (e) => { if (e.target.closest("[data-skcimg]")) return; view(el.dataset.skr); });
     $$("[data-skcimg]", root).forEach(b => b.onclick = (e) => { e.stopPropagation(); const [a, k, i] = b.dataset.skcimg.split("|"); openCompare(a, k, i); });
@@ -1571,14 +1566,23 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
     $$("[data-skcwk]", root).forEach(b => b.onclick = (e) => { e.stopPropagation(); if (W() && W().setWeek) W().setWeek(b.dataset.skcwk); SeMIS.navigate("weekly"); });
     $$("[data-skcsrc]", root).forEach(b => b.onclick = (e) => { e.stopPropagation(); const [d, i] = b.dataset.skcsrc.split("|"); openSrc(groupSrc(list().filter(r => r.date === d)), i); });
     $$("[data-skcy]", root).forEach(b => b.onclick = () => { yearF = b.dataset.skcy; monF = null; kindF = ""; ensureState(); soft("all"); });
-    $$("[data-skcm]", root).forEach(b => b.onclick = () => { monF = b.dataset.skcm; soft("list"); });
+    $$("[data-skcm]", root).forEach(b => b.onclick = () => { monF = b.dataset.skcm; soft(kindF ? "dash" : "list"); });   // 유형을 고른 채면 분포 표의 고른 칸도 따라간다
     $$("[data-skcs]", root).forEach(b => b.onclick = () => { stF = b.dataset.skcs; soft("list"); });
     $$("[data-skckind]", root).forEach(b => b.onclick = () => {
       kindF = kindF === b.dataset.skckind ? "" : b.dataset.skckind;
       if (kindF) monF = "";
       soft("dash");
-      if (kindF && b.closest("#skc-dash")) { const l = document.getElementById("skc-listcard"); if (l && l.scrollIntoView) l.scrollIntoView({ block: "start", behavior: "smooth" }); }
+      if (kindF && b.closest("#skc-dash")) toList();
     });
+    /* 그래프에서 고르기 — 누른 숫자와 내역 건수가 같도록 상태 · 검색 거르기는 푼다 */
+    $$("[data-skctm]", root).forEach(b => b.onclick = () => { monF = b.dataset.skctm; kindF = ""; stF = ""; q = ""; soft("dash"); toList(); });
+    $$("[data-skccell]", root).forEach(b => b.onclick = () => {
+      const [k, m] = b.dataset.skccell.split("|"), off = kindF === k && monF === m;
+      kindF = off ? "" : k; monF = m; stF = ""; q = "";
+      soft("dash");
+      if (!off) toList();
+    });
+    $$("[data-skcopen]", root).forEach(b => b.onclick = () => view(b.dataset.skcopen));
     const qi = $("#skc-q", root);
     if (qi) qi.oninput = () => {
       const v = ui.searchValue(qi.value);
@@ -1607,7 +1611,10 @@ th{background:#e7efec;font-weight:700;font-size:8.4pt}td.l{text-align:left}tfoot
     ensureState();
     const swap = (sel, html) => { const el = root.querySelector(sel); if (!el) return; const t = document.createElement("div"); t.innerHTML = html; if (t.firstElementChild) el.replaceWith(t.firstElementChild); };
     if (part !== "list" && part !== "dash") swap(".stat-row", statsHTML());
-    if (part !== "list") swap("#skc-dash", dashHTML());
+    if (part !== "list") {
+      swap("#skc-dash", dashHTML());
+      const tt = document.querySelector(".sd-tt"); if (tt) tt.hidden = true;   // 바꿔 끼운 막대의 말풍선이 떠 있지 않게
+    }
     swap("#skc-listcard", listCardHTML());
     wire(root);
     if (part === "all" && SeMIS.renderNav) SeMIS.renderNav();   // 메뉴 배지(진행 중)

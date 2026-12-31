@@ -55,7 +55,7 @@ create table if not exists semis_logi_private.learn_done (
   unique (course_id, pkey)
 );
 create index if not exists learn_done_course_idx on semis_logi_private.learn_done(course_id);
-/* 초기화(v1.150, 마이그레이션 semis_logi_learn_reset) — state void + reset_at = '진행 전으로 되돌린 기록'(제외와 구분). reset_from = 초기화 전 상태(되돌리기용).
+/* 초기화(v1.152, 마이그레이션 semis_logi_learn_reset) — state void + reset_at = '진행 전으로 되돌린 기록'(제외와 구분). reset_from = 초기화 전 상태(되돌리기용).
    서명 · 이수 일시는 다시 시작해 제출할 때까지 그대로 남는다 */
 alter table semis_logi_private.learn_done add column if not exists reset_at timestamptz;
 alter table semis_logi_private.learn_done add column if not exists reset_from text not null default '';

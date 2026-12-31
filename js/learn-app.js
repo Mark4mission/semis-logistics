@@ -101,7 +101,7 @@
     if (/^[A-Za-z0-9-]{8,64}$/.test(String(d.sid || ""))) st.sid = d.sid;
     if (d.on) st.resume = { seen: !!d.seen, vids: d.vids && typeof d.vids === "object" ? d.vids : {}, s0: Number(d.s0) || Number(d.ts) || 0 };
   }
-  /* 진행 초기화(v1.150) — 관리 화면에서 초기화하면 서버 기록의 시작 시각이 새로 잡힌다. 이 기기가 알던 시작보다 30초 넘게 늦으면 초기화된 것 → 이어 하지 않고 처음부터 */
+  /* 진행 초기화(v1.152) — 관리 화면에서 초기화하면 서버 기록의 시작 시각이 새로 잡힌다. 이 기기가 알던 시작보다 30초 넘게 늦으면 초기화된 것 → 이어 하지 않고 처음부터 */
   const RESET_MS = 30000, NOTICE = "교육 진행이 초기화되었습니다. 처음부터 다시 진행해 주세요.";
   const s0Of = (el) => now() - (Number(el) || 0) * 1000;
   const wasReset = (was, s0) => was > 0 && s0 - was > RESET_MS;
