@@ -358,7 +358,7 @@
     partners: { mod: "partners", label: "협력사 · 보안요원", note: "보안요원 명부 · 자격 · 교육 이력 · 근무 배치는 여기서 조회할 수 없음 — '협력사 · 보안요원' 화면(CARES 자료 열람)에서 확인하도록 안내",
       rows: () => arr(isObj(D().partners) ? D().partners.vendors : []).filter(v => v && v.id).map(v => Object.assign({ type: "업체" }, slim(v))) },
     seclog: { mod: "inspection", label: "보안 기록부", rows: () => (window.SemisSeclog ? SemisSeclog.logs() : []).map(r => { const tp = SemisSeclog.tplOf(r.tid);
-      return Object.assign({ form: tp ? tp.name : r.tid }, slim(Object.assign({}, r, { tid: undefined }))); }).sort((a, b) => String(b.date).localeCompare(String(a.date))) },
+      return Object.assign({ form: tp ? tp.name : r.tid }, slim(Object.assign({}, r, { tid: undefined, fill: undefined, checks: Array.isArray(r.checks) ? r.checks.map(c => c && c.f ? { v: c.v } : c) : undefined }))); }).sort((a, b) => String(b.date).localeCompare(String(a.date))) },
     weekly: { mod: "weekly", label: "주간업무보고", rows: () => (window.SemisWeekly ? SemisWeekly.argoRows() : []) },
     contracts: { mod: "contracts", label: "계약 · 협약", rows: () => arr(D().contracts).filter(x => x && x.id).map(x => slim(x)) },
     kcra: { mod: "kc-ra", label: "상용화주 · RA", rows: () => arr(isObj(D().kcra) ? D().kcra.list : []).filter(x => x && x.id).map(x => slim(x)) }

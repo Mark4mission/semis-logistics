@@ -3806,6 +3806,24 @@ button.ck-link:active { transform: scale(.97); }
 .sl-checks li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid #edf1f0; border-radius: 6px; counter-increment: slc; }
 .sl-ct { flex: 1; min-width: 0; font-size: .9rem; }
 .sl-ct::before { content: counter(slc) ". "; color: var(--text-3); font-weight: 600; }
+.sl-pk { margin-left: 4px; padding: 2px 8px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); font-size: max(var(--fs-min), .8rem); font-weight: 700; color: var(--primary-dark); white-space: nowrap; }
+.sl-useform { margin: -4px 0 10px; }
+.sl-off { margin-left: 6px; font-weight: 500; color: var(--text-3); }
+/* 원본 양식 항목(js/formfill.js) — 번호는 양식 문구에 있다 */
+.sl-checks.is-form .sl-ct { white-space: pre-line; }
+.sl-checks.is-form .sl-ct::before { content: none; }
+.sl-checks.is-form li { flex-wrap: wrap; }
+.sl-checks.is-form .sl-fsec { border: 0; padding: 8px 2px 0; font-size: .9rem; font-weight: 700; color: var(--primary-dark); }
+.sl-fnote { flex: 0 0 150px; }
+.sl-fnote input, .sl-fin input, .sl-fin textarea { width: 100%; }
+.sl-fin { flex: 0 1 320px; display: flex; align-items: center; gap: 8px; font-size: max(var(--fs-min), .84rem); font-weight: 600; color: var(--text-2); }
+.sl-fin > span { flex: none; }
+.sl-checks.is-form li.is-sub { justify-content: flex-end; }
+.sl-checks.is-form li.is-long { flex-direction: column; align-items: stretch; }
+.sl-checks.is-form li.is-long .sl-fin { flex: none; }
+.sl-fill { display: grid; gap: 4px; margin: 0 0 10px; font-size: .9rem; }
+.sl-fill dt { font-weight: 600; color: var(--text-3); white-space: pre-line; }
+.sl-fill dd { margin: 0 0 6px; white-space: pre-line; }
 .sl-allok { margin-left: 8px; border: 1px solid var(--border); background: var(--surface); border-radius: 7px; padding: 1px 9px; font-size: max(var(--fs-min), .82rem); font-weight: 600; color: var(--primary-dark); }
 .sl-rounds { display: grid; gap: 6px; margin-bottom: 8px; }
 .sl-round { display: grid; grid-template-columns: 112px minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 6px; align-items: center; }
@@ -3825,11 +3843,22 @@ button.ck-link:active { transform: scale(.97); }
 .sl-tpl-g { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 8px; }
 .sl-tpl-g label, .sl-tpl-items { display: flex; flex-direction: column; gap: 4px; font-size: max(var(--fs-min), .82rem); font-weight: 600; color: var(--text-3); }
 .sl-tpl input, .sl-tpl select, .sl-tpl textarea { width: 100%; }
+.sl-tpl-f { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; font-size: max(var(--fs-min), .82rem); }
+.sl-tpl-f b { font-weight: 600; color: var(--text-3); }
+.sl-tpl-ff summary { cursor: pointer; font-size: max(var(--fs-min), .84rem); font-weight: 600; color: var(--primary-dark); }
+.sl-tpl-ff ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; max-height: 320px; overflow: auto; }
+.sl-tpl-ff label { display: flex; align-items: flex-start; gap: 8px; font-size: max(var(--fs-min), .84rem); }
+.sl-tpl-ff label > span { flex: 1; min-width: 0; white-space: pre-line; }
+.sl-tpl-ff input[type="checkbox"] { width: auto; margin-top: 3px; }
+.sl-tpl-ff em { flex: none; font-style: normal; color: var(--text-3); }
 .sl-checks.is-view li { justify-content: space-between; }
 @media (max-width: 640px) {
   .sl-checks li { flex-direction: column; align-items: stretch; }
   .sl-seg { width: 100%; }
   .sl-seg button { flex: 1; }
+  .sl-fnote, .sl-fin { flex: none; width: 100%; }
+  .sl-acts { flex-wrap: wrap; }
+  .sl-acts .spacer { flex: 1 0 100% !important; height: 0; }
   .sl-round { grid-template-columns: 100px minmax(0, 1fr) auto; }
   .sl-round input[data-rn] { grid-column: 1 / -1; grid-row: 2; }
   .sl-g3 { grid-template-columns: 1fr 1fr; }
