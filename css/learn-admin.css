@@ -153,6 +153,13 @@
 .dv-auto { display: flex; gap: 6px; align-items: flex-start; }
 .dv-auto svg { flex: none; margin-top: 2px; }
 
+/* 교육 진행 초기화(v1.150) — 초기화할 사람 고르기 */
+.ln-rs { display: grid; gap: 8px; margin: 12px 0; }
+.ln-rso { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 4px; font-size: .95rem; color: var(--text); cursor: pointer; }
+.ln-rso:has(input:checked) { border-color: var(--primary); background: var(--surface-2); }
+.ln-rso input[type="radio"] { flex: none; width: 16px; height: 16px; margin: 3px 0 0; padding: 0; box-shadow: none; accent-color: var(--primary); }
+.ln-rso small { display: block; margin-top: 2px; font-size: max(var(--fs-min), .84rem); }
+
 /* 결재(v1.118) — 칸마다 한 줄: 이름 · 상태 · 단추 */
 .ln-apopt { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 10px; }
 .ln-apsw { display: inline-flex; align-items: center; gap: 6px; font-size: .9rem; cursor: pointer; }

@@ -1,5 +1,6 @@
 /* H:drive — 교육 전파 · 서명(온라인 이수) 서버 원본. 공개 저장소 — 명단 · 계정 · 키를 넣지 않는다.
-   마이그레이션 semis_logi_learn_1 ('내 교육' 구간 앞까지) · semis_logi_learn_mine (learn_limit + '내 교육' 구간) · semis_logi_learn_appr ('결재' 구간).
+   마이그레이션 semis_logi_learn_1 ('내 교육' 구간 앞까지) · semis_logi_learn_mine (learn_limit + '내 교육' 구간) · semis_logi_learn_appr ('결재' 구간)
+   · semis_logi_learn_reset (learn_done 두 칸 + learn_start · learn_stats · learn_admin).
    PGlite 시험: tools/sql/semis-logi-learn.test.mjs
 
    - 교육 정의 = 공용 행 learn(권한표 2/3) { courses[{ id, code, state(draft|open|closed), title, kind, overview, host, place,
@@ -9,7 +10,7 @@
    - 이수 기록 · 서명 = 비공개 표 learn_done (공용 행에 넣지 않음 — 로그인 없는 화면이 쓰고, 서명 그림이 크다)
    - 학습 화면(learn.html, 로그인 없음): info(코드) → ticket(작업증명) → find(이름) → start → submit(서명).
      자료 파일은 Edge semis-logi-learn(op media)이 learn_media_ok(서비스 권한만)로 확인한 뒤 서명 URL
-   - 관리(세션): stats · signs(manager 이상) · admin(hq 이상 — 무효 · 되살리기 · 명단 연결 · 지운 교육 기록 정리)
+   - 관리(세션): stats · signs(manager 이상) · admin(hq 이상 — 무효 · 되살리기 · 명단 연결 · 진행 초기화 · 지운 교육 기록 정리)
    - 내 교육(learn.html, 코드 없음): mine_ticket(작업증명) → mine(이름 또는 사번) = 지금 받을 수 있는 교육 중 대상이거나 이수한 것
    - 결재(approve.html#링크): 관리 화면이 기록부를 그 자리 모양 그대로(그림 포함 한 장 HTML) 넣고 칸(작성 · 검토 · 승인)마다 링크를 만든다 →
      결재자는 로그인 없이 링크로 보기 · 서명. 링크는 40자 무작위(서버에는 해시만), 14일
@@ -54,6 +55,10 @@ create table if not exists semis_logi_private.learn_done (
   unique (course_id, pkey)
 );
 create index if not exists learn_done_course_idx on semis_logi_private.learn_done(course_id);
+/* 초기화(v1.150, 마이그레이션 semis_logi_learn_reset) — state void + reset_at = '진행 전으로 되돌린 기록'(제외와 구분). reset_from = 초기화 전 상태(되돌리기용).
+   서명 · 이수 일시는 다시 시작해 제출할 때까지 그대로 남는다 */
+alter table semis_logi_private.learn_done add column if not exists reset_at timestamptz;
+alter table semis_logi_private.learn_done add column if not exists reset_from text not null default '';
 alter table semis_logi_private.learn_tickets enable row level security;
 alter table semis_logi_private.learn_done enable row level security;
 revoke all on semis_logi_private.learn_tickets, semis_logi_private.learn_done from public, anon, authenticated;
@@ -303,7 +308,7 @@ begin
   update semis_logi_private.learn_tickets x set starts = x.starts + 1 where x.ticket_hash = k.ticket_hash;
   if v_has then
     update semis_logi_private.learn_done x set ticket_hash = k.ticket_hash, state = 'start',
-      started_at = case when x.state = 'void' then now() else x.started_at end,
+      started_at = case when x.state = 'void' then now() else x.started_at end, reset_at = null, reset_from = '',
       name = v_name, org = v_org, part = v_part, emp = v_emp, gender = v_gender, ip = v_ip, updated_at = now(), updated_by = 'anon/learn'
      where x.id = d.id;
     v_rid := d.id;
@@ -387,7 +392,7 @@ begin
   end if;
   return jsonb_build_object('ok', true, 'rows', coalesce((
     select jsonb_agg(jsonb_build_object('rid', d.id, 'cid', d.course_id, 'pid', d.pid, 'name', d.name, 'org', d.org, 'part', d.part,
-             'emp', d.emp, 'gender', d.gender, 'manual', d.manual, 'state', d.state,
+             'emp', d.emp, 'gender', d.gender, 'manual', d.manual, 'state', d.state, 'reset', d.reset_at is not null,
              'start', semis_logi_private.learn_kst(d.started_at), 'at', case when d.done_at is null then '' else semis_logi_private.learn_kst(d.done_at) end,
              'secs', d.secs, 'sign', d.sign <> '') order by d.course_id, d.done_at nulls last, d.started_at)
       from (select * from semis_logi_private.learn_done x
@@ -404,7 +409,9 @@ begin
     select jsonb_object_agg(d.id, d.sign) from semis_logi_private.learn_done d
      where d.course_id = coalesce(p_cid, '') and d.state = 'ok' and d.sign <> ''), '{}'::jsonb));
 end $$;
-/* hq 이상 — act: void(무효) · restore(되살리기) · link(명단에 없던 사람을 명단 사람으로) · purge(지운 교육의 기록 정리) */
+/* hq 이상 — act: void(무효) · restore(되살리기) · link(명단에 없던 사람을 명단 사람으로) · purge(지운 교육의 기록 정리)
+   · reset(진행 초기화 — { rid } 한 사람 | { cid, all } 교육 전체: 진행 중인 사람, all 이면 이수한 사람까지) → { n, at }
+   · unreset({ cid, at } — 그 초기화 묶음 되돌리기, 그 사이 다시 시작한 사람은 그대로) */
 create or replace function public.semis_logi_learn_admin(p jsonb) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
 declare me record; v_act text := coalesce(p ->> 'act', ''); d semis_logi_private.learn_done%rowtype; per jsonb; n int;
@@ -420,13 +427,31 @@ begin
     values (me.account_id, 'learn_purge', jsonb_build_object('cid', p ->> 'cid', 'n', n), semis_logi_private.client_ip());
     return jsonb_build_object('ok', true, 'n', n);
   end if;
+  if v_act in ('reset', 'unreset') then
+    if v_act = 'reset' then
+      update semis_logi_private.learn_done x set reset_from = x.state, state = 'void', reset_at = now(), updated_at = now(), updated_by = coalesce(me.login_id, '')
+       where case when coalesce(p ->> 'rid', '') <> '' then x.id = p ->> 'rid' and x.state in ('start', 'ok')
+                  else x.course_id = coalesce(p ->> 'cid', '') and (x.state = 'start' or (x.state = 'ok' and coalesce(p ->> 'all', '') = 'true')) end;
+    else
+      update semis_logi_private.learn_done x set state = x.reset_from, reset_at = null, reset_from = '', updated_at = now(), updated_by = coalesce(me.login_id, '')
+       where x.course_id = coalesce(p ->> 'cid', '') and x.state = 'void' and x.reset_from in ('start', 'ok')
+         and to_jsonb(x.reset_at) #>> '{}' = coalesce(p ->> 'at', '');
+    end if;
+    get diagnostics n = row_count;
+    if n = 0 then return jsonb_build_object('ok', false, 'error', 'none'); end if;
+    insert into semis_logi_private.audit(actor, action, detail, ip)
+    values (me.account_id, 'learn_' || v_act, jsonb_build_object('rid', coalesce(p ->> 'rid', ''), 'cid', coalesce(p ->> 'cid', ''),
+              'all', coalesce(p ->> 'all', '') = 'true', 'n', n), semis_logi_private.client_ip());
+    perform semis_logi_private.learn_notify();
+    return jsonb_build_object('ok', true, 'n', n, 'at', to_jsonb(now()));
+  end if;
   select * into d from semis_logi_private.learn_done x where x.id = coalesce(p ->> 'rid', '');
   if not found then return jsonb_build_object('ok', false, 'error', 'none'); end if;
   if v_act = 'void' then
-    update semis_logi_private.learn_done x set state = 'void', updated_at = now(), updated_by = coalesce(me.login_id, '') where x.id = d.id;
+    update semis_logi_private.learn_done x set state = 'void', reset_at = null, reset_from = '', updated_at = now(), updated_by = coalesce(me.login_id, '') where x.id = d.id;
   elsif v_act = 'restore' then
     update semis_logi_private.learn_done x set state = case when x.sign <> '' and x.done_at is not null then 'ok' else 'start' end,
-      updated_at = now(), updated_by = coalesce(me.login_id, '') where x.id = d.id;
+      reset_at = null, reset_from = '', updated_at = now(), updated_by = coalesce(me.login_id, '') where x.id = d.id;
   elsif v_act = 'link' then
     select z into per from jsonb_array_elements(semis_logi_private.learn_people()) z
      where jsonb_typeof(z) = 'object' and z ->> 'id' = coalesce(p ->> 'pid', '') limit 1;
