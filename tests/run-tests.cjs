@@ -12,7 +12,7 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 
 const ROOT = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/room.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/sprep.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/nasforms.js", "js/docread.js", "js/contactin.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/safecheck.js", "js/weekcase.js", "js/weekly.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js", "js/argo-assist.js"];
+const FILES = ["js/loginguard.js", "js/scope.js", "js/app.js", "js/argo-owl.js", "js/panel.js", "js/qr.js", "js/hero3d.js", "js/modules.js", "js/shortcuts.js", "js/files.js", "js/preview.js", "js/preview-draw.js", "js/preview-cfb.js", "js/preview-xls.js", "js/preview-hwp.js", "js/docshelf.js", "js/calendar.js", "js/minutes.js", "js/contacts.js", "js/flowpdf.js", "js/vault.js", "js/regulations.js", "js/search.js", "js/room.js", "js/tasks-core.js", "js/tasks.js", "js/board.js", "js/cares.js", "js/hazfind.js", "js/screening.js", "js/equipment.js", "js/secpost.js", "js/secdash.js", "js/crisis.js", "js/serp.js", "js/threat.js", "js/phonebook.js", "js/contracts.js", "js/partners.js", "js/kcra.js", "js/seccases.js", "js/spbook.js", "js/sprep.js", "js/dissem.js", "js/roster.js", "js/learn-md.js", "js/learn.js", "js/scrstats.js", "js/usrescreen.js", "js/audit.js", "js/training.js", "js/seclog.js", "js/patrol.js", "js/hwpx.js", "js/formfill.js", "js/nasforms.js", "js/docread.js", "js/contactin.js", "js/desk.js", "js/argo.js", "js/selfcheck.js", "js/auddash.js", "js/hubhome.js", "js/safecheck.js", "js/weekcase.js", "js/weekly.js", "js/flightcore.js", "js/flightops.js", "js/sync.js", "js/pow.js", "js/fileauth.js", "js/argo-assist.js"];
 const ALL_JS = FILES.map(f => read(f)).join("\n;\n");
 const HTML = read("index.html").replace(/<script[\s\S]*?<\/script>/g, "");
 
@@ -9304,6 +9304,296 @@ function makeServer(opts = {}) {
       const r = e.w.SemisSearch.search ? e.w.SemisSearch.search("KJ272") : [];
       ok(r.some(x => x.group === "보안 기록부"), "검색");
     });
+    t("SL12 되돌리기(v1.148): 새 기록 · 수정 · 삭제 뒤 토스트에서 바로 되돌림 · 창 제목에 기록이 들어갈 주기", () => {
+      loginAs(e, "hq");
+      const acts = () => qa(e, "#toast-wrap .toast-act").filter(b => b.textContent === "되돌리기");
+      const last = () => acts().pop();
+      e.S.data.seclogCfg = { since: "2026-07-01", templates: [{ id: "t-q", name: "분기 시험", kind: "check", cycle: "quarter", items: [{ id: "q1", text: "시험 항목 Q" }] }] };
+      e.S.data.seclog = [];
+      SL.setState({ tab: "today" }); go(e, "inspection");
+      q(e, '[data-sl-new="t-q"]').click();
+      ok(/2026 4분기/.test(q(e, "#sl-pk").textContent), "들어갈 주기");
+      chg(setv("#sl-date", "2026-09-30"));
+      ok(/2026 3분기/.test(q(e, "#sl-pk").textContent), "일자를 바꾸면 따라 바뀜");
+      chg(setv("#sl-date", "2026-10-10"));
+      setv("#sl-by", "갑"); q(e, "#sl-allok").click(); clickOk(e);
+      eq(recs().length, 1);
+      last().click();
+      eq(recs().length, 0, "새 기록 되돌리기");
+      recs().push(rec("t-q", "2026-10-02", { id: "rq", by: "갑", checks: [{ t: "시험 항목 Q", v: "ok" }] }));
+      SL.recordForm("", "rq");
+      setv("#sl-by", "을"); q(e, '#sl-checks li [data-v="ng"]').click(); clickOk(e);
+      eq(recs()[0].by + recs()[0].result, "을ng");
+      last().click();
+      eq(recs()[0].by + recs()[0].result, "갑ok", "수정 되돌리기"); ok(!recs()[0].updatedAt, "수정 표시까지 원래대로");
+      SL.recordForm("", "rq");
+      q(e, "#modal-box [data-act=del]").click(); clickOk(e);
+      eq(recs().length, 0, "삭제");
+      last().click();
+      eq(recs().length, 1, "삭제 되돌리기"); eq(recs()[0].id, "rq");
+    });
+    t("SL13 오늘 카드: 이번 주기 기록이 있으면 [기록 보기]로 그 기록을 연다 · 없으면 단추 없음", () => {
+      SL.setState({ tab: "today" }); go(e, "inspection");
+      const b = q(e, '.sl-card[data-tid="t-q"] [data-sl-cell="t-q|2026-Q4"]');
+      ok(b && /기록 보기/.test(b.textContent));
+      b.click();
+      ok(/기록 수정/.test(q(e, "#modal-box h3").textContent) && q(e, "#sl-date").value === "2026-10-02", "저장된 기록");
+      ok(q(e, "#modal-box [data-act=del]"), "삭제 가능(hq)");
+      e.S.closeModal();
+      e.S.data.seclog = []; go(e, "inspection");
+      ok(!q(e, '.sl-card[data-tid="t-q"] [data-sl-cell]'), "기록 없으면 없음");
+    });
+    e.w.close();
+  }
+
+  /* ══════════ [FF] 원본 양식 채우기 (v1.148) — 엑셀 · 한글 · 워드 원본에 값을 넣어 새 파일로 · 인쇄 ══════════ */
+  {
+    const e = makeEnv();
+    for (const k of ["TextEncoder", "TextDecoder", "CompressionStream", "DecompressionStream"]) if (!e.w[k]) e.w[k] = globalThis[k];
+    const F = e.w.SemisForm, SL = e.w.SemisSeclog, H = e.w.SemisHwpx;
+    const TE = new TextEncoder(), TD = new TextDecoder();
+    const zipOf = (files) => H.zip(Object.keys(files).map(n => ({ name: n, data: typeof files[n] === "string" ? TE.encode(files[n]) : files[n] })));
+    const partOf = async (u8, n) => TD.decode((await H.unzip(u8)).find(x => x.name === n).data);
+    const NSM = "http://schemas.openxmlformats.org/spreadsheetml/2006/main", NSR = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    /* 시험용 엑셀 양식 — 문구는 가짜 */
+    const xlsx = () => {
+      const strs = [], S = (t) => { strs.push(t); return strs.length - 1; };
+      const c = (ref, t, st) => t == null ? `<c r="${ref}" s="${st || 1}"/>` : `<c r="${ref}" s="${st || 1}" t="s"><v>${S(t)}</v></c>`;
+      const rows = [
+        [1, 30, c("A1", "시험 점검표")],
+        [2, 24, c("A2", "점검일시   (Date)") + c("B2") + c("C2", "점 검 관  (Auditor)") + c("D2") + c("E2", "수검자") + c("F2")],
+        [3, 24, c("A3", "점 검 항 목 (Contents)") + c("E3", "답 변 (Answer)") + c("F3")],
+        [4, 24, c("A4", "1. 가 항목은 맞는가?") + c("E4", "YES  / NO", 2) + c("F4")],
+        [5, 24, c("A5", "    Is item GA right?") + c("E5") + c("F5")],
+        [6, 24, c("A6", "2. 건수는 몇 건인가?") + c("E6", "시험건수 : ") + c("F6")],
+        [7, 24, c("A7", "3. 방법을 적으시오.") + c("E7") + c("F7")],
+        [8, 24, c("A8", "    Write the method.") + c("E8") + c("F8")],
+        [9, 24, c("A9", "4. 나 항목은 맞는가?") + c("E9", "YES / NO / N/A", 2) + c("F9")],
+        [10, 24, c("A10", "    이름 적기 : ") + c("E10") + c("F10")],
+        [11, 24, c("A11", "5. 총평을 적으시오.")],
+        [12, 60, c("A12") + c("F12")]
+      ];
+      const mg = ["A3:D3", "E3:F3", "A4:D4", "A5:D5", "E4:F5", "A6:D6", "E6:F6", "A7:D7", "A8:D8", "E7:F7", "E8:F8", "A9:D9", "E9:F10", "A12:F12"];
+      const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="${NSM}" xmlns:r="${NSR}"><sheetFormatPr defaultRowHeight="16.5"/><cols><col min="1" max="6" width="12" customWidth="1"/></cols><sheetData>${rows.map(([n, h, x]) => `<row r="${n}" ht="${h}" customHeight="1">${x}</row>`).join("")}</sheetData><mergeCells count="${mg.length}">${mg.map(x => `<mergeCell ref="${x}"/>`).join("")}</mergeCells><pageMargins left="0.5" right="0.5" top="0.5" bottom="0.75" header="0.3" footer="0.3"/><pageSetup paperSize="9" scale="78" orientation="portrait"/><headerFooter><oddFooter>&amp;C&amp;Pof &amp;N&amp;RVersion 9.9</oddFooter></headerFooter><rowBreaks count="1" manualBreakCount="1"><brk id="8" max="16383" man="1"/></rowBreaks></worksheet>`;
+      return zipOf({
+        "[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+        "xl/workbook.xml": `<workbook xmlns="${NSM}" xmlns:r="${NSR}"><sheets><sheet name="양식" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+        "xl/_rels/workbook.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${NSR}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+        "xl/worksheets/sheet1.xml": sheet,
+        "xl/sharedStrings.xml": `<sst xmlns="${NSM}">${strs.map(t => `<si><t xml:space="preserve">${t}</t></si>`).join("")}</sst>`,
+        "xl/styles.xml": `<styleSheet xmlns="${NSM}"><fonts count="1"><font><sz val="11"/><name val="맑은 고딕"/></font></fonts><fills count="1"><fill><patternFill patternType="none"/></fill></fills><borders count="1"><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf></cellXfs></styleSheet>`,
+        "xl/media/logo.bin": new Uint8Array([1, 2, 3, 250])
+      });
+    };
+    /* 시험용 워드 양식 — 구분 · 점검항목 · 점검 결과 · 비고 표 */
+    const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const wc = (t, o) => `<w:tc><w:tcPr>${o && o.span ? `<w:gridSpan w:val="${o.span}"/>` : ""}</w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${t ? `<w:r><w:rPr><w:b/></w:rPr><w:t>${t}</w:t></w:r>` : ""}</w:p></w:tc>`;
+    const docx = () => zipOf({
+      "[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+      "word/document.xml": `<w:document xmlns:w="${W}"><w:body><w:tbl><w:tr>${wc("점검일자")}${wc("")}${wc("점검자")}${wc("")}</w:tr></w:tbl><w:p/><w:tbl><w:tr>${wc("구분")}${wc("점검항목")}${wc("점검 결과")}${wc("비고")}</w:tr><w:tr>${wc("1. 시험 묶음", { span: 4 })}</w:tr><w:tr>${wc("1")}${wc("가 항목")}${wc("")}${wc("")}</w:tr><w:tr>${wc("2")}${wc("나 항목")}${wc("")}${wc("시험 부서")}</w:tr></w:tbl><w:sectPr/></w:body></w:document>`
+    });
+    const by = (d, q0) => d.fields.find(f => f.q.indexOf(q0) >= 0);
+
+    await ta("FF01 엑셀 양식 읽기: 머리칸(일시 · 점검관 · 수검자) · YES/NO · N/A · 적는 칸 · '이름 :' 칸 · 아래 넓은 칸을 찾는다", async () => {
+      const d = F.detect(await F.open("시험.xlsx", await xlsx()));
+      eq(d.fields.filter(f => f.type === "head").map(f => f.role + ":" + f.ref).join(","), "date:0!B2,by:0!D2,etc:0!F2");
+      const b = d.fields.filter(f => f.type !== "head");
+      eq(b.map(f => f.type + ":" + f.ref).join(","), "pick:0!E4,text:0!E6,text:0!E7,pick:0!E9,text:0!A10,text:0!A12");
+      eq(by(d, "1. 가").q, "1. 가 항목은 맞는가?\nIs item GA right?");
+      eq(by(d, "2. 건수").n, "시험건수");
+      eq(by(d, "3. 방법").q, "3. 방법을 적으시오.\nWrite the method.", "영문 줄은 같은 항목");
+      eq(by(d, "4. 나").opts.map(o => o.join("=")).join(","), "ok=YES,ng=NO,na=N/A");
+      eq(d.fields.find(f => f.ref === "0!A10").n, "이름 적기"); ok(/^4\. 나/.test(d.fields.find(f => f.ref === "0!A10").q), "바로 위 항목에 딸림");
+    });
+
+    await ta("FF02 엑셀 채우기: 고른 답 ■ · 덧붙인 글 · 건수 · 총평 · 나머지 부품은 바이트까지 그대로 · 양식의 다른 칸 유지", async () => {
+      const src = await xlsx();
+      const pkg = await F.open("시험.xlsx", src), d = F.detect(pkg);
+      const id = (r) => d.fields.find(f => f.ref === "0!" + r).id;
+      const out = await F.fill(pkg, d.fields, { head: { date: "2026. 12. 22.", by: "점검갑", [id("F2")]: "수검을" },
+        v: { [id("E4")]: "ok", [id("E9")]: "na" }, x: { [id("E4")]: "갑, 을 <병>", [id("E6")]: "243", [id("E7")]: "시험법", [id("A10")]: "18차", [id("A12")]: "총평 첫 줄\n둘째 줄" } });
+      const p2 = await F.open("결과.xlsx", out);
+      const g = (r) => F.text(p2, "0!" + r);
+      eq(g("B2") + "|" + g("D2") + "|" + g("F2"), "2026. 12. 22.|점검갑|수검을");
+      eq(g("E4"), "■ YES  / □ NO\n갑, 을 <병>"); eq(g("E9"), "□ YES / □ NO / ■ N/A");
+      eq(g("E6"), "시험건수 : 243"); eq(g("E7"), "시험법"); eq(g("A10"), "    이름 적기 : 18차"); eq(g("A12"), "총평 첫 줄\n둘째 줄");
+      eq(g("A4"), "1. 가 항목은 맞는가?"); eq(g("E8"), "");
+      const a = await H.unzip(src), b = await H.unzip(out);
+      eq(b.map(x => x.name).join(), a.map(x => x.name).join(), "부품 차례");
+      a.filter(x => !/sheet1|styles/.test(x.name)).forEach(x => eq(Buffer.compare(Buffer.from(x.data), Buffer.from(b.find(y => y.name === x.name).data)), 0, x.name));
+      const st = await partOf(out, "xl/styles.xml");
+      ok(/wrapText="1"/.test(st) && /<cellXfs count="[4-9]"/.test(st), "줄바꿈 모양을 더함(원래 모양은 유지)");
+      ok(/mergeCell ref="E4:F5"/.test(await partOf(out, "xl/worksheets/sheet1.xml")), "병합 유지");
+      ok(/<c r="A10" s="1" t="inlineStr"/.test(await partOf(out, "xl/worksheets/sheet1.xml")), "옆 빈칸으로 이어지는 한 줄 글은 모양 그대로");
+    });
+
+    await ta("FF03 워드 · 한글 양식: 점검 결과(○ · × · N/A) · 비고 · 절 제목 · 비고에 있던 글 뒤에 덧붙임 · 글자 모양 유지", async () => {
+      const pkg = await F.open("시험.docx", await docx()), d = F.detect(pkg);
+      eq(d.fields.filter(f => f.type === "head").map(f => f.role).join(), "date,by");
+      const b = d.fields.filter(f => f.type !== "head");
+      eq(b.map(f => f.type + ":" + f.q + ":" + (f.sec || "")).join("|"), "mark:1 가 항목:1. 시험 묶음|mark:2 나 항목:1. 시험 묶음");
+      ok(b[0].note && b[1].note, "비고 칸");
+      const out = await F.fill(pkg, d.fields, { head: { date: "2026. 12. 22.", by: "점검갑" }, v: { [b[0].id]: "ok", [b[1].id]: "na" }, x: { [b[1].id]: "사유" } });
+      const p2 = await F.open("결과.docx", out);
+      eq(F.text(p2, b[0].ref) + "/" + F.text(p2, b[1].ref) + "/" + F.text(p2, b[1].note), "○/N/A/시험 부서\n사유");
+      ok(/<w:jc w:val="center"\/>/.test(await partOf(out, "word/document.xml")), "문단 모양");
+      const h = await F.open("b4.hwpx", new Uint8Array(fs.readFileSync(path.join(ROOT, "assets/forms/nas/b4.hwpx"))));
+      const hd = F.detect(h);
+      eq(hd.fields.filter(f => f.type === "head").map(f => f.role).join(), "by,date,etc", "감독관 · 점검일(. . .) · 수검자");
+      const cs = hd.fields.filter(f => f.type === "cols");
+      ok(cs.length > 10 && cs.every(f => f.opts.map(o => o.join("=")).join() === "ok=Y,ng=N,na=N/A" && f.sec), "Y · N · N/A 로 나뉜 □ 칸, 되풀이되는 머리줄 " + cs.length);
+      ok(!hd.fields.some(f => f.sec && /^\s*[가-하]\./.test(f.sec)), "서술 질문은 절 제목이 아님");
+      const lg = hd.fields.find(f => f.long);
+      const ho = await F.fill(h, hd.fields, { head: { date: "2026. 12. 22." }, v: { [cs[0].id]: "na" }, x: { [lg.id]: "서술 답" } });
+      const h2 = await F.open("b4b.hwpx", ho);
+      eq(F.text(h2, cs[0].cols.na) + F.text(h2, cs[0].cols.ok) + F.text(h2, lg.ref), "■□서술 답");
+      eq((await H.unzip(ho))[0].name, "mimetype", "한글 묶음 규칙");
+    });
+
+    await ta("FF04 다룰 수 없는 파일: 옛 형식(.xls · .hwp · .doc) · 입력칸이 없는 파일은 안내 코드", async () => {
+      const code = async (n, u8) => { try { F.detect(await F.open(n, u8)); return ""; } catch (x) { return x.code || x.message; } };
+      eq(await code("a.hwp", new Uint8Array([0xD0, 0xCF, 0x11, 0xE0, 1, 2])), "old");
+      eq(await code("a.xls", new Uint8Array([0xD0, 0xCF, 0x11, 0xE0, 1, 2])), "old");
+      eq(await code("a.pdf", TE.encode("%PDF-1.7")), "kind");
+      eq(await code("a.docx", await zipOf({ "word/document.xml": `<w:document xmlns:w="${W}"><w:body><w:p/></w:body></w:document>` })), "empty");
+    });
+
+    await ta("FF05 엑셀 인쇄 문서: 머리글(A · B · 1 · 2)과 눈금 없이 · 용지 여백 · 배율 · 쪽 번호 · 강제 쪽 나눔", async () => {
+      const h = await F.printDoc("시험.xlsx", await xlsx(), "시험 제목");
+      ok(/<title>시험 제목<\/title>/.test(h));
+      ok(/@page\s*{\s*size:\s*210mm 297mm;\s*margin:\s*12\.7mm 12\.7mm 19\.05mm 12\.7mm/.test(h), (/@page[^}]*/.exec(h) || [""])[0]);
+      ok(/zoom:\s*\.?0?\.78/.test(h), "배율 78%");
+      ok(/@bottom-center\s*{[^}]*counter\(page\) "of " counter\(pages\)/.test(h) && /@bottom-right\s*{[^}]*"Version 9\.9"/.test(h), "꼬리말");
+      ok(!/<th/.test(h) && !/#e1e4e8/.test(h), "행 · 열 머리글과 눈금 없음");
+      eq((h.match(/break-after:page/g) || []).length, 1, "8행 뒤 쪽 나눔"); ok(/\.xl td\{white-space:pre\}/.test(h), "들여쓰기 유지");
+      ok(/시험 점검표/.test(h) && !/<script/.test(h));
+    });
+
+    await ta("FF06 원본이 없는 점검표: A4 기록지 — 항목 · 결과 · 조치 · 비고 · 이스케이프", async () => {
+      const h = F.sheetDoc({ title: "월간 시험", sub: "2026.12", head: [["일자", "2026.12.22"], ["점검자", "갑 <b>"]], rows: [["가 항목", "적합"], ["나 항목", "이상"]], notes: [["이상 내용 · 조치", "교체"]] });
+      ok(/size:\s*A4/.test(h) && /월간 시험/.test(h) && /갑 &lt;b&gt;/.test(h) && !/갑 <b>/.test(h));
+      ok(/가 항목/.test(h) && /교체/.test(h) && !/undefined/.test(h));
+    });
+
+    /* ── 보안 기록부와 이어 쓰기 ── */
+    const setup = async () => {
+      const u8 = await xlsx();
+      const d = F.detect(await F.open("시험.xlsx", u8));
+      e.S.data.seclogCfg = { since: "2026-10-01", templates: [{ id: "t-q", name: "분기 시험", kind: "check", cycle: "quarter", target: "을 부서",
+        items: [{ id: "q1", text: "옛 항목" }], form: { name: "시험 양식.xlsx", url: "https://files.test/f.xlsx", fields: d.fields } },
+        { id: "t-m", name: "월간 시험", kind: "check", cycle: "month", items: [{ id: "m1", text: "월 항목" }] }] };
+      e.S.data.seclog = [];
+      SL.setToday("2026-12-31", "09:30");
+      e.w.SemisPreview.bytes = async () => u8;
+      loginAs(e, "hq"); SL.setState({ tab: "today" }); go(e, "inspection");
+      return d;
+    };
+    const fid = (d, r) => d.fields.find(f => f.ref === "0!" + r).id;
+    const typ = (sel, v) => { const el = q(e, sel); el.value = v; el.dispatchEvent(new e.w.Event("input")); };
+
+    await ta("FF07 기록 창: 원본 양식의 항목 그대로 · 양식에 있는 답(YES · NO)만 · 적는 칸 · 저장 → 결과 · 다시 열면 그대로", async () => {
+      const d = await setup();
+      q(e, '[data-sl-new="t-q"]').click();
+      const box = q(e, "#modal-box");
+      ok(/1\. 가 항목은 맞는가/.test(box.textContent) && !/옛 항목/.test(box.textContent), "원본 항목");
+      eq(qa(e, `[data-ff="${fid(d, "E4")}"] .sl-seg button`).map(b => b.textContent).join(), "YES,NO"); eq(qa(e, `[data-ff="${fid(d, "E9")}"] .sl-seg button`).map(b => b.textContent).join(), "YES,NO,N/A");
+      ok(!/undefined/.test(box.innerHTML));
+      q(e, "#sl-by").value = "점검갑";
+      clickOk(e); eq(e.S.data.seclog.length, 0, "답을 다 골라야 저장");
+      q(e, `[data-ff="${fid(d, "E4")}"] [data-v="ok"]`).click(); q(e, `[data-ff="${fid(d, "E9")}"] [data-v="na"]`).click();
+      typ(`[data-fx="${fid(d, "E6")}"]`, "243"); typ(`[data-fx="${fid(d, "A12")}"]`, "첫 줄\n둘째 줄"); typ(`[data-fx="${fid(d, "F2")}"]`, "수검을");
+      clickOk(e);
+      const r = e.S.data.seclog[0];
+      eq(r.checks.length, 2, "고르는 항목만 점검 결과로"); eq(r.checks[0].v + r.checks[1].v + r.result, "oknaok"); ok(/^1\. 가/.test(r.checks[0].t));
+      ok(SL.status(SL.tplOf("t-q")).cur.done);
+      SL.recordForm("", r.id);
+      eq(q(e, `[data-fx="${fid(d, "E6")}"]`).value, "243"); eq(q(e, `[data-fx="${fid(d, "A12")}"]`).value, "첫 줄\n둘째 줄");
+      eq(q(e, `[data-ff="${fid(d, "E9")}"] [aria-pressed=true]`).dataset.v, "na");
+      e.S.closeModal();
+    });
+
+    await ta("FF08 내보내기: 원본 엑셀에 채워 새 이름으로 · 고친 값은 저장한 뒤 · PDF 인쇄는 따로 · 원본 없는 양식은 PDF만", async () => {
+      const d = await setup();
+      let got = null, printed = "";
+      F.save = (u8, name) => { got = { u8, name }; }; F.print = (html) => { printed = html; };
+      e.S.data.seclog = [{ id: "r1", tid: "t-q", date: "2026-12-22", time: "09:27", by: "점검갑", result: "ok", note: "", action: "", files: [], rounds: [],
+        checks: [{ t: by(d, "1. 가").q, v: "ok", f: fid(d, "E4") }, { t: by(d, "4. 나").q, v: "ng", f: fid(d, "E9") }], fill: [{ f: fid(d, "E6"), q: by(d, "2. 건수").q, x: "7" }] },
+        { id: "m1", tid: "t-m", date: "2026-12-05", time: "", by: "을", result: "ok", note: "비고글", action: "", files: [], rounds: [], checks: [{ t: "월 항목", v: "ok" }] }];
+      SL.recordForm("", "r1");
+      const ex = q(e, "#modal-box [data-act=file]"), pr = q(e, "#modal-box [data-act=print]");
+      ok(ex && /엑셀 내보내기/.test(ex.textContent) && pr && /PDF/.test(pr.textContent), "두 단추");
+      typ(`[data-fx="${fid(d, "E6")}"]`, "8");
+      ex.click(); await tick(30); for (let i = 0; i < 50 && !got; i++) await tick(10);
+      eq(got.name, "분기 시험_2026 4분기_20261222.xlsx");
+      eq(e.S.data.seclog[0].fill.find(x => x.f === fid(d, "E6")).x, "8", "고친 값 저장");
+      const p = await F.open(got.name, got.u8);
+      eq(F.text(p, "0!E6"), "시험건수 : 8"); eq(F.text(p, "0!E4"), "■ YES  / □ NO"); eq(F.text(p, "0!B2"), "2026. 12. 22."); eq(F.text(p, "0!D2"), "점검갑");
+      SL.recordForm("", "r1"); q(e, "#modal-box [data-act=print]").click(); for (let i = 0; i < 50 && !printed; i++) await tick(10);
+      ok(/■ YES/.test(printed) && /시험건수 : 8/.test(printed), "PDF 는 채운 원본 모양");
+      printed = ""; SL.recordForm("", "m1");
+      ok(!q(e, "#modal-box [data-act=file]"), "원본이 없으면 파일 단추 없음");
+      q(e, "#modal-box [data-act=print]").click(); for (let i = 0; i < 50 && !printed; i++) await tick(10);
+      ok(/월간 시험/.test(printed) && /월 항목/.test(printed) && /비고글/.test(printed) && /2026\.12/.test(printed));
+      e.S.closeModal();
+    });
+
+    await ta("FF09 양식을 붙이기 전 기록: 옛 항목 그대로 · 원본에 답을 지어내지 않음 · [원본 양식으로 작성]으로 바꿔 쓸 수 있음", async () => {
+      const d = await setup();
+      let got = null, printed = ""; F.save = (u8, name) => { got = { u8, name }; }; F.print = (h) => { printed = h; };
+      e.S.data.seclog = [{ id: "old", tid: "t-q", date: "2026-12-22", time: "09:27", by: "갑", result: "ok", note: "", action: "", files: [], rounds: [], checks: [{ t: "옛 항목", v: "ok" }] }];
+      SL.recordForm("", "old");
+      ok(/옛 항목/.test(q(e, "#modal-box").textContent) && !q(e, "#modal-box [data-act=file]"), "옛 항목 · 원본 내보내기 없음");
+      q(e, "#modal-box [data-act=print]").click(); for (let i = 0; i < 50 && !printed; i++) await tick(10);
+      ok(/옛 항목/.test(printed), "기록지로 인쇄");
+      SL.recordForm("", "old");
+      q(e, "#sl-useform").click();
+      ok(/1\. 가 항목/.test(q(e, "#modal-box").textContent) && !q(e, "#sl-checks [aria-pressed=true]"), "빈 답으로 시작");
+      eq(e.S.data.seclog[0].checks[0].t, "옛 항목", "저장 전에는 그대로");
+      e.S.closeModal();
+      /* 양식 원본이 바뀌어 문구가 달라진 칸은 비운다 */
+      e.S.data.seclog = [{ id: "z", tid: "t-q", date: "2026-12-22", time: "", by: "갑", result: "ok", note: "", action: "", files: [], rounds: [], checks: [{ t: "예전 문구", v: "ok", f: fid(d, "E4") }, { t: by(d, "4. 나").q, v: "ok", f: fid(d, "E9") }] }];
+      await SL.exportRecord("z", "file");
+      const p = await F.open(got.name, got.u8);
+      eq(F.text(p, "0!E4"), "YES  / NO", "다른 항목의 답을 옮기지 않음"); eq(F.text(p, "0!E9"), "■ YES / □ NO / □ N/A");
+    });
+
+    await ta("FF12 원본에 비고 칸이 없는 열 나눔 양식은 비고 입력을 보이지 않는다(적어도 옮길 칸이 없음)", async () => {
+      await setup();
+      const mk = (id, note) => Object.assign({ id, ref: "0:1:1", type: "cols", q: "항목 " + id, opts: [["ok", "양호"], ["ng", "미흡"]], cols: { ok: "0:1:1", ng: "0:1:2" } }, note ? { note: "0:1:3" } : {});
+      e.S.data.seclogCfg.templates[0].form = { name: "x.hwpx", url: "https://files.test/x.hwpx", fields: [mk("a", true), mk("b", false)] };
+      SL.recordForm("t-q", "");
+      ok(q(e, '[data-fx="a"]') && !q(e, '[data-fx="b"]')); eq(qa(e, '[data-ff="b"] .sl-seg button').map(b => b.textContent).join(), "양호,미흡");
+      e.S.closeModal();
+    });
+
+    await ta("FF11 아르고(AI)에는 원본 양식의 문구 · 적은 글을 보내지 않는다 — 결과만", async () => {
+      await setup();
+      e.S.data.seclog = [{ id: "r1", tid: "t-q", date: "2026-12-22", time: "", by: "갑", result: "ok", note: "", action: "", files: [], rounds: [], checks: [{ t: "가짜 비공개 문구", v: "ok", f: "0_E4" }], fill: [{ f: "0_E6", q: "가짜 비공개 문구 2", x: "가짜 답" }] }];
+      const j = JSON.stringify(e.w.SemisArgo.records({ collection: "seclog" }));
+      ok(/분기 시험/.test(j), j); ok(!/가짜/.test(j), j);
+    });
+
+    await ta("FF10 원본 등록(시스템관리자 › 점검 양식): 올리면 입력칸을 찾아 보여 주고 저장 · 옛 형식 거절 · 해제 · 문구는 DB에만", async () => {
+      await setup(); loginAs(e, "admin"); go(e, "inspection");
+      const u8 = await xlsx();
+      let up = 0; e.w.SemisSync.uploadFile = async (f, p) => { up++; eq(p, "seclog"); return { name: f.name, size: f.size, url: "https://files.test/new.xlsx" }; };
+      q(e, "#sl-tpl").click();
+      const pick = async (i, name, data) => { const inp = qa(e, "[data-tform]")[i]; const f = new e.w.File([data], name); if (!f.arrayBuffer) f.arrayBuffer = async () => data.buffer.slice(data.byteOffset, data.byteOffset + data.length); Object.defineProperty(inp, "files", { value: [f], configurable: true }); inp.dispatchEvent(new e.w.Event("change")); for (let k = 0; k < 60; k++) await tick(5); };
+      await pick(1, "옛.hwp", new Uint8Array([0xD0, 0xCF, 0x11, 0xE0, 0, 0]));
+      eq(up, 0, "옛 형식은 올리지 않음"); ok(/hwpx/.test(q(e, "#toast-wrap").textContent), "안내");
+      await pick(1, "월간 원본.xlsx", u8);
+      eq(up, 1);
+      const row = qa(e, "#sl-tpls .sl-tpl")[1];
+      ok(/월간 원본\.xlsx/.test(row.textContent) && /입력칸 9/.test(row.textContent), row.querySelector(".sl-tpl-f").textContent);
+      row.querySelector("[data-tfdel]") && ok(true);
+      clickOk(e);
+      const m = e.S.data.seclogCfg.templates.find(x => x.id === "t-m");
+      eq(m.form.url, "https://files.test/new.xlsx"); eq(m.form.fields.length, 9);
+      q(e, "#sl-tpl").click(); qa(e, "#sl-tpls .sl-tpl")[1].querySelector("[data-tfdel]").click(); clickOk(e);
+      ok(!e.S.data.seclogCfg.templates.find(x => x.id === "t-m").form, "해제");
+      ok(e.S.data.seclogCfg.templates.find(x => x.id === "t-q").form, "다른 양식은 유지");
+      eq(e.errors.length, 0, e.errors.join(" | "));
+    });
     e.w.close();
   }
 
@@ -10553,6 +10843,26 @@ function makeServer(opts = {}) {
       ok(!q(e, ".ie-up"), "user 없음");
       loginAs(e, "hq");
       e.S.data.selfChecks = [];
+      eq(e.errors.length, 0, e.errors.join(" | "));
+    });
+
+    t("UP06b 다가오는 점검: 이번 주기를 기록했으면 빈 점검표 대신 그 기록을 연다 · 완료일 표시 · 하드카피로만 확인한 주기는 점검표(v1.148)", () => {
+      reset();
+      e.S.data.seclog = [Object.assign(lg("t-selfaudit", "2026-10-02"), { id: "sa1" })];
+      go(e, "aud-dash");
+      const row = (id) => qa(e, ".ie-up .uc-row").find(r => r.textContent.indexOf(SL.tplOf(id).name) >= 0);
+      let r = row("t-selfaudit");
+      ok(/2026 4분기 완료 10\.02/.test(r.textContent), r.textContent);
+      ok(!r.querySelector("[data-ie-sl]"), "빈 점검표를 열지 않음");
+      const b = r.querySelector('[data-ie-cell="t-selfaudit|2026-Q4"]');
+      ok(b && /기록 보기/.test(b.textContent));
+      b.click();
+      ok(/기록 수정/.test(q(e, "#modal-box h3").textContent) && q(e, "#sl-date").value === "2026-10-02", "저장된 기록이 열림");
+      e.S.closeModal();
+      e.S.data.seclog = [{ id: "hc-t-selfaudit", tid: "t-selfaudit", hc: true, marks: { "2026-Q4": "ok" }, cnt: {} }];
+      go(e, "aud-dash"); r = row("t-selfaudit");
+      ok(/2026 4분기 완료/.test(r.textContent) && r.querySelector('[data-ie-sl="t-selfaudit"]'), "하드카피 확인 — 전산 기록 추가 가능");
+      e.S.data.seclog = [];
       eq(e.errors.length, 0, e.errors.join(" | "));
     });
 

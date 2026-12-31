@@ -256,8 +256,9 @@
       const n = S.nextDue(x, t);
       if (n.event) return;
       if (n.daily) { daily.push({ x, n }); return; }
-      own.push({ grp: x.grp, due: n.due, own: true, name: x.name, sub: [S.whoText(x), cycLabel(x), x.vis === "dim" ? x.dimMsg : "", n.missing ? "누락 " + n.missing : ""].filter(Boolean).join(" · "),
-        miss: n.missing, sl: x.id, patrol: x.kind === "patrol", dim: x.vis === "dim" });
+      const pk = n.done ? S.periodLabel(x, n.cur) + " 완료" + (n.last ? " " + md(n.last) : "") : "";
+      own.push({ grp: x.grp, due: n.due, own: true, name: x.name, sub: [S.whoText(x), cycLabel(x), x.vis === "dim" ? x.dimMsg : "", pk, n.missing ? "누락 " + n.missing : ""].filter(Boolean).join(" · "),
+        miss: n.missing, cell: n.done && n.last && x.vis !== "dim" ? x.id + "|" + n.cur : "", sl: x.id, patrol: x.kind === "patrol", dim: x.vis === "dim" });
     });
     if (can("audit") && A) audits().filter(a => audEnd(a) >= t).forEach(a => recv.push({ grp: "recv", due: a.start, end: audEnd(a), own: false, name: A.auditTitle(a),
       sub: (a.org || (A.BODIES && A.BODIES[a.body] ? A.BODIES[a.body].short : "외부")) + " → " + tm + (audEnd(a) > a.start ? " · ~" + md(audEnd(a)) : ""), aud: a.id }));
@@ -281,7 +282,9 @@
     const dd = now ? "진행 중" : n === null ? "-" : ddText(r.due, t);
     const date = !isISO(r.due) ? "" : r.due.slice(0, 4) === t.slice(0, 4) ? `${md(r.due)}(${wd(r.due)})` : `${r.due.slice(2, 4)}.${md(r.due)}`;   // 다른 해는 연도(요일 대신)
     let act = "";
-    if (r.own && w) act = `<button type="button" class="btn btn-sm btn-ghost uc-go" data-ie-sl="${esc(r.sl)}"${r.patrol ? " data-ie-round" : ""}>${icon(r.patrol && !r.dim ? "plus" : "clipboard", 15)}<span>${r.dim ? "집계" : "점검표"}</span></button>`;
+    /* 이번 주기를 이미 기록했으면 빈 점검표 대신 그 기록을 연다 */
+    if (r.own && w && r.cell && !r.patrol) act = `<button type="button" class="btn btn-sm btn-ghost uc-go" data-ie-cell="${esc(r.cell)}">${icon("doc", 15)}<span>기록 보기</span></button>`;
+    else if (r.own && w) act = `<button type="button" class="btn btn-sm btn-ghost uc-go" data-ie-sl="${esc(r.sl)}"${r.patrol ? " data-ie-round" : ""}>${icon(r.patrol && !r.dim ? "plus" : "clipboard", 15)}<span>${r.dim ? "집계" : "점검표"}</span></button>`;
     else if (r.aud) act = `<span class="uc-recv">${icon("chevron", 15)}</span>`;
     const inner = `<span class="uc-d mono">${esc(dd)}</span>
         <span class="uc-dt mono">${esc(date)}</span>

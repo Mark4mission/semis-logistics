@@ -187,7 +187,8 @@
     const s = status(t, today);
     if (t.cycle === "day") return { daily: true, due: today, done: s.cur.done, missing: s.missing.length };
     const end = periodEnd(t, s.cur.k);
-    return { due: s.cur.done ? periodEnd(t, periodOf(t, addDays(end, 1))) : end, done: s.cur.done, missing: s.missing.length, cur: s.cur.k };
+    return { due: s.cur.done ? periodEnd(t, periodOf(t, addDays(end, 1))) : end, done: s.cur.done, missing: s.missing.length, cur: s.cur.k,
+      last: s.cur.rs.map(r => r.date).sort().pop() || "" };
   }
   /* 기간 [from, to] 의 점검 일정(대시보드 달력) — 주 · 월 · 분기 · 연 양식만.
      기록한 날 { kind: "done" } · 기록 없는 주기의 마지막 날 { kind: "due" | "late" }. cell = "양식|주기"(openCell) */
@@ -377,6 +378,8 @@
       }
       if (s.missing.length) sub = (sub ? sub + " · " : "") + `누락 ${s.missing.length}`;
     }
+    /* 이번 주기 기록 열기 — 고치기 · 지우기는 그 창에서 */
+    const see = w && !s.event && s.cur.rs.length ? `<button type="button" class="btn btn-ghost btn-sm" data-sl-cell="${esc(t.id)}|${esc(s.cur.k)}">${icon("doc", 15)}<span>기록 보기</span></button>` : "";
     const btn = !w ? "" : t.kind === "patrol"
       ? `<button type="button" class="btn btn-ghost btn-sm" data-sl-round="${esc(t.id)}">${icon("plus", 15)}<span>순찰 기록</span></button>`
       : `<button type="button" class="btn btn-ghost btn-sm${s.event || !s.cur.done ? " is-due" : ""}" data-sl-new="${esc(t.id)}">${icon("plus", 15)}<span>${t.kind === "flight" ? "편 추가" : s.event || !s.cur.done ? "기록" : "추가 기록"}</span></button>`;
@@ -385,7 +388,7 @@
       ${whoText(t) ? `<div class="sl-who">${icon("user", 14)}<span>${esc(whoText(t))}</span></div>` : ""}
       <div class="sl-card-s"><span class="sl-dot" aria-hidden="true"></span><span>${esc(state)}</span></div>
       ${sub ? `<div class="sl-card-sub">${esc(sub)}</div>` : ""}
-      <div class="sl-card-f">${evTags(t)}${!s.event && window.SemisAssist ? SemisAssist.taskTag(t.id, s.cur.k) : ""}<span class="spacer"></span>${btn}</div>
+      <div class="sl-card-f">${evTags(t)}${!s.event && window.SemisAssist ? SemisAssist.taskTag(t.id, s.cur.k) : ""}<span class="spacer"></span>${see}${btn}</div>
     </section>`;
   }
 
@@ -486,6 +489,74 @@
   const segV = (name, cur) => `<div class="sl-seg" role="group" aria-label="${esc(name)}">${[["ok", "적합"], ["ng", "이상"], ["na", "해당 없음"]].map(([v, lb]) =>
     `<button type="button" data-v="${v}" aria-pressed="${cur === v}">${lb}</button>`).join("")}</div>`;
 
+  /* ── 원본 양식(js/formfill.js) — 양식에 등록한 엑셀 · 한글 · 워드 파일의 입력칸대로 적고, 값을 채운 새 파일로 내보낸다 ── */
+  const VL = { ok: "적합", ng: "이상", na: "해당 없음" };
+  const PERIODIC = { week: 1, month: 1, quarter: 1, year: 1 };
+  const formOf = (t) => { const f = t && t.form; return window.SemisForm && f && f.url && Array.isArray(f.fields) && f.fields.some(x => !x.off && x.type !== "head") ? f : null; };
+  const fieldsOf = (f) => f.fields.filter(x => x && !x.off);
+  const isPick = (f) => f.type === "pick" || f.type === "mark" || f.type === "cols";
+  const fillOf = (r) => (Array.isArray(r.fill) ? r.fill.filter(x => x && x.f) : []);
+  const byForm = (r) => checksOf(r).some(c => c && c.f) || fillOf(r).length > 0;      // 원본 양식으로 적은 기록
+  const segF = (name, f, cur) => `<div class="sl-seg" role="group" aria-label="${esc(name)}">${(f.opts || Object.keys(VL).map(k => [k, VL[k]])).map(([v, lb]) =>
+    `<button type="button" data-v="${v}" aria-pressed="${cur === v}">${esc(lb)}</button>`).join("")}</div>`;
+  const lines = (s) => String(s == null ? "" : s).replace(/\r\n?/g, "\n").split("\n").map(x => x.replace(/\s+$/, "")).join("\n").trim();
+  /* 입력칸 → 기록 창 항목. ix: 고르는 칸의 차례(checks) */
+  function formRows(fs, checks, xs) {
+    let sec = "", q0 = "";
+    return fs.filter(f => f.type !== "head").map(f => {
+      const inp = (long, ph) => long ? `<textarea data-fx="${esc(f.id)}" rows="3" maxlength="2000" aria-label="${esc(f.q)}">${esc(xs[f.id] || "")}</textarea>`
+        : `<input data-fx="${esc(f.id)}" value="${esc(xs[f.id] || "")}" maxlength="300" autocomplete="off" aria-label="${esc(ph || f.n || f.q)}"${ph ? ` placeholder="${esc(ph)}"` : ""}>`;
+      const head = (f.sec && f.sec !== sec ? `<li class="sl-fsec">${esc(f.sec)}</li>` : "") , same = f.q === q0 && f.n;
+      sec = f.sec || sec; q0 = f.q;
+      if (isPick(f)) {
+        const i = checks.findIndex(c => c.f === f.id);
+        return head + `<li data-ci="${i}" data-ff="${esc(f.id)}"><span class="sl-ct">${esc(f.q)}</span>${segF("항목 " + (i + 1), f, checks[i].v)}${f.type === "cols" && !f.note ? "" : `<span class="sl-fnote">${inp(false, "비고")}</span>`}</li>`;
+      }
+      return head + `<li class="is-text${f.long ? " is-long" : ""}${same ? " is-sub" : ""}" data-ff="${esc(f.id)}">${same ? "" : `<span class="sl-ct">${esc(f.q)}</span>`}<label class="sl-fin">${f.n ? `<span>${esc(f.n)}</span>` : ""}${inp(f.long)}</label></li>`;
+    }).join("");
+  }
+  const OFFTAG = ' <small class="sl-off">원본 양식에는 들어가지 않음</small>';
+  const fileLabel = (f) => (SemisForm.EXT[SemisForm.extOf(f.name)] || "원본") + " 내보내기";
+  function outName(t, r, ext) {
+    return SemisForm.fileName([t ? t.name : "점검 기록", t && PERIODIC[t.cycle] ? periodLabel(t, periodOf(t, r.date)) : "", r.date.replace(/-/g, "")], ext);
+  }
+  /* 원본이 없는(또는 원본을 등록하기 전) 기록 → A4 기록지 */
+  function sheetOf(t, r) {
+    const fl = r.flight || {}, fs = fillOf(r), cs = checksOf(r);
+    const head = [["일자", dot(r.date) + (r.time ? " " + r.time : "")], ["점검자", r.by || ""]];
+    if (t && t.target) head.push(["점검 대상", t.target]);
+    if (fl.no) head.push(["편명", fl.no]); if (fl.reg) head.push(["등록부호", fl.reg]); if (fl.dest) head.push(["목적지", fl.dest]);
+    head.push(["결과", isNG(r) ? "이상" : "적합"]);
+    const rows = cs.map(c => { const n = c.f && fs.find(x => x.f === c.f); return [c.t, (VL[c.v] || "") + (n ? "\n" + n.x : "")]; })
+      .concat(fs.filter(x => !cs.some(c => c.f === x.f)).map(x => [x.q + (x.n && x.n !== x.q ? "\n" + x.n : ""), x.x]));
+    const notes = [];
+    if (roundsOf(r).length) notes.push(["순찰", roundsOf(r).map(x => [x.t, x.by, x.note].filter(Boolean).join("  ")).join("\n")]);
+    if (r.action) notes.push(["이상 내용 · 조치", r.action]);
+    if (r.note) notes.push(["메모", r.note]);
+    if (filesOf(r.files).length) notes.push(["첨부", filesOf(r.files).map(f => f.name || "첨부").join("\n")]);
+    return SemisForm.sheetDoc({ title: t ? t.name : "점검 기록", sub: t && PERIODIC[t.cycle] ? periodLabel(t, periodOf(t, r.date)) : dot(r.date), head, rows, notes });
+  }
+  /* how: file(원본 파일에 채워 새 이름으로) · print(인쇄 · PDF) */
+  async function exportRecord(id, how) {
+    const r = logs().find(x => x.id === id);
+    if (!r || !window.SemisForm) return;
+    const t = tplOf(r.tid), form = byForm(r) ? formOf(t) : null;
+    if (!form) { if (how === "print") SemisForm.print(sheetOf(t, r), outName(t, r)); return; }
+    try {
+      const u8 = await SemisPreview.bytes(form.url), pkg = await SemisForm.open(form.name, u8), fs = fieldsOf(form);
+      const data = { head: { date: r.date.replace(/^(\d+)-(\d+)-(\d+)$/, "$1. $2. $3."), by: r.by || "" }, v: {}, x: {} };
+      /* 원본을 바꿔 등록해 문구가 달라진 칸에는 옛 답을 옮기지 않는다 */
+      const same = (fid, q) => fs.find(f => f.id === fid && f.q === q);
+      checksOf(r).forEach(c => { if (c.f && same(c.f, c.t)) data.v[c.f] = c.v; });
+      let lost = checksOf(r).filter(c => c.f && !same(c.f, c.t)).length;
+      fillOf(r).forEach(x => { const f = same(x.f, x.q); if (!f) lost++; else if (f.type === "head") data.head[x.f] = x.x; else data.x[x.f] = x.x; });
+      const out = await SemisForm.fill(pkg, fs, data);
+      if (how === "file") SemisForm.save(out, outName(t, r, SemisForm.extOf(form.name)));
+      else SemisForm.print(await SemisForm.printDoc(form.name, out, outName(t, r)), outName(t, r));
+      if (lost) toast(`원본 양식이 바뀌어 ${lost}칸은 비워 두었습니다.`, true);
+    } catch (e) { toast("원본 양식을 열지 못했습니다.", true); }
+  }
+
   /* 기록 폼 — tid 양식, rid 기존 기록(없으면 새로), preset { date } */
   function recordForm(tid, rid, preset) {
     if (!canW()) return;
@@ -497,17 +568,25 @@
     const v = Object.assign({ date: (preset && preset.date) || todayISO(), time: x ? "" : nowHM(), by: byDefault(), checks: null, result: "ok",
       note: "", action: "", rounds: [], flight: { no: "", reg: "", dest: "" }, files: [] }, x ? JSON.parse(JSON.stringify(x)) : {});
     /* 점검 항목: 기존 기록은 그때 문구 그대로, 새 기록은 양식 항목 */
-    let checks = x && checksOf(x).length ? checksOf(x).map(c => ({ t: c.t, v: c.v })) : t.items.map(it => ({ t: it.text, v: "" }));
+    const form = formOf(t), asForm = !!form && (!x || byForm(x) || !!(preset && preset.form));
+    const ff = asForm ? fieldsOf(form) : [], xs = {};
+    if (x) fillOf(x).forEach(o => { const f = ff.find(k => k.id === o.f); if (f && f.q === o.q) xs[o.f] = o.x; });
+    const checks = asForm ? ff.filter(isPick).map(f => { const c = x && checksOf(x).find(o => o.f === f.id && o.t === f.q); return { t: f.q, v: c ? c.v : "", f: f.id }; })
+      : x && checksOf(x).length ? checksOf(x).map(c => Object.assign({ t: c.t, v: c.v }, c.f ? { f: c.f } : {})) : t.items.map(it => ({ t: it.text, v: "" }));
+    const okNames = Array.from(new Set(ff.filter(isPick).map(f => ((f.opts || []).find(o => o[0] === "ok") || ["", VL.ok])[1])));
+    const allName = "모두 " + (okNames.length === 1 ? okNames[0] : VL.ok);
     const files = filesOf(v.files).map(f => Object.assign({}, f));
     const rounds = roundsOf(v).map(r => Object.assign({}, r));
     const fl = Object.assign({ no: "", reg: "", dest: "" }, v.flight || {});
     const canDel = !!x && SeMIS.canEdit();
-    openModal(`<h3>${x ? "기록 수정" : "기록"} <small class="au-mh">${esc(t.name)}</small></h3>
+    openModal(`<h3>${x ? "기록 수정" : "기록"} <small class="au-mh">${esc(t.name)}</small> <span class="sl-pk" id="sl-pk"></span></h3>
+      ${x && form && !asForm ? `<div class="sl-useform"><button type="button" class="btn btn-ghost btn-sm" id="sl-useform">${icon("clipboard", 15)}<span>원본 양식으로 작성</span></button></div>` : ""}
       <div class="form-grid">
         <div class="form-row"><label for="sl-date">일자</label><input type="date" id="sl-date" value="${esc(v.date)}" max="${esc(todayISO())}"></div>
         <div class="form-row"><label for="sl-time">시각</label><input type="time" id="sl-time" value="${esc(v.time || "")}"></div>
       </div>
       <div class="form-row"><label for="sl-by">점검자</label><input id="sl-by" value="${esc(v.by || "")}" maxlength="40" autocomplete="off" list="sl-dl-by"></div>
+      ${ff.filter(f => f.type === "head" && f.role === "etc").map(f => `<div class="form-row"><label for="sl-h-${esc(f.id)}">${esc(f.q)}</label><input id="sl-h-${esc(f.id)}" data-fx="${esc(f.id)}" value="${esc(xs[f.id] || "")}" maxlength="80" autocomplete="off"></div>`).join("")}
       ${t.kind === "flight" ? `<div class="form-grid sl-g3">
         <div class="form-row"><label for="sl-fno">편명</label><input id="sl-fno" value="${esc(fl.no)}" maxlength="12" autocomplete="off" placeholder="KJ000"></div>
         <div class="form-row"><label for="sl-freg">등록부호</label><input id="sl-freg" value="${esc(fl.reg)}" maxlength="10" autocomplete="off" placeholder="HL0000"></div>
@@ -515,12 +594,14 @@
       ${t.kind === "patrol" ? `<div class="form-row"><label>순찰${t.rounds ? ` <span class="cell-sub">(하루 ${t.rounds}회 이상)</span>` : ""}</label>
         <div id="sl-rounds" class="sl-rounds"></div>
         <button type="button" class="btn btn-ghost btn-sm" id="sl-radd">${icon("plus", 15)}<span>순찰 추가</span></button></div>` : ""}
-      ${checks.length ? `<div class="form-row"><label>점검 항목 <button type="button" class="sl-allok" id="sl-allok">모두 적합</button></label>
+      ${asForm ? `<div class="form-row"><label>점검 항목${checks.length ? ` <button type="button" class="sl-allok" id="sl-allok">${esc(allName)}</button>` : ""}</label>
+        <ol class="sl-checks is-form" id="sl-checks">${formRows(ff, checks, xs)}</ol></div>${checks.length ? "" : `<div class="form-row"><label>결과</label><div id="sl-result">${segV("결과", v.result === "ng" ? "ng" : "ok")}</div></div>`}`
+        : checks.length ? `<div class="form-row"><label>점검 항목 <button type="button" class="sl-allok" id="sl-allok">모두 적합</button></label>
         <ol class="sl-checks" id="sl-checks">${checks.map((c, i) => `<li data-ci="${i}"><span class="sl-ct">${esc(c.t)}</span>${segV("항목 " + (i + 1), c.v)}</li>`).join("")}</ol></div>`
         : `<div class="form-row"><label>결과</label><div id="sl-result">${segV("결과", v.result === "ng" ? "ng" : "ok")}</div></div>`}
-      <div class="form-row sl-ngbox${isNG(Object.assign({}, v, { checks })) ? "" : " hidden"}" id="sl-ngbox"><label for="sl-action">이상 내용 · 조치</label>
+      <div class="form-row sl-ngbox${isNG(Object.assign({}, v, { checks })) ? "" : " hidden"}" id="sl-ngbox"><label for="sl-action">이상 내용 · 조치${asForm ? OFFTAG : ""}</label>
         <textarea id="sl-action" rows="2" maxlength="1000">${esc(v.action || "")}</textarea></div>
-      <div class="form-row"><label for="sl-note">메모</label><textarea id="sl-note" rows="2" maxlength="1000">${esc(v.note || "")}</textarea></div>
+      <div class="form-row"><label for="sl-note">메모${asForm ? OFFTAG : ""}</label><textarea id="sl-note" rows="2" maxlength="1000">${esc(v.note || "")}</textarea></div>
       <div class="form-row"><label>사진 · 파일</label>
         <div class="au-files au-files-edit" id="sl-files"></div>
         <input type="file" id="sl-cam" accept="image/*" capture="environment" hidden>
@@ -528,14 +609,29 @@
         <div class="sl-fbtns">${t.photo !== false ? `<button type="button" class="btn btn-ghost btn-sm" id="sl-cbtn">${icon("scan", 15)}<span>사진 찍기</span></button>` : ""}
           <button type="button" class="btn btn-ghost btn-sm" id="sl-fbtn">${icon("link", 15)}<span>파일 첨부</span></button></div></div>
       <datalist id="sl-dl-by">${byNames().map(n => `<option value="${esc(n)}">`).join("")}</datalist>
-      <div class="modal-actions">
-        ${canDel ? '<button type="button" class="btn btn-danger" data-act="del">삭제</button><span class="spacer" style="flex:1"></span>' : ""}
+      <div class="modal-actions sl-acts">
+        ${canDel ? '<button type="button" class="btn btn-danger" data-act="del">삭제</button>' : ""}
+        ${x ? `${asForm ? `<button type="button" class="btn btn-ghost" data-act="file">${icon("download", 15)}<span>${esc(fileLabel(form))}</span></button>` : ""}
+        <button type="button" class="btn btn-ghost" data-act="print">${icon("print", 15)}<span>인쇄 · PDF</span></button>` : ""}
+        ${x ? '<span class="spacer" style="flex:1"></span>' : ""}
         <button type="button" class="btn btn-ghost" data-act="cancel">취소</button>
         <button type="button" class="btn btn-primary" data-act="ok">저장</button>
       </div>`, { wide: true });
+    $$("#modal-box [data-fx]").forEach(el => el.oninput = () => { xs[el.dataset.fx] = el.value; });
+    const uf = $("#sl-useform");
+    if (uf) uf.onclick = () => recordForm(t.id, x.id, { form: true });
+    /* 이 일자가 들어갈 주기 — 일자를 바꾸면 따라 바뀐다 */
+    const paintPk = () => {
+      const d = $("#sl-date").value, el = $("#sl-pk");
+      const k = isISO(d) && (t.cycle === "week" || t.cycle === "month" || t.cycle === "quarter" || t.cycle === "year") ? periodOf(t, d) : "";
+      el.textContent = k ? periodLabel(t, k) : "";
+      el.classList.toggle("hidden", !k);
+    };
+    paintPk();
+    $("#sl-date").onchange = paintPk;
     const ngNow = () => checks.some(c => c.v === "ng") || (!checks.length && $("#sl-result [aria-pressed=true]") && $("#sl-result [aria-pressed=true]").dataset.v === "ng");
     const syncNG = () => $("#sl-ngbox").classList.toggle("hidden", !ngNow());
-    $$("#sl-checks li").forEach(li => $$("[data-v]", li).forEach(b => b.onclick = () => {
+    $$("#sl-checks li[data-ci]").forEach(li => $$("[data-v]", li).forEach(b => b.onclick = () => {
       const i = Number(li.dataset.ci);
       checks[i].v = checks[i].v === b.dataset.v ? "" : b.dataset.v;
       $$("[data-v]", li).forEach(o => o.setAttribute("aria-pressed", String(o.dataset.v === checks[i].v)));
@@ -571,34 +667,61 @@
       if (b && inp) { b.onclick = () => inp.click(); inp.onchange = () => { const fl2 = Array.from(inp.files || []); inp.value = ""; uploadInto(files, fl2, paintFiles); }; }
     });
     $("#modal-box [data-act=cancel]").onclick = closeModal;
-    $("#modal-box [data-act=ok]").onclick = () => {
+    /* 화면 값 → 기록. 빠진 것이 있으면 알리고 null */
+    const read = () => {
       const date = $("#sl-date").value, time = $("#sl-time").value;
-      if (!isISO(date)) { toast("일자를 입력하세요.", true); $("#sl-date").focus(); return; }
-      if (date > todayISO()) { toast("앞으로의 날짜에는 기록할 수 없습니다.", true); return; }
+      if (!isISO(date)) { toast("일자를 입력하세요.", true); $("#sl-date").focus(); return null; }
+      if (date > todayISO()) { toast("앞으로의 날짜에는 기록할 수 없습니다.", true); return null; }
       const by = norm($("#sl-by").value);
-      if (!by) { toast("점검자를 입력하세요.", true); $("#sl-by").focus(); return; }
-      if (checks.length && checks.some(c => !c.v)) { toast("점검 항목의 결과를 모두 선택하세요.", true); return; }
-      if (t.kind === "flight" && !norm($("#sl-fno").value)) { toast("편명을 입력하세요.", true); $("#sl-fno").focus(); return; }
-      if (t.kind === "patrol" && !rounds.length) { toast("순찰을 하나 이상 추가하세요.", true); return; }
+      if (!by) { toast("점검자를 입력하세요.", true); $("#sl-by").focus(); return null; }
+      if (checks.length && checks.some(c => !c.v)) { toast("점검 항목의 결과를 모두 선택하세요.", true); return null; }
+      if (t.kind === "flight" && !norm($("#sl-fno").value)) { toast("편명을 입력하세요.", true); $("#sl-fno").focus(); return null; }
+      if (t.kind === "patrol" && !rounds.length) { toast("순찰을 하나 이상 추가하세요.", true); return null; }
       const res = checks.length ? (checks.some(c => c.v === "ng") ? "ng" : "ok") : ($("#sl-result [aria-pressed=true]") || { dataset: { v: "ok" } }).dataset.v;
       const rec = {
-        tid: t.id, date, time: isHM(time) ? time : "", by, checks: checks.map(c => ({ t: c.t, v: c.v })), result: res,
+        tid: t.id, date, time: isHM(time) ? time : "", by, checks: checks.map(c => Object.assign({ t: c.t, v: c.v }, c.f ? { f: c.f } : {})), result: res,
         action: res === "ng" ? norm($("#sl-action").value) : "", note: norm($("#sl-note").value), files: files.slice(),
         rounds: t.kind === "patrol" ? rounds.filter(r => isHM(r.t)).map(r => ({ t: r.t, by: norm(r.by), note: norm(r.note) })) : [],
         flight: t.kind === "flight" ? { no: norm($("#sl-fno").value).toUpperCase(), reg: norm($("#sl-freg").value).toUpperCase(), dest: norm($("#sl-fdst").value).toUpperCase() } : null
       };
       if (!rec.flight) delete rec.flight;
-      const arr = list();
-      if (x) { Object.assign(x, rec); x.updatedAt = new Date().toISOString(); x.updatedBy = me(); }
-      else arr.push(Object.assign({ id: uid("sl"), createdAt: new Date().toISOString(), createdBy: me() }, rec));
-      rememberBy(by);
-      SeMIS.save(); closeModal(); paint(); toast("저장했습니다.");
+      if (asForm) rec.fill = ff.filter(f => !(f.type === "head" && f.role !== "etc") && lines(xs[f.id])).map(f => Object.assign({ f: f.id, q: f.q, x: lines(xs[f.id]) }, f.n ? { n: f.n } : {}));
+      else if (x && x.fill) rec.fill = x.fill;
+      return rec;
     };
+    const store = (rec) => {
+      const id = x ? x.id : uid("sl"), was = x ? JSON.parse(JSON.stringify(x)) : null;
+      if (x) { Object.assign(x, rec); x.updatedAt = new Date().toISOString(); x.updatedBy = me(); }
+      else list().push(Object.assign({ id, createdAt: new Date().toISOString(), createdBy: me() }, rec));
+      rememberBy(rec.by);
+      SeMIS.save(); closeModal(); paint();
+      const acts = [undoAct(id, was)];
+      if (asForm && !x) acts.unshift({ label: fileLabel(form), run: () => exportRecord(id, "file") });
+      toast("저장했습니다.", false, acts.length > 1 ? acts : acts[0]);
+    };
+    $("#modal-box [data-act=ok]").onclick = () => { const rec = read(); if (rec) store(rec); };
+    /* 내보내기 — 고친 값이 있으면 먼저 저장한다 */
+    const same = (rec) => Object.keys(rec).every(k => JSON.stringify(rec[k]) === JSON.stringify(k === "files" ? filesOf(x.files) : x[k] === undefined && Array.isArray(rec[k]) ? [] : x[k] === undefined ? "" : x[k]));
+    ["file", "print"].forEach(how => {
+      const b = $(`#modal-box [data-act=${how}]`);
+      if (b) b.onclick = () => { const rec = read(); if (!rec) return; if (!same(rec)) store(rec); exportRecord(x.id, how); };
+    });
     const del = $("#modal-box [data-act=del]");
     if (del) del.onclick = () => confirmModal(`${t.name} ${dot(x.date)} 기록을 삭제합니다.`, () => {
+      const was = JSON.parse(JSON.stringify(x));
       D()[KEY] = list().filter(r => r.id !== x.id);
-      SeMIS.save(); paint(); toast("삭제했습니다.");
+      SeMIS.save(); paint(); toast("삭제했습니다.", false, undoAct(x.id, was));
     });
+  }
+  /* 토스트의 [되돌리기] — was: 바꾸기 전 기록(없으면 새로 넣은 기록이라 뺀다) */
+  function undoAct(id, was) {
+    return { label: "되돌리기", run: () => {
+      if (!canW()) return;
+      const a = list(), i = a.findIndex(r => r && r.id === id);
+      if (!was) { if (i >= 0) a.splice(i, 1); }
+      else if (i >= 0) a[i] = was; else a.push(was);
+      SeMIS.save(); paint(); toast("되돌렸습니다.");
+    } };
   }
   /* 순찰 +1 — 오늘 순찰 기록에 지금 시각을 더한다(없으면 새 기록) */
   function quickRound(tid) {
@@ -670,7 +793,11 @@
         <label>대상 묶음<select data-k="grp">${Object.keys(GRPS).map(k => `<option value="${k}" ${t.grp === k ? "selected" : ""}>${esc(GRPS[k])}</option>`).join("")}</select></label>
         <label>체크리스트 번호<input data-k="evidence" value="${esc(t.evidence.join(", "))}" maxlength="60" placeholder="2.7, 4.3"></label>
       </div>
-      <label class="sl-tpl-items">점검 항목 (한 줄에 하나)<textarea data-k="items" rows="3">${esc(t.items.map(it => it.text).join("\n"))}</textarea></label>
+      <div class="sl-tpl-f"><b>원본 양식</b>${t.form ? `<a class="nb-file" href="${esc(t.form.url)}" target="_blank" rel="noopener">${icon("link", 14)}<span>${esc(t.form.name)}</span></a>` : ""}
+        <button type="button" class="btn btn-ghost btn-sm" data-tfbtn="${i}">${t.form ? "파일 변경" : "파일 등록"}</button>${t.form ? `<button type="button" class="mt-btn danger" data-tfdel="${i}" aria-label="원본 양식 해제">${icon("x", 14)}</button>` : ""}
+        <input type="file" data-tform="${i}" accept=".xlsx,.xlsm,.hwpx,.docx" hidden></div>
+      ${t.form ? `<details class="sl-tpl-ff"><summary>입력칸 ${t.form.fields.filter(f => !f.off).length}</summary><ul>${t.form.fields.map((f, k) => `<li><label><input type="checkbox" data-tfon="${k}" ${f.off ? "" : "checked"}><span>${esc(f.q)}${f.n && f.n !== f.q ? " — " + esc(f.n) : ""}</span><em>${esc(f.type === "head" ? { date: "일자", by: "점검자" }[f.role] || "입력" : f.type === "text" ? "입력" : (f.opts ? f.opts.map(o => o[1]) : ["○", "×", "N/A"]).join(" / "))}</em></label></li>`).join("")}</ul></details>`
+        : `<label class="sl-tpl-items">점검 항목 (한 줄에 하나)<textarea data-k="items" rows="3">${esc(t.items.map(it => it.text).join("\n"))}</textarea></label>`}
     </div>`;
     const paintRows = () => { $("#sl-tpls").innerHTML = ts.map(row).join(""); wireRows(); };
     const pull = () => $$("#sl-tpls .sl-tpl").forEach(el => {
@@ -685,8 +812,28 @@
           t.items = f.value.split(/\n/).map(norm).filter(Boolean).map(text => ({ id: (old.find(o => o.text === text) || {}).id || uid("i"), text }));
         } else t[k] = k === "name" || k === "by" || k === "target" ? norm(f.value) : f.value;
       });
+      $$("[data-tfon]", el).forEach(c => { const f = t.form && t.form.fields[Number(c.dataset.tfon)]; if (f) { if (c.checked) delete f.off; else f.off = true; } });
     });
-    const wireRows = () => $$("[data-tdel]").forEach(b => b.onclick = () => { pull(); ts.splice(Number(b.dataset.tdel), 1); paintRows(); });
+    const wireRows = () => {
+      $$("[data-tdel]").forEach(b => b.onclick = () => { pull(); ts.splice(Number(b.dataset.tdel), 1); paintRows(); });
+      $$("[data-tfbtn]").forEach(b => b.onclick = () => $(`[data-tform="${b.dataset.tfbtn}"]`).click());
+      $$("[data-tfdel]").forEach(b => b.onclick = () => { pull(); delete ts[Number(b.dataset.tfdel)].form; paintRows(); });
+      $$("[data-tform]").forEach(inp => inp.onchange = () => { const f = (inp.files || [])[0], t = ts[Number(inp.dataset.tform)]; if (f && t) putForm(t, f); });
+    };
+    /* 원본 등록 — 입력칸을 먼저 읽어 보고 쓸 수 있는 파일만 올린다 */
+    const FORM_ERR = { old: "옛 형식입니다. 엑셀은 xlsx, 한글은 hwpx, 워드는 docx로 저장해 등록하세요.", kind: "엑셀(xlsx) · 한글(hwpx) · 워드(docx) 파일만 등록할 수 있습니다.", empty: "입력칸을 찾지 못했습니다." };
+    const putForm = async (t, file) => {
+      if (file.size > FILE_MAX) { toast("50MB를 넘습니다.", true); return; }
+      let fields;
+      try { fields = SemisForm.detect(await SemisForm.open(file.name, new Uint8Array(await file.arrayBuffer()))).fields; }
+      catch (e) { toast(FORM_ERR[e && e.code] || "파일을 읽지 못했습니다.", true); return; }
+      if (!window.SemisSync || !SemisSync.uploadFile) { toast("오프라인에서는 올릴 수 없습니다.", true); return; }
+      try {
+        const up = await SemisSync.uploadFile(file, FOLDER);
+        if (!$("#sl-tpls")) return;
+        pull(); t.form = { name: up.name || file.name, url: up.url, fields, at: todayISO(), by: me() }; paintRows();
+      } catch (e) { toast("올리지 못했습니다: " + file.name, true); }
+    };
     openModal(`<h3>점검 양식</h3>
       <div class="sl-tpls" id="sl-tpls"></div>
       <button type="button" class="btn btn-ghost btn-sm" id="sl-tadd">${icon("plus", 15)}<span>양식 추가</span></button>
@@ -958,10 +1105,14 @@
       <dl class="eqd-grid"><div><dt>점검자</dt><dd>${esc(r.by || "-")}</dd></div><div><dt>결과</dt><dd>${isNG(r) ? "이상" : "적합"}</dd></div></dl>
       ${checksOf(r).length ? `<ol class="sl-checks is-view">${checksOf(r).map(c => `<li><span class="sl-ct">${esc(c.t)}</span>${ui.chip({ ok: "적합", ng: "이상", na: "해당 없음" }[c.v] || "-", c.v === "ng" ? "amber" : c.v === "ok" ? "green" : "gray")}</li>`).join("")}</ol>` : ""}
       ${roundsOf(r).length ? `<p>순찰 ${roundsOf(r).map(x => esc(x.t + (x.by ? " " + x.by : ""))).join(", ")}</p>` : ""}
+      ${fillOf(r).length ? `<dl class="sl-fill">${fillOf(r).map(o => `<div><dt>${esc(o.n || o.q)}</dt><dd>${esc(o.x)}</dd></div>`).join("")}</dl>` : ""}
       ${r.action ? `<p>조치: ${esc(r.action)}</p>` : ""}${r.note ? `<p>${esc(r.note)}</p>` : ""}
       ${filesOf(r.files).length ? `<div class="au-files">${fileChips(r.files)}</div>` : ""}
-      <div class="modal-actions"><button type="button" class="btn btn-primary" data-act="cancel">닫기</button></div>`, { wide: true });
+      <div class="modal-actions">${byForm(r) && formOf(t) ? `<button type="button" class="btn btn-ghost" data-act="file">${icon("download", 15)}<span>${esc(fileLabel(formOf(t)))}</span></button>` : ""}
+        <button type="button" class="btn btn-ghost" data-act="print">${icon("print", 15)}<span>인쇄 · PDF</span></button><span class="spacer" style="flex:1"></span>
+        <button type="button" class="btn btn-primary" data-act="cancel">닫기</button></div>`, { wide: true });
     $("#modal-box [data-act=cancel]").onclick = closeModal;
+    $$("#modal-box [data-act=file], #modal-box [data-act=print]").forEach(b => b.onclick = () => exportRecord(r.id, b.dataset.act));
   }
   function paint() {
     const box = document.getElementById("sl-body");
@@ -1012,7 +1163,7 @@
   window.SemisSeclog = {
     DEF_TEMPLATES, templates, tplOf, status, evidence, periodOf, periodsBack, periodLabel, missCount, isNG,
     GRPS, DEF_META, whoText, cycLabel, periodEnd, nextDue, calEvents,
-    recordForm, quickRound, templatesForm, openCell,
+    recordForm, exportRecord, quickRound, templatesForm, openCell,
     allTemplates, visOf, marksOf, cntOf, hcForm, visForm, VIS_MSG, calItems, calParts, calMark, logs, hcNgIn,
     setToday(t, hm) { fixedToday = isISO(t) ? t : ""; fixedNow = isHM(hm) ? hm : ""; },
     getState() { return { tab, q, fTid, fMonth, fNG }; },

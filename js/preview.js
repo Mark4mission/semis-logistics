@@ -446,7 +446,7 @@
   }
   const colPx = (w) => Math.max(2, Math.round(w * 7 + 5));
   /* 모델 → 표 HTML(+ 그림 · 도형은 걸린 칸 안에 겹쳐 놓는다) */
-  function renderSheet(wb, m) {
+  function renderSheet(wb, m, pr) {      // pr: 인쇄용 — 행 · 열 머리글과 눈금 없이, 쪽 나눔 행(pr.brk)
     const notes = [];
     const D = window.SemisPreview.register && window.SemisPreview.register.draw;
     const items = m.draw ? m.draw.items : [];
@@ -544,18 +544,54 @@
         const inner = xf.wrap && txt ? `<div class="cv" style="max-height:${f2(Math.max(10, hh - 2))}px">${esc(txt)}</div>` : ov && h && h !== "left" ? `<div class="fx">${esc(txt)}</div>` : esc(txt);
         return `<td${klass ? ` class="${klass}"` : ""}${cs > 1 ? ` colspan="${cs}"` : ""}${rs > 1 ? ` rowspan="${rs}"` : ""}${tip}>${inner}${dr ? dr.join("") : ""}</td>`;
       }).join("");
-      return `<tr style="height:${f2(hOf(r))}px"><th class="rh">${r}</th>${tds}</tr>`;
+      return pr ? `<tr style="height:${f2(hOf(r))}px${pr.brk.indexOf(r) >= 0 ? ";break-after:page" : ""}">${tds}</tr>`
+        : `<tr style="height:${f2(hOf(r))}px"><th class="rh">${r}</th>${tds}</tr>`;
     }).join("");
-    const colgroup = `<col style="width:40px">` + cols.map(c => `<col style="width:${wOf(c)}px">`).join("");
+    const rh = pr ? 0 : 40;
+    const colgroup = (pr ? "" : `<col style="width:40px">`) + cols.map(c => `<col style="width:${wOf(c)}px">`).join("");
     const head = `<tr><th class="cn"></th>${cols.map(c => `<th>${colName(c)}</th>`).join("")}</tr>`;
-    const total = 40 + cols.reduce((n, c) => n + wOf(c), 0);
+    const total = rh + cols.reduce((n, c) => n + wOf(c), 0);
     const css = Array.from(classes.entries()).map(([v, k]) => `.${k}{${v}}`).join("\n");
+    if (pr) return { css: css + (D ? "\n" + D.DRAW_CSS : ""), total, tbl: rows.length && cols.length ? `<table class="xl" style="width:${total}px"><colgroup>${colgroup}</colgroup><tbody>${body}</tbody></table>` : "" };
     const tbl = rows.length && cols.length
       ? `<table class="xl" style="width:${total}px"><colgroup>${colgroup}</colgroup><thead>${head}</thead><tbody>${body}</tbody></table>`
       : `<p class="pv-empty">빈 시트입니다.</p>`;
     return { doc: page(XL_CSS + (D ? "\n" + D.DRAW_CSS : "") + "\n" + css, tbl), notes };
   }
   const sheetHTML = (wb, sh) => renderSheet(wb, sheetModel(wb, sh));
+  /* 통합 문서 → 인쇄 문서: 시트마다 새 쪽 · 원본의 용지 · 여백 · 배율 · 쪽 나눔 · 머리말 꼬리말(&P · &N)대로 */
+  function printSheets(entries) {
+    const wb = workbook(entries), IN = 25.4, PX = 96 / 25.4;
+    const PAPER = { 8: [297, 420], 9: [210, 297], 11: [148, 210], 1: [215.9, 279.4], 12: [257, 364], 13: [182, 257] };
+    const css = [], out = [];
+    wb.sheets.filter(s => !s.hidden).forEach((sh, i) => {
+      const d = xml(wb.get(sh.path).data), m = sheetModel(wb, sh);
+      const ps = byTag(d, "pageSetup")[0], mg = byTag(d, "pageMargins")[0], fit = /^(1|true)$/i.test(at(byTag(d, "pageSetUpPr")[0], "fitToPage") || "");
+      let [w, h] = PAPER[num(at(ps, "paperSize"), 9)] || PAPER[9];
+      if (at(ps, "orientation") === "landscape") [w, h] = [h, w];
+      const g = (k, v) => num(at(mg, k), v) * IN, M = { t: g("top", .75), r: g("right", .7), b: g("bottom", .75), l: g("left", .7) };
+      m.grid = false;
+      const x = renderSheet(wb, m, { brk: byTag(byTag(d, "rowBreaks")[0], "brk").map(b => num(at(b, "id"), 0)) });
+      if (!x.tbl) return;
+      const room = (w - M.l - M.r) * PX;
+      const z = Math.min(fit ? 1 : num(at(ps, "scale"), 100) / 100, room / x.total);      // 용지보다 넓으면 폭에 맞춘다
+      const hf = byTag(d, "headerFooter")[0], box = [];
+      [["oddHeader", "top"], ["oddFooter", "bottom"]].forEach(([tag, pos]) => {
+        const s = kid(hf, tag); if (!s) return;
+        s.textContent.split(/&(?=[LCR])/).filter(Boolean).forEach(p => {
+          const side = { L: "left", C: "center", R: "right" }[p[0]]; if (!side) return;
+          const parts = p.slice(1).replace(/&"[^"]*"|&K[0-9A-Fa-f]{6}|&\d{1,2}|&[BIUSEXYG]/g, "").split(/(&[PNADTF])/).filter(Boolean)
+            .map(q => q === "&P" ? "counter(page)" : q === "&N" ? "counter(pages)" : q === "&A" ? JSON.stringify(sh.name) : /^&[DTF]$/.test(q) ? "" : JSON.stringify(q.replace(/[<>\\]/g, ""))).filter(Boolean);
+          if (parts.length) box.push(`@${pos}-${side}{content:${parts.join(" ")};font:9pt ${FONT}}`);
+        });
+      });
+      const mid = /^(1|true)$/i.test(at(byTag(d, "printOptions")[0], "horizontalCentered") || "");
+      css.push(`@page${i ? " p" + i : ""}{size:${f2(w)}mm ${f2(h)}mm;margin:${[M.t, M.r, M.b, M.l].map(f2).map(v => v + "mm").join(" ")};${box.join("")}}`);
+      css.push(`.ps${i}{${i ? "page:p" + i + ";break-before:page;" : ""}zoom:${f2(z)}${mid ? `;margin:0 auto;width:${x.total}px` : ""}}`, x.css.replace(/\.s(\d+)\{/g, `.ps${i} .s$1{`));
+      out.push(`<div class="ps${i}">${x.tbl}</div>`);
+    });
+    return page(XL_CSS.split("\n").filter(l => !/thead|th\.rh/.test(l)).join("\n") + "\nbody{-webkit-print-color-adjust:exact;print-color-adjust:exact}.xl tr{break-inside:avoid}\n.xl td{white-space:pre}\n" + css.join("\n"), out.join(""));
+  }
   const XL_CSS = `body{margin:0;background:#fff;color:#111;font:11pt/1.25 ${FONT}}
 .xl{border-collapse:collapse;table-layout:fixed}
 :where(.xl) td{padding:1px 3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;word-break:keep-all;overflow-wrap:anywhere}
@@ -934,7 +970,7 @@
   }
   async function fromUrl(url, name, opts) { return build(name || url, await bytes(url), opts); }
 
-  window.SemisPreview = { kindOf, build, bytes, fromUrl, format, general, MAX_BYTES, MAX_ROWS, colName, csvRows,
+  window.SemisPreview = { kindOf, build, printSheets, bytes, fromUrl, format, general, MAX_BYTES, MAX_ROWS, colName, csvRows,
     /* 함께 쓰는 도구(preview-draw.js · preview-old.js) */
     _h: { esc, dec, xml, ln, kids, kid, byTag, at, num, f2, rid, hex6, tint, FONT, numOf, extOf, relsOf, mediaURI, b64, joinPath, MAX_IMG, page: (c, b) => page(c, b), PAPER_CSS: () => PAPER_CSS, onOff,
       PALETTE, putCell, addMerge, renderSheet, colPx, MAX_ROWS, MAX_COLS, hwpx: (e) => hwpx(e) } };
