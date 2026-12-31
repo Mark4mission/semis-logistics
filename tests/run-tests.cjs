@@ -12851,18 +12851,22 @@ function makeServer(opts = {}) {
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
-    t("SKC02 화면: 안전 관리 허브 · 안전보안파트 이상 · 주 단추 하나 · 지표 · 월별 추이(선) · 월 표 · 위험 유형 · 월(기본 = 이번 달) · 상태 · 유형 거르기 · 검색칸 유지 · 보기", () => {
+    t("SKC02 화면: 안전 관리 허브 · 안전보안파트 이상 · 주 단추 하나 · 지표 · 월별 점검 · 조치 결과(누적 막대) · 월 표 · 위험 유형 · 월(기본 = 이번 달) · 상태 · 유형 거르기 · 검색칸 유지 · 보기", () => {
       const e = skEnv();
       const mn = e.S.menuForModule("safe-check"); ok(mn && mn.parent === "hub-saf" && mn.vis === "hq", "메뉴 hq");
       go(e, "safe-check");
       eq(qa(e, ".page-head .btn-primary").length, 1, "주 단추 하나"); ok(q(e, "#skc-add") && q(e, "#skc-rep") && q(e, "#skc-imp.ph-rare"), "등록 · 보고서 · 엑셀 가져오기(⋯)");
       ok(q(e, ".page-head [data-print-btn]"), "인쇄 단추");
       eq(qa(e, ".stat-row .stat-value").map(x => x.textContent).join("|"), "5건|60%|2건|13일", "올해 점검 · 완료율 · 진행 중(전체 — k3 · k4) · 평균 조치(0+13+26)/3");
-      ok(q(e, "#skc-dash .lc") && q(e, '#skc-dash [data-lc="skc-trend"]'), "선 차트");
+      eq(qa(e, "#skc-dash .skc-tr-col").length, 12, "열두 달 막대"); eq(qa(e, "#skc-dash button.skc-tr-col").map(b => b.dataset.skctm).join(","), "10,11,12", "기록 있는 달만 누를 수 있음");
+      ok(/11월 점검 3건 — 당월 완료 2 · 진행 중 1 · 완료율 66\.7%/.test(q(e, '#skc-dash [data-skctm="11"]').dataset.tt), q(e, '#skc-dash [data-skctm="11"]').dataset.tt);
+      ok(/10월 점검 1건 — 다음 달 이후 완료 1/.test(q(e, '#skc-dash [data-skctm="10"]').dataset.tt), "이월 완료");
+      eq(qa(e, "#skc-dash .skc-lg span").map(x => x.textContent).join("|"), "당월 완료|다음 달 이후 완료|진행 중", "완료일 미기재는 있을 때만");
       eq(qa(e, "#skc-dash .skc-mt thead th").length, 14, "빈 칸 + 12달 + 합계");
       eq(qa(e, "#skc-dash .skc-mt tbody tr")[0].textContent.replace(/\s+/g, ""), "점검0000000001315", "점검 줄(10 · 11 · 12월 · 합계)");
       eq(qa(e, "#skc-dash .skc-mt tbody tr")[3].textContent.replace(/\s+/g, ""), "조치완료율100%66.7%0%60%", "완료율 줄(자료 없는 달은 빈칸)");
-      ok(!q(e, "#skc-dash .skc-yoy"), "지난해 자료 없으면 대비 막대 없음");
+      eq(qa(e, "#skc-dash .skc-mt tbody tr")[5].textContent.replace(/\s+/g, ""), "평균조치기간26일6.5일13일", "평균 조치 기간 줄");
+      ok(!q(e, "#skc-dash .skc-yoy") && !q(e, "#skc-dash .skc-tr-py"), "지난해 자료 없으면 대비 막대 없음");
       eq(qa(e, "#skc-dash [data-skckind]").length >= 4, true, "위험 유형 막대");
       eq(qa(e, ".skc-m").length, 13, "전체 + 12달"); eq(q(e, ".skc-m.on").dataset.skcm, "12", "기본 = 이번 달(자료 있음)");
       eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(","), "k4");
@@ -12897,13 +12901,44 @@ function makeServer(opts = {}) {
       e.S.data.safetyChecks.push({ id: "p1", date: "2025-11-12", who: "점검자C", text: "소화전 앞 적재", photos: [], r1: { st: "done", date: "2025-11-13" } },
         { id: "p2", date: "2025-03-02", who: "점검자C", text: "콘센트 파손", photos: [], r1: { st: "done", date: "2025-03-02" } });
       go(e, "safe-check");
-      ok(q(e, "#skc-dash .skc-yoy"), "대비 막대");
-      eq(qa(e, "#skc-dash .skc-yoy-col").length, 12);
-      ok(/2025년 1건 · 2026년 3건/.test(qa(e, "#skc-dash .skc-yoy-col")[10].dataset.tt), qa(e, "#skc-dash .skc-yoy-col")[10].dataset.tt);
-      ok(/2026년 1~12월 5건 · 2025년 같은 기간 2건 \(\+150%\)/.test(q(e, "#skc-dash .skc-yoy-box .sd-foot").textContent.replace(/\s+/g, " ")), q(e, "#skc-dash .skc-yoy-box .sd-foot").textContent);
+      eq(qa(e, "#skc-dash .skc-tr-py").length, 12, "같은 달 지난해 막대");
+      const c11 = qa(e, "#skc-dash .skc-tr-col")[10], c3 = qa(e, "#skc-dash .skc-tr-col")[2];
+      ok(/^11월 점검 3건 .* · 2025년 1건$/.test(c11.dataset.tt), c11.dataset.tt);
+      eq(q(e, "#skc-dash .skc-tr-col:nth-child(11) .skc-tr-py").style.height + "|" + q(e, "#skc-dash .skc-tr-col:nth-child(11) .skc-tr-bar").style.height, "33.3%|100%", "같은 눈금");
+      ok(c3.tagName === "DIV" && /3월 점검 0건 · 2025년 1건/.test(c3.dataset.tt), "올해 기록 없는 달 = 누르지 않음 " + c3.dataset.tt);
+      ok(/2025년 같은 달/.test(q(e, "#skc-dash .skc-lg").textContent), "범례");
+      ok(/2026년 1~12월 5건 · 2025년 같은 기간 2건 \(\+150%\)/.test(q(e, "#skc-dash .skc-yoy").textContent.replace(/\s+/g, " ")), q(e, "#skc-dash .skc-yoy").textContent);
       eq(qa(e, ".stat-row .stat-sub")[0].textContent, "2025년 2건", "지난해 건수");
       q(e, '[data-skcy="2025"]').click();
       eq(q(e, ".skc-m.on").dataset.skcm, "11", "2025 = 자료 있는 마지막 달"); ok(!q(e, "#skc-dash .skc-yoy"), "2024 자료 없음");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
+    });
+
+    t("SKC17 그래프: 위험 유형 × 월 분포(칸 · 합계 · 기타는 맨 아래) · 칸 · 막대를 누르면 그 숫자만큼 내역(상태 · 검색 거르기 풀기) · 다시 누르면 풀림 · 조치 기간(구간 · 7일 이내 · 최장 → 그 점검) · 완료일 미기재", () => {
+      const e = skEnv();
+      e.S.data.safetyChecks.push({ id: "k6", date: "2026-11-05", who: "점검자B", text: "고드름 제거 검토", photos: [], r1: { st: "done", date: "" } }, { id: "k7", date: "2026-11-06", who: "점검자B", text: "주변 정리", photos: [], r1: { st: "done", date: "2026-11-08" } });
+      go(e, "safe-check");
+      const rows = qa(e, "#skc-dash .skc-ht tbody tr");
+      eq(rows.map(r => r.querySelector("[data-skckind]").dataset.skckind).join(","), "elec,fire,fall,vehicle,equip,etc", "많은 순 · 같으면 정한 순서 · 기타는 많아도 맨 아래");
+      eq(q(e, "#skc-dash .skc-ht tbody tr:last-child .skc-ht-t b").textContent + "|" + q(e, "#skc-dash .skc-ht tbody tr:last-child .skc-ht-t small").textContent, "2|28.6%");
+      eq(qa(e, "#skc-dash .skc-ht thead th").length, 14); eq(rows[0].querySelectorAll("td").length, 13);
+      const sum = qa(e, "#skc-dash .skc-hc").reduce((n, c) => n + (Number(c.textContent) || 0), 0); eq(sum, 7, "칸 합 = 점검 건수");
+      eq(q(e, '[data-skccell="etc|11"]').className, "skc-hc l5", "가장 많은 칸 = 가장 진하게"); eq(q(e, '[data-skccell="fire|11"]').className, "skc-hc l3");
+      const parts = (m) => { const a = e.w.SemisSafeCheck.agg(e.S.data.safetyChecks.filter(r => r.date.slice(0, 7) === m)); return [a.n, a.inMonth, a.late, a.nod, a.prog].join(","); };
+      eq(parts("2026-11") + "|" + parts("2026-10"), "5,3,0,1,1|1,0,1,0,0", "당월 + 이후 + 미기재 + 진행 = 점검");
+      ok(/완료일 미기재/.test(q(e, "#skc-dash .skc-lg").textContent), "완료일 미기재 범례");
+      q(e, '[data-skcs="done"]').click(); const qi = q(e, "#skc-q"); qi.value = "없는말"; fire(e, qi, "input");
+      q(e, '#skc-dash [data-skccell="etc|11"]').click();
+      eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(","), "k7,k6", "칸 = 그 유형 그 달");
+      eq(q(e, "#skc-q").value + "|" + q(e, '[data-skccell="etc|11"]').getAttribute("aria-pressed") + "|" + q(e, ".skc-m.on").dataset.skcm, "|true|11", "거르기 풀림 · 고른 칸 · 달");
+      q(e, '.skc-m[data-skcm="12"]').click(); eq(q(e, '[data-skccell="etc|11"]').getAttribute("aria-pressed"), "false", "달을 바꾸면 고른 칸도 풀림");
+      q(e, '#skc-dash [data-skccell="etc|11"]').click(); q(e, '#skc-dash [data-skccell="etc|11"]').click();
+      eq(e.w.SemisSafeCheck.state.kindF + "|" + e.w.SemisSafeCheck.state.monF, "|11", "다시 누르면 유형만 풀림");
+      q(e, '#skc-dash [data-skckind="elec"]').click(); q(e, '#skc-dash [data-skctm="10"]').click();
+      eq(qa(e, ".skc-tbl tbody tr[data-skr]").map(tr => tr.dataset.skr).join(",") + "|" + e.w.SemisSafeCheck.state.kindF, "k5|", "막대 = 그 달 전체");
+      eq(qa(e, "#skc-dash .skc-ld-col").map(c => c.textContent).join(","), "1,1,0,1,1", "0 · 2 · 13 · 26일");
+      ok(/7일 이내 완료 50% · 최장 26일 \(10\.07 점검\)/.test(q(e, "#skc-dash [data-skcopen]").parentNode.textContent.replace(/\s+/g, " ")), q(e, "#skc-dash [data-skcopen]").parentNode.textContent);
+      q(e, "#skc-dash [data-skcopen]").click(); ok(/2026\.10\.07/.test(q(e, "#modal-box h3").textContent), "최장 = 그 점검 열기"); q(e, '#modal-box [data-act="cancel"]').click();
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
