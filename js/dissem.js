@@ -3,7 +3,7 @@
           ② 칸 = 인원 관리의 파트 · 협력업체(UCC · 안전보안파트 · 수입통과파트 · 수출파트 · 협력업체…). 옛 칸 이름(ss · exp · imp …)은 ALIAS 로 읽는다
    v1.78.2: 같은 집단의 다른 이름은 한 칸(SemisRoster.canon — 운영(직속) → UCC · 아시아나에어포트 → AAP · ProScom → 프로에스콤)
           ③ 손으로 등록하는 것은 종이 회람처럼 서명 기능을 쓰지 않은 전파만
-   v1.153: 접수 카운터의 전파 통보는 교육 전파 · 서명의 준비 중 교육으로(여기에 따로 남는 기록이 생기지 않게) · 등록 단추 이름 '회람 등록' · 보기 창에서 바로 삭제
+   v1.155: 접수 카운터의 전파 통보는 교육 전파 · 서명의 준비 중 교육으로(여기에 따로 남는 기록이 생기지 않게) · 등록 단추 이름 '회람 등록' · 보기 창에서 바로 삭제
    SeMIS.data.dissem = { depts[{ id, label, vendor }], events[{ id, date, title, kind, src, notice[](통보 원문),
      docs[](회람지 등), targets[], res{ 파트id: { date, files[], note } }, note, chk }] } — 공용 DB 에만 */
 "use strict";

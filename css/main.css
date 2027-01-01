@@ -8027,6 +8027,13 @@ body.wk-dragging, body.wk-dragging * { cursor: grabbing !important; user-select:
 .wk-ib .ico { width: 13px; height: 13px; }
 @media (hover: hover) and (pointer: fine) { .wk-ib:hover { border-color: var(--primary); color: var(--primary); } .wk-ib-m:hover { border-color: #d99a9a; color: #b91c1c; } }
 .wk-ib:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+/* 다시 불러오기 — 고친 글 뒤에 일정이 바뀐 항목에만 */
+.wk-re { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 3px 0 4px 20px; font-size: 12.5px; line-height: 1.4; }
+.wk-re-t { color: #8a5200; }
+.wk-reb { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 2px 9px; border: 1px solid #e3b566; border-radius: 6px; background: #fff7e6; color: #7a4700; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.wk-reb:hover { border-color: #c98a1b; background: #ffefcf; }
+.wk-reb:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.wk-re-f { margin: 0 0 10px; padding: 8px 10px; border: 1px solid #f0d9a8; border-radius: 8px; background: #fffaf0; font-size: 13px; }
 /* 꼭 넣은 표시는 + 자리에, 표에서는 − 가 없어도 + 자리가 그대로(줄마다 단추가 같은 세로줄) */
 .wk-inc .wk-pin { justify-content: center; width: 22px; margin-left: 0; }
 .wk-otl .wk-inc { min-width: 47px; }

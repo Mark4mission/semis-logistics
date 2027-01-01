@@ -54,7 +54,7 @@ const COLLECTIONS: [string, number, string][] = [
   ["dissem", 2, "교육 전파 현황 — 종이 회람 기록"],
   ["partners", 2, "협력사 · 보안요원"],
   ["seclog", 2, "보안 기록부 기록"],
-  ["weekly", 3, "주간업무보고 — 보고서마다(id = 금주 칸 주의 일요일) 전주 실시(prev · prev_week) · 금주 계획(cur · week) 칸에 넣은 항목(key · 분류 · 제목 · 상태 · 세부 줄 · planned = 지난 보고 계획에 있던 항목)과 넣지 않은 항목(left_out · 사유). current = 지금 쓰는 보고(이번 주가 전주), basis 기준일(금) · report_date 보고일(수) · stage 작성 중 / 기준일 고정 / 보고 끝 · file 보관한 엑셀"],
+  ["weekly", 3, "주간업무보고 — 보고서마다(id = 금주 칸 주의 일요일) 전주 실시(prev · prev_week) · 금주 계획(cur · week) 칸에 넣은 항목(key · 분류 · 제목 · 상태 · 세부 줄 · planned = 지난 보고 계획에 있던 항목)과 넣지 않은 항목(left_out · 사유). current = 지금 쓰는 보고(이번 주가 전주), basis 기준일(금) · report_date 보고일(수) · stage 작성 중(일정을 실시간 반영) / 다시 열림(마감 때 자료) / 보고 끝 · file 보관한 엑셀"],
   ["contracts", 3, "계약 · 협약"],
   ["kcra", 3, "상용화주 · RA"]
 ];
