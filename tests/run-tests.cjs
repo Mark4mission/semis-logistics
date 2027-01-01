@@ -13530,7 +13530,7 @@ function makeServer(opts = {}) {
       return e;
     };
     const K = (e, t) => "a:" + e.w.SemisWeekly.tkey(t);
-    /* 보고일이 지난 뒤 다시 연 보고 — 그때(지금) 자료로 고정한 채 오늘을 보고일 다음 날로(v1.153: 마감 전에는 고정하지 않는다) */
+    /* 보고일이 지난 뒤 다시 연 보고 — 그때(지금) 자료로 고정한 채 오늘을 보고일 다음 날로(v1.154: 마감 전에는 고정하지 않는다) */
     const wkFix = async (e, wk) => {
       const W = e.w.SemisWeekly, ok1 = await W.fixWeek(wk, { quick: true }), d = new Date(W.dueOf(wk) + "T00:00:00Z");
       e.S.data.weeklyReports[wk].open = true; d.setUTCDate(d.getUTCDate() + 1);
@@ -15250,7 +15250,7 @@ function makeServer(opts = {}) {
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
-    /* ── 마감 전 실시간 반영 · 메모 전체 · 다시 불러오기(Mark 12-31, v1.153.0) ── */
+    /* ── 마감 전 실시간 반영 · 메모 전체 · 다시 불러오기(Mark 12-31, v1.154.0) ── */
     const LV_MEMO = "목적: 협력사와 비상 대응 절차를 맞추기 위함\n참석자: 가나다 파트장 외 3명\n준비물: 안내판, 확성기\n집결: 1층 로비\n1. 진행 내용\n- 대피로 두 곳의 안내 표지를 점검함\n2. 결과\n- 대피 시간 4분 20초로 목표 5분을 달성함\n- 비상문 1개소 경첩 불량을 발견해 당일 교체 완료함\n3. 향후 계획\n- 1월 중 야간 조 대상 훈련을 추가로 실시할 예정";
     const LV_SCH = () => [
       { id: "r1", title: "협력사 비상 대피 훈련", start: "2026-12-03", end: "2026-12-03", allDay: false, time: "10:00", color: "red", memo: "목적: 협력사와 비상 대응 절차를 맞추기 위함" },
@@ -15395,7 +15395,7 @@ function makeServer(opts = {}) {
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
-    /*WK-LV-END*/
+    
   }
 
   /* ══════════ [DK] v1.47 메인 데스크 (문서 접수 · AI 판독 · 확인 후 반영) ══════════ */
