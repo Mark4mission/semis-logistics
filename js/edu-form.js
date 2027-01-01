@@ -1,4 +1,4 @@
-/* 보안교육 이수 등록(edu.html) — 로그인 없는 공개 화면. 이름 · 사번 · 이수증 → 제출, 주소 하나(edu.html#코드)를 계속 쓴다.
+/* 교육 이수 등록(edu.html) — 로그인 없는 공개 화면. 이름 · 사번 · 이수증 → 제출, 주소 하나(edu.html#코드)를 계속 쓴다.
    보안: 링크 코드 확인(semis_logi_edu_info, 협력사 과정 제외) 뒤 작업증명 표(semis_logi_challenge → semis_logi_edu_ticket, 3시간)로만 업로드 · 판독 · 제출.
    이수증: op "edu-upload" → 서명 URL PUT → op "edu-read" 판독(못 읽은 칸만 입력). 같은 과정 · 수료일은 기록 하나로 묶는다.
    제출(semis_logi_edu_submit): 서버가 병합(같은 사번 → 같은 이름 재직자 = 갱신)하고 그 사람 기록을 돌려주면 training.js personQuals 로 다음 교육 기간 계산.
@@ -164,7 +164,7 @@
     return `<section class="ed-hero"><div class="ed-hero-in">
       <div class="ed-hero-t">
         <p class="ed-kicker">인천화물팀 안전보안파트</p>
-        <h1>보안교육 이수 등록</h1>
+        <h1>교육 이수 등록</h1>
       </div>
     </div></section>`;
   }
@@ -727,9 +727,9 @@
       const end = addDays(isISO(n.end) ? n.end : n.at, 1);
       return ["BEGIN:VEVENT", "UID:semisl-edu-" + stamp + "-" + i + "@semis-logistics", "DTSTAMP:" + stamp,
         "DTSTART;VALUE=DATE:" + ymd(n.at), "DTEND;VALUE=DATE:" + ymd(end),
-        "SUMMARY:" + escI("보안교육 갱신 — " + famShort(x.g)),
+        "SUMMARY:" + escI("교육 갱신 — " + famShort(x.g)),
         "DESCRIPTION:" + escI([n.end ? "이수 기간 " + n.main : n.main, n.sub].filter(Boolean).join(" · ")),
-        "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + escI("보안교육 갱신 — " + famShort(x.g)), "TRIGGER:-P7D", "END:VALARM",
+        "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + escI("교육 갱신 — " + famShort(x.g)), "TRIGGER:-P7D", "END:VALARM",
         "END:VEVENT"].join("\r\n");
     });
     const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//AirZeta//H:drive//KO", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"].concat(ev, ["END:VCALENDAR"]).join("\r\n").split("\r\n");
@@ -752,7 +752,7 @@
       const blob = new Blob([icsText()], { type: "text/calendar;charset=utf-8" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = "보안교육_갱신일정.ics";
+      a.download = "교육_갱신일정.ics";
       document.body.appendChild(a); a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
     } catch (e) { /* 내려받기 불가 환경 */ }

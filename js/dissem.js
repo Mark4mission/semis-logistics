@@ -1,8 +1,9 @@
-/* 전파교육 — 본사 통보(규정 개정 · 보안등급 · 보고체계 · TSA 등)를 파트 · 협력사에 전파 · 회람교육한 기록. 건 × 파트 이행 표.
+/* 교육 전파 현황(옛 이름 전파교육) — 본사 통보(규정 개정 · 보안등급 · 보고체계 · TSA 등)를 파트 · 협력사에 전파 · 회람교육한 기록. 건 × 파트 이행 표.
    v1.71: ① '교육 전파 · 서명'(js/learn.js)으로 받은 교육(보안 · 안전 · 위험물)은 등록 없이 자동으로 한 줄(서명 수로 이행 계산, 누르면 그 교육)
           ② 칸 = 인원 관리의 파트 · 협력업체(UCC · 안전보안파트 · 수입통과파트 · 수출파트 · 협력업체…). 옛 칸 이름(ss · exp · imp …)은 ALIAS 로 읽는다
    v1.78.2: 같은 집단의 다른 이름은 한 칸(SemisRoster.canon — 운영(직속) → UCC · 아시아나에어포트 → AAP · ProScom → 프로에스콤)
           ③ 손으로 등록하는 것은 종이 회람처럼 서명 기능을 쓰지 않은 전파만
+   v1.153: 접수 카운터의 전파 통보는 교육 전파 · 서명의 준비 중 교육으로(여기에 따로 남는 기록이 생기지 않게) · 등록 단추 이름 '회람 등록' · 보기 창에서 바로 삭제
    SeMIS.data.dissem = { depts[{ id, label, vendor }], events[{ id, date, title, kind, src, notice[](통보 원문),
      docs[](회람지 등), targets[], res{ 파트id: { date, files[], note } }, note, chk }] } — 공용 DB 에만 */
 "use strict";
@@ -10,7 +11,7 @@
 (() => {
   const { $, $$, esc, toast, openModal, closeModal, confirmModal, ui, icon } = SeMIS;
   const MOD = "dissem";
-  const TITLE = "전파교육";
+  const TITLE = "교육 전파 현황";
   const D = () => SeMIS.data;
   const V = () => { const v = D().dissem; return v && typeof v === "object" && !Array.isArray(v) ? v : {}; };
   const DEF_DEPTS = [
@@ -116,7 +117,7 @@
     const tools = `<div class="toolbar">${ui.search("dv-q", "제목 · 근거 검색", q)}
         ${ys.length > 1 ? `<div class="seg" role="group" aria-label="연도">${[["", "전체"]].concat(ys.map(v => [v, v])).map(([v, lb]) => `<button type="button" class="seg-btn" data-dvy="${esc(v)}" aria-pressed="${v === yearF}">${esc(lb)}</button>`).join("")}</div>` : ""}
         <label class="ck-f"><span class="m-hide">구분</span><select id="dv-kind" aria-label="구분"><option value="">전체</option>${kindList().map(k => `<option ${k === kindF ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></label></div>`;
-    if (!rs.length) return tools + `<div id="dv-list">${ui.empty(q || kindF || yearF ? "조건에 맞는 전파교육이 없습니다." : "등록된 전파교육이 없습니다.")}</div>`;
+    if (!rs.length) return tools + `<div id="dv-list">${ui.empty(q || kindF || yearF ? "조건에 맞는 전파 기록이 없습니다." : "전파 기록이 없습니다.")}</div>`;
     if (mob) return tools + `<div id="dv-list" class="dv-cards">${rs.map(e => { const cv = cover(e); return `<article class="dv-card" data-dv="${esc(e.id)}">
         <div class="dv-ch"><span class="mono">${esc(dot(e.date))}</span>${e.kind ? ui.chip(e.kind, e.learn ? "blue" : "gray") : ""}<span class="spacer"></span><b class="mono">${cv.of ? cv.n + "/" + cv.of : "-"}</b></div>
         <div class="dv-t">${esc(e.title)}</div>
@@ -125,10 +126,10 @@
       <thead><tr><th>일자</th><th>전파 내용</th>${ds.map(d => `<th class="dv-dh${d.vendor ? " is-v" : ""}">${esc(d.label)}</th>`).join("")}<th>이행</th></tr></thead>
       <tbody>${rs.map(e => { const cv = cover(e); return `<tr data-dv="${esc(e.id)}" class="is-click">
         <td class="mono">${esc(dot(e.date) || "-")}</td>
-        <td class="dv-tt"><b>${esc(e.title)}</b><div class="cell-sub">${esc([e.kind, e.src].filter(Boolean).join(" · "))}</div></td>
+        <td class="dv-tt"><b>${esc(e.title)}</b><div class="cell-sub">${esc([e.kind, e.src, e.learn ? "" : "종이 회람"].filter(Boolean).join(" · "))}</div></td>
         ${ds.map(d => cell(e, d.id)).join("")}
         <td class="mono">${cv.of ? `<b>${cv.n}</b>/${cv.of}` : "-"}</td></tr>`; }).join("")}</tbody></table></div>
-      <p class="pn-note">${icon("check", 13)} 실시(누르면 결과 기록 보기) · 미실시 = 대상 파트에 결과 없음 · · = 대상 아님 · <span class="mono">7/13</span> = 교육 전파 · 서명으로 받은 서명 수 / 대상 수(자동)</p></div>`;
+      <p class="pn-note"><span>✓ 실시(누르면 결과 기록 보기) · 미실시 = 대상 파트에 결과 없음 · 점(·) = 대상 아님 · <span class="mono">7/13</span> = 교육 전파 · 서명의 서명 수 / 대상 수</span></p></div>`;
   }
 
   const fileChips = (files, del) => (files || []).map((f, i) => `<span class="au-file"><a class="nb-file" href="${esc(f.url)}" target="_blank" rel="noopener">${icon("link", 14)}<span>${esc(f.name || "첨부")}</span></a>${del ? `<button type="button" class="mt-btn danger" data-${del}="${i}" aria-label="첨부 삭제">${icon("x", 14)}</button>` : ""}</span>`).join("");
@@ -150,9 +151,13 @@
       <div class="form-row"><label>파트별 결과</label><ul class="dv-res">${ds.map(d => { const r = resN(e)[d.id] || {}; return `<li><b>${esc(d.label)}</b>${done(e, d.id) ? ui.chip("실시" + (r.date ? " " + dot(r.date) : ""), "green") : ui.chip("미실시", "red")}
         <span class="au-files nb-files-view">${fileChips(r.files)}</span>${r.note ? `<small class="cell-sub">${esc(r.note)}</small>` : ""}</li>`; }).join("")}</ul></div>
       ${(e.docs || []).length ? `<div class="form-row"><label>회람지 · 자료</label><div class="au-files nb-files-view">${fileChips(e.docs)}</div></div>` : ""}
-      <div class="modal-actions">${canW ? '<button type="button" class="link-btn" data-act="edit">수정</button><span class="spacer" style="flex:1"></span>' : ""}<button type="button" class="btn btn-ghost" data-act="cancel">닫기</button></div>`, { wide: true });
+      <div class="modal-actions">${canW ? '<button type="button" class="link-btn" data-act="edit">수정</button><button type="button" class="link-btn danger" data-act="del">삭제</button><span class="spacer" style="flex:1"></span>' : ""}<button type="button" class="btn btn-ghost" data-act="cancel">닫기</button></div>`, { wide: true });
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     const ed = $("#modal-box [data-act=edit]"); if (ed) ed.onclick = () => form(id);
+    const dl = $("#modal-box [data-act=del]"); if (dl) dl.onclick = () => remove(e);
+  }
+  function remove(e) {
+    confirmModal("이 전파 기록을 지울까요? 첨부한 결과 기록도 표에서 함께 빠집니다.", () => { V().events = stored().filter(x => x !== e && x.id !== e.id); SeMIS.save(); toast("지웠습니다."); SeMIS.renderView(); });
   }
   async function uploadInto(files, fl, done2) {
     if (!window.SemisSync || !SemisSync.uploadFile) { toast("오프라인에서는 올릴 수 없습니다.", true); return; }
@@ -172,7 +177,7 @@
     const res = JSON.parse(JSON.stringify(resN(v)));   // 칸 이름 기준 — 저장하면 옛 칸 id 가 지금 이름으로 바뀐다
     const tg = new Set(targets(v).length ? targets(v) : depts().map(d => d.id));
     const ds = depts();
-    openModal(`<h3>${e ? "전파교육 수정" : "전파교육 등록"}</h3>
+    openModal(`<h3>${e ? "종이 회람 수정" : "종이 회람 등록"}</h3>
       <div class="form-row"><label for="df-title">전파 내용</label><input id="df-title" value="${esc(v.title)}" maxlength="160" autocomplete="off"></div>
       <div class="form-grid"><div class="form-row"><label for="df-date">통보 · 전파일</label><input id="df-date" type="date" value="${esc(isISO(v.date) ? v.date : "")}"></div>
         <div class="form-row"><label for="df-kind">구분</label><select id="df-kind"><option value="">-</option>${KINDS.map(k => `<option ${k === v.kind ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></div></div>
@@ -204,7 +209,7 @@
     });
     $("#modal-box [data-act=cancel]").onclick = closeModal;
     const del = $("#modal-box [data-act=del]");
-    if (del) del.onclick = () => confirmModal("이 전파교육 기록을 지울까요?", () => { V().events = stored().filter(x => x !== e); SeMIS.save(); SeMIS.renderView(); });
+    if (del) del.onclick = () => remove(e);
     $("#modal-box [data-act=ok]").onclick = () => {
       const title = norm($("#df-title").value);
       if (!title) { toast("전파 내용을 입력하세요.", true); $("#df-title").focus(); return; }
@@ -252,13 +257,13 @@
   function render(root) {
     const canW = SeMIS.canEdit();
     const t = stats();
-    root.innerHTML = ui.head({ title: TITLE, meta: t.all ? "전체 " + t.all + "건" : "", actions: canW ? `<button type="button" class="btn btn-primary btn-sm" id="dv-add">${icon("plus", 16)}<span>전파교육 등록</span></button>` : "" })
+    root.innerHTML = ui.head({ title: TITLE, meta: t.all ? "전체 " + t.all + "건" : "", actions: canW ? `<button type="button" class="btn btn-primary btn-sm" id="dv-add">${icon("plus", 16)}<span>회람 등록</span></button>` : "" })
       + ui.stats([
         { label: "최근 1년 전파", value: t.recent, sub: t.last ? "최근 " + dot(t.last) : "" },
         { label: "파트 이행률", value: t.rate == null ? "-" : t.rate + "%", sub: t.of ? t.n + "/" + t.of : "", tone: t.rate != null && t.rate < 90 ? "warn" : "ok" },
         { label: "협력사 · 조업사 전파", value: t.vof ? t.vn + "/" + t.vof : "-", tone: t.vof && t.vn < t.vof ? "warn" : "ok" }
       ])
-      + `<p class="pn-note dv-auto">${icon("info", 14)} <b>교육 전파 · 서명</b>으로 서명을 받은 교육(보안 · 안전 · 위험물)은 등록하지 않아도 이 표에 자동으로 들어옵니다. [전파교육 등록]은 종이 회람처럼 서명 기능을 쓰지 않은 전파에만 씁니다.</p>`
+      + `<p class="pn-note dv-auto">${icon("info", 14)} <span>교육 전파 · 서명의 교육은 자동으로 표시되고, 그 교육을 지우면 여기서도 빠집니다.</span></p>`
       + `<section class="card" id="dv-card">${matrixHTML()}</section>`;
     const ad = $("#dv-add", root); if (ad) ad.onclick = () => form("");
     wire(root);

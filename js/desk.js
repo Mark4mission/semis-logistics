@@ -1,6 +1,6 @@
 /* 접수 카운터(옛 이름 메인 데스크, 주소 #/desk · 모듈 id desk 그대로) — 업무 문서를 올리면 AI 가 읽고 저장할 곳을 제안한다. 확인 · 고치기 후 '이대로 저장'하면 각 화면 자료에 들어간다.
    화면은 공통 패널(지원 카드 · 상단바 · 시작 바 · 모바일 탭 · 어디서나 끌어다 놓기 · #/desk): 안전보안파트 [올리기 · 확인] [올린 문서 기록(A4 인쇄)] / 직원 [올리기] [내가 올린 문서].
-   교육 이수증 → 이수 기록 + 다음 이수 기간 일정 / 공문 · 회의 · 행사 → 일정 / 전파 통보 → 보안 전파교육 / 점검 결과 → 수검 지적사항 /
+   교육 이수증 → 이수 기록 + 다음 이수 기간 일정 / 공문 · 회의 · 행사 → 일정 / 전파 통보 → 교육 전파 · 서명의 준비 중 교육(또는 종이 회람 기록) / 점검 결과 → 수검 지적사항 /
    보안 처리 보고서 → 보안 처리 대장 / 기록부 · 대장 스캔 → 하드카피 집계 + 문서함 / 그 밖 → 문서함.
    연락처 · 명단(엑셀 · CSV · 한글 · 워드 표)은 AI 없이 표를 읽어 업무 연락처 · 인원 관리와 대조한다(SemisContactIn) — 새로 · 빈 칸 채움만이면 바로 저장(되돌리기),
    바뀜 · 파일에 없음이 있거나 직원 접수 · AI 판독(PDF · 사진)이면 확인 뒤 저장.
@@ -53,7 +53,7 @@
   const KINDS = {
     cert: { label: "교육 이수 기록", save: "교육 기록에 저장", folder: "training", route: "training" },
     event: { label: "일정", save: "일정에 저장", folder: "schedules", route: "schedule" },
-    dissem: { label: "보안 전파교육", save: "전파교육에 저장", folder: "dissem", route: "dissem" },
+    dissem: { label: "종이 회람 기록", save: "교육 전파 현황에 저장", folder: "dissem", route: "dissem" },
     audit: { label: "수검 · 지적사항", save: "수검 기록에 저장", folder: "audits", route: "audit" },
     case: { label: "보안 처리 대장", save: "보안 처리 대장에 저장", folder: "cases", route: "sec-cases" },
     hc: { label: "기록부 하드카피 확인", save: "하드카피 집계에 저장", folder: "", route: "inspection" },
@@ -91,6 +91,11 @@
   const tplOf = (id) => templates().find(t => t.id === id) || null;
   const caseTypes = () => (window.SemisCases ? SemisCases.TYPES : []);
   const dissemKinds = () => (window.SemisDissem ? SemisDissem.KINDS : ["기타"]);
+  /* 전파 통보를 둘 곳 — 기본은 교육 전파 · 서명의 준비 중 교육(교육을 지우면 전파 현황에서도 빠짐). 종이로 돌린 것만 전파 현황에 따로 기록 */
+  const LN = () => (window.SemisLearn && SemisLearn.addDraft ? window.SemisLearn : null);
+  const learnOk = () => { const m = LN() && SeMIS.menuForModule("learn"); return !!m && !m.hidden && SeMIS.canSee(m); };
+  const toLearn = (a) => a.k === "dissem" && a.to === "learn" && !!LN();
+  const learnKind = (s) => (/위험물|\bDGR?\b|DGR/i.test(s) ? "위험물" : /안전/.test(s) && !/보안/.test(s) ? "안전" : "보안");
   function shelfMods() {
     if (!window.SemisDocs) return [];
     const seen = {};
@@ -303,7 +308,7 @@
       if (dl) out.push(taskAct({ t: (ai.title && ai.title !== e.title ? e.title + " — " + ai.title : e.title).slice(0, 300), due: e.start, time: e.time, place: e.place,
         who: areaNames(e.area), teams, memo: String(ai.summary || "").slice(0, 2000), file: fileOn }, evOn));
     });
-    if (ai.dissem) out.push({ id: aid(), k: "dissem", on: T === "dissem", date: ai.date || todayISO(), title: ai.dissem.title, kind: ai.dissem.kind || dissemKinds().slice(-1)[0], src: ai.org, due: ai.dissem.due });
+    if (ai.dissem) out.push({ id: aid(), k: "dissem", on: T === "dissem", to: learnOk() ? "learn" : "paper", lk: learnKind(ai.dissem.title), date: ai.date || todayISO(), title: ai.dissem.title, kind: ai.dissem.kind || dissemKinds().slice(-1)[0], src: ai.org, due: ai.dissem.due });
     if (ai.audit) {
       const a = ai.audit;
       out.push({ id: aid(), k: "audit", on: T === "audit", auditId: a.auditId || "_new", body: a.body, org: a.org || ai.org, kind: a.kind, start: a.start, end: a.end,
@@ -335,7 +340,7 @@
         if (!isISO(a.date)) return "수료일을 입력하세요.";
         return "";
       case "event": return !norm(a.title) ? "일정 이름을 입력하세요." : !isISO(a.start) ? "일정 날짜를 입력하세요." : "";
-      case "dissem": return !norm(a.title) ? "전파 내용을 입력하세요." : !isISO(a.date) ? "전파교육 날짜를 입력하세요." : "";
+      case "dissem": return !norm(a.title) ? (toLearn(a) ? "교육명을 입력하세요." : "전파 내용을 입력하세요.") : !toLearn(a) && !isISO(a.date) ? "전파일을 입력하세요." : "";
       case "audit":
         if (a.auditId !== "_new" && !audits().some(x => x.id === a.auditId)) return "수검을 고르세요.";
         if (a.auditId === "_new" && !norm(a.org) && !norm(a.kind)) return "점검 기관이나 유형을 입력하세요.";
@@ -367,7 +372,7 @@
   }
   /* 형식만 맞는 날(2026-13-01 · 02-30)은 할 일 칸 정리(SemisTasks.norm)가 말없이 비우므로 저장 전에 막는다 */
   const realDay = (s) => { const n = Date.parse(s + "T00:00:00Z"); return isISO(s) && !isNaN(n) && new Date(n).toISOString().slice(0, 10) === s; };
-  const folderFor = (a) => (a.k === "imp" ? a.folder || "" : a.k === "shelf" ? (a.ssi ? "docs-ssi" : "docs") : (a.k === "event" || a.k === "task") && !a.file ? "" : KINDS[a.k].folder);
+  const folderFor = (a) => (a.k === "imp" ? a.folder || "" : a.k === "shelf" ? (a.ssi ? "docs-ssi" : "docs") : (a.k === "event" || a.k === "task") && !a.file ? "" : toLearn(a) ? "learn" : KINDS[a.k].folder);
   /* 되돌리기 기록은 30일까지만(이전 값 · 지운 줄이 들어 있으므로) */
   function pruneUndo() {
     const lim = Date.now() - 30 * 864e5;
@@ -375,8 +380,8 @@
   }
   const canUndo = (e) => !!e && ((Array.isArray(e.undo) && e.undo.length > 0) || (Array.isArray(e.iundo) && e.iundo.length > 0));
   /* 저장한 곳 이름 — 표 반영은 화면마다 이름이 다르다 */
-  const kindLabel = (a) => (a.k === "imp" ? a.what || KINDS.imp.label : (KINDS[a.k] || {}).label);
-  const saveOf = (a) => (a.k === "imp" ? impName(a.label) + "에 반영" : KINDS[a.k].save);
+  const kindLabel = (a) => (a.k === "imp" ? a.what || KINDS.imp.label : a.k === "dissem" && (toLearn(a) || a.route === "learn") ? "교육 전파 · 서명" : (KINDS[a.k] || {}).label);
+  const saveOf = (a) => (a.k === "imp" ? impName(a.label) + "에 반영" : toLearn(a) ? "교육 전파 · 서명에 저장(준비 중)" : KINDS[a.k].save);
   const impName = (s) => String(s || "").replace(/\s*\(.*\)\s*$/, "").trim();
 
   /* ── 파일 바로 반영 — 화면 판독기(window.SemisImporters, 연락처 · 명단은 위 SemisContactIn 길이라 뺌).
@@ -461,13 +466,16 @@
           start: a.start, end: isISO(a.end) && a.end >= a.start ? a.end : a.start, allDay: !time, time, timeEnd: time && isHM(a.timeEnd) ? a.timeEnd : "",
           color: pickColor(cat), assignee: norm(a.assignee), room: !!a.room, reminders: CATS[cat][2].slice() }));
         out.push({ k: "event", label: "일정 · " + dot(a.start) + " " + norm(a.title), route: "schedule" });
+      } else if (toLearn(a)) {
+        const c = LN().addDraft({ title: a.title, kind: a.lk, due: a.due, file: fileArr(a)[0] });
+        out.push({ k: "dissem", label: "교육(준비 중) · " + c.title, route: "learn" });
       } else if (a.k === "dissem") {
         const v = isObj(D().dissem) ? D().dissem : (D().dissem = {});
         if (!Array.isArray(v.events)) v.events = [];
         const depts = Array.isArray(v.depts) && v.depts.length ? v.depts : (window.SemisDissem ? SemisDissem.DEF_DEPTS : []);
         v.events.push({ id: uid("dv"), date: a.date, title: norm(a.title), kind: a.kind, src: norm(a.src), notice: fileArr(a), docs: [],
           targets: depts.map(d => d.id), res: {}, note: isISO(a.due) ? "기한 " + dot(a.due) : "" });
-        out.push({ k: "dissem", label: "전파교육 · " + norm(a.title), route: "dissem" });
+        out.push({ k: "dissem", label: "종이 회람 · " + norm(a.title), route: "dissem" });
       } else if (a.k === "audit") {
         if (!Array.isArray(D().audits)) D().audits = [];
         let au = a.auditId !== "_new" ? D().audits.find(x => x && x.id === a.auditId) : null;
@@ -790,7 +798,7 @@
     const e = findLog(id), acts = (drafts[id] || []).filter(a => a.on);
     if (!e || busy[id]) return;
     if (!acts.length) { toast("저장할 곳을 하나 이상 고르세요.", true); return; }
-    for (const a of acts) { const m = check(a); if (m) { (fixOpen[id] = fixOpen[id] || {})[a.id] = true; repaint(); toast((a.k === "imp" ? impName(a.label) : KINDS[a.k].label) + ": " + m, true); return; } }
+    for (const a of acts) { const m = check(a); if (m) { (fixOpen[id] = fixOpen[id] || {})[a.id] = true; repaint(); toast((a.k === "imp" ? impName(a.label) : kindLabel(a)) + ": " + m, true); return; } }
     busy[id] = "apply"; repaint();
     /* 표 반영 — 대조 결과가 이 탭에 없으면 원본을 다시 받아 다시 대조 */
     const imps = acts.filter(a => a.k === "imp");
@@ -1002,8 +1010,10 @@
           + fld("담당", `<input data-f="assignee" value="${esc(a.assignee)}" list="dk-dl-as" autocomplete="off">`)
           + inp(a, "place", "장소", "", true) + inp(a, "memo", "메모", "", true) + ck(a, "room", "회의실") + ck(a, "file", "원본 첨부");
       case "dissem":
-        return inp(a, "title", "전파 내용", "", true) + inp(a, "date", "전파교육일", "date") + sel(a, "kind", "구분", dissemKinds().map(k => opt(k, k, a.kind)).join(""))
-          + inp(a, "src", "발신") + inp(a, "due", "기한", "date");
+        return (learnOk() ? sel(a, "to", "저장할 곳", opt("learn", "교육 전파 · 서명 (온라인 · 집체 서명)", a.to) + opt("paper", "전파 현황 (종이 회람)", a.to), true, true) : "")
+          + (toLearn(a) ? inp(a, "title", "교육명", "", true) + sel(a, "lk", "구분", LN().KINDS.map(k => opt(k, k, a.lk)).join("")) + inp(a, "due", "기한", "date")
+            : inp(a, "title", "전파 내용", "", true) + inp(a, "date", "전파일", "date") + sel(a, "kind", "구분", dissemKinds().map(k => opt(k, k, a.kind)).join(""))
+              + inp(a, "src", "발신") + inp(a, "due", "기한", "date"));
       case "audit": {
         const isNew = a.auditId === "_new";
         return sel(a, "auditId", "수검", opt("_new", "새 수검 등록", a.auditId) + audits().slice(0, 40).map(x => opt(x.id, auditTitle(x) + (x.start ? " · " + dot(x.start) : ""), a.auditId)).join(""), true, true)
@@ -1061,7 +1071,7 @@
           + (a.sched ? " · 다음 교육 일정 포함" : "");
       }
       case "event": return [d(a.start) + (isISO(a.end) && a.end > a.start ? "~" + d(a.end) : "") + (isHM(a.time) ? " " + a.time : ""), norm(a.title), a.assignee ? "담당 " + norm(a.assignee) : ""].filter(Boolean).join(" · ");
-      case "dissem": return [d(a.date), norm(a.title)].filter(Boolean).join(" · ");
+      case "dissem": return [toLearn(a) ? a.lk : d(a.date), norm(a.title)].filter(Boolean).join(" · ");
       case "audit": {
         const au = a.auditId !== "_new" ? audits().find(x => x.id === a.auditId) : null;
         const n = (a.findings || []).filter(f => f.on && norm(f.text)).length;

@@ -75,7 +75,7 @@
     return tiles.length ? ui.stats(tiles) : "";
   }
 
-  /* 교육 — 이수 · 자격(보안교육)과 교육 전파 · 서명을 한 카드의 탭으로(화면 블록 4개 이하) */
+  /* 교육 — 이수 · 자격과 교육 전파 · 서명을 한 카드의 탭으로(화면 블록 4개 이하) */
   let eduTab = "tr";
   function learnPane(t) {
     const L = LN(), d = L.todayData(t);
