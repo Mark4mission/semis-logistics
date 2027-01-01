@@ -3,7 +3,7 @@
 
 const SeMIS = (() => {
 
-  const VERSION = "1.154.0";
+  const VERSION = "1.155.0";
   const APP_NAME = "H:drive";
   const APP_ALIAS = "ARGOS (Air-cargo Risk & Guard Operations System)";
   /* 데이터 캐시는 탭 sessionStorage 에만(탭 닫기·로그아웃 시 소멸). 화면 설정(LS_UI)만 localStorage */
@@ -232,7 +232,7 @@ const SeMIS = (() => {
     const lk = (id, label, icon, url, parent, opts) => Object.assign({ id, seq: seq++, type: "link", label, icon, url, vis: "all", parent: parent || null }, opts || {});
     const bm = (board, label, parent) => ({ id: "bbs-" + board, seq: seq++, type: "board", label, board, vis: "all", parent });
     return [
-      m("dashboard", "대시보드", "🏠", "dashboard", "all", null, { mv: MENU_VER }),
+      m("dashboard", "대시보드", "🏠", "dashboard", "all", null, { mv: MENU_VER, ev: 1 }),
 
       h("hub-home", "홈", "home"),
       m("schedule", "일정관리", "📅", "schedule", "mgr", "hub-home"),
@@ -271,16 +271,15 @@ const SeMIS = (() => {
 
       h("hub-aud", "점검 · 교육", "clipboard"),
       m("aud-dash", "점검 · 교육 대시보드", "📊", "aud-dash", "mgr", "hub-aud"),
-      b("bd-check", "점검 · 순찰", "hub-aud"),
+      b("bd-check", "점검", "hub-aud"),
       m("inspection", "보안 기록부", "📒", "inspection", "mgr", "bd-check", { tab: "보안 기록부" }),
       m("daily-safety", "일일 보안 · 안전 순찰일지", "📝", "daily-safety", "mgr", "bd-check", { tab: "순찰일지" }),
-      b("bd-audit", "수검 대응", "hub-aud"),
-      m("audit", "수검 대응 센터", "🗂️", "audit", "mgr", "bd-audit", { tab: "수검 · 지적사항" }),
-      m("selfcheck", "자체 보안점검", "🧾", "selfcheck", "mgr", "bd-audit", { tab: "자체 보안점검" }),
-      b("bd-edu", "보안교육", "hub-aud"),
-      m("training", "보안교육 · 자격 관리", "🎓", "training", "mgr", "bd-edu", { tab: "이수 · 자격" }),
-      m("dissem", "전파교육", "📣", "dissem", "mgr", "bd-edu", { tab: "전파교육" }),
-      m("learn", "교육 전파 · 서명", "✍️", "learn", "mgr", "hub-aud"),
+      m("audit", "수검 대응 센터", "🗂️", "audit", "mgr", "bd-check", { tab: "수검 · 지적사항" }),
+      m("selfcheck", "자체 보안점검", "🧾", "selfcheck", "mgr", "bd-check", { tab: "자체 보안점검" }),
+      b("bd-edu", "교육", "hub-aud"),
+      m("learn", "교육 전파 · 서명", "✍️", "learn", "mgr", "bd-edu"),
+      m("dissem", "교육 전파 현황", "📣", "dissem", "mgr", "bd-edu", { tab: "전파 현황" }),
+      m("training", "교육 이수 · 자격", "🎓", "training", "mgr", "bd-edu", { tab: "이수 · 자격" }),
 
       h("hub-ops", "비상 · 연락", "users"),
       m("serp", "팀위기대응 (SERP)", "🛟", "serp", "mgr", "hub-ops"),
@@ -396,6 +395,36 @@ const SeMIS = (() => {
     });
   }
 
+  /* 점검 · 교육 허브 정리 — 운영 메뉴에 한 번(대시보드 메뉴 ev). 묶음을 '점검'(기록부 · 순찰일지 · 수검 · 자체 보안점검)과 '교육'(전파 · 서명 · 전파 현황 · 이수 · 자격) 둘로.
+     이 허브 안에 있던 메뉴만 옮기고, 이름은 옛 기본 이름일 때만 바꾼다. 공개 범위 · 숨김 · 운영자가 다른 곳으로 옮긴 메뉴는 그대로 */
+  const EDU_NAMES = {
+    "bd-check": { label: [["점검 · 순찰"], "점검"] }, "bd-edu": { label: [["보안교육"], "교육"] },
+    training: { label: [["보안교육 · 자격 관리"], "교육 이수 · 자격"] },
+    dissem: { label: [["전파교육", "보안 전파교육"], "교육 전파 현황"], tab: [["전파교육"], "전파 현황"] }
+  };
+  function regroupEdu(dash) {
+    if (!dash || dash.ev) return;
+    dash.ev = 1;
+    const seed = defaultMenus();
+    const inHub = (pid) => pid === "hub-aud" || DATA.menus.some(x => x.id === pid && x.type === "bundle" && x.parent === "hub-aud");
+    ["bd-check", "bd-edu"].forEach(id => {
+      const bd = DATA.menus.find(m => m.id === id && m.type === "bundle" && m.parent === "hub-aud");
+      if (!bd) return;
+      seed.filter(s => s.parent === id).forEach((s, k) => {
+        const m = DATA.menus.find(x => x.type === "module" && x.module === s.module);
+        if (!m || !inHub(m.parent)) return;
+        m.parent = id;
+        m.seq = Math.round(((Number(bd.seq) || 0) + (k + 1) * 1e-4) * 1e6) / 1e6;
+        if (s.tab && !m.tab) m.tab = s.tab;
+      });
+    });
+    DATA.menus = DATA.menus.filter(m => m.id !== "bd-audit" || DATA.menus.some(x => x.parent === "bd-audit"));
+    DATA.menus.forEach(m => {
+      const r = EDU_NAMES[m.type === "module" ? m.module : m.id];
+      if (r) Object.keys(r).forEach(f => { if (r[f][0].indexOf(m[f]) >= 0) m[f] = r[f][1]; });
+    });
+  }
+
   /* ── 일정 담당자 카테고리 ──
      일정관리 담당자 태그 목록(시스템 설정 → 담당자 관리). 목록에 없는 이름도 일정 폼에서 자유 입력 가능 */
   function seedAssignees() {
@@ -440,7 +469,7 @@ const SeMIS = (() => {
       fleet: [],         // 운항 현황 기체 목록 [{reg, hex, type, model}] — 비어 있으면 기본 15대(js/flightcore.js)
       equipment: [],     // 검색장비 대장 (상태·고장·점검은 CARES 실시간 — js/cares.js)
       audits: [],        // 수검 대응 센터 (js/audit.js)
-      training: { courses: [], people: [], records: [], sessions: [] }, // 보안교육 · 자격 관리 (명부는 공용 DB만)
+      training: { courses: [], people: [], records: [], sessions: [] }, // 교육 이수 · 자격 (명부는 공용 DB만)
       seclog: [],                                   // 보안 기록부 기록 (js/seclog.js)
       seclogCfg: { since: "", templates: [] },      // 보안 기록부 점검 양식 (비면 코드 뼈대 — 점검 항목은 공용 DB만)
       patrol: [],        // 일일 보안 · 안전 순찰일지 하루 기록 (js/patrol.js)
@@ -456,7 +485,7 @@ const SeMIS = (() => {
       spBook: [],        // 특별보안검색 예약 · 실시 내역 (js/spbook.js — 운송장 · 업체는 공용 DB만)
       safetyChecks: [],  // 안전점검 진행결과 — 지적 · 사진 · 1차/2차 조치 (js/safecheck.js)
       weeklyReports: {}, // 주간업무보고 — 주(일요일)별 전주 실시 · 금주 계획 고친 내용 (js/weekly.js)
-      dissem: {},        // 보안 전파교육
+      dissem: {},        // 교육 전파 현황 — 종이 회람 기록
       scrStats: {},      // 화물 보안검색 실적 (월별 합계)
       usRescreen: {},    // 미주행 재보안검색 — 출발지별 월 실적 (js/usrescreen.js)
       learn: { courses: [] },              // 교육 전파 · 서명 — 교육 정의 (이수 기록 · 서명은 서버 비공개 표, js/learn.js)
@@ -527,6 +556,7 @@ const SeMIS = (() => {
     migrateMenus(dash);
     addBoardMenus(dash);
     bundleSpecial(dash);
+    regroupEdu(dash);
     // 탭 묶음 소속이 풀린 메뉴(옛 화면이 저장한 경우 등)는 시드 자리로
     const seedAll = defaultMenus();
     DATA.menus.forEach(m => {
@@ -2889,7 +2919,7 @@ const SeMIS = (() => {
     { id: "desk", title: "접수 카운터", text: () => roleRank() >= 3
       ? "이수증 · 공문 · 점검 결과 같은 파일을 올리면 내용을 읽고 저장할 곳을 제안합니다. 확인한 뒤 '이대로 저장'을 누르면 각 화면에 들어갑니다."
       : "이수증 · 공문 · 점검 결과 같은 파일을 올리면 안전보안파트가 확인한 뒤 알맞은 화면에 정리합니다. 처리 상태는 '내가 올린 문서'에서 봅니다." },
-    { id: "argo", title: "아르고 · AI 도우미", text: () => "모르는 것은 말로 물어보세요. 예: '이번 주 일정 알려줘', '보안교육 화면 어디 있어?' 화면 오른쪽 아래 부엉이를 누르면 지금 화면을 도와드립니다." }
+    { id: "argo", title: "아르고 · AI 도우미", text: () => "모르는 것은 말로 물어보세요. 예: '이번 주 일정 알려줘', '이수 · 자격 화면 어디 있어?' 화면 오른쪽 아래 부엉이를 누르면 지금 화면을 도와드립니다." }
   ];
   let tourAt = -1, tourSteps = [], tourBack = null;
   function tourTarget(id) {

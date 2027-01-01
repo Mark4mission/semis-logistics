@@ -443,7 +443,7 @@
     if (k === "close") return confirmModal("교육을 마감할까요? 학습 주소로 더 이상 이수할 수 없습니다.", () => { setState(c, "closed"); });
     if (k === "reopen") return setState(c, "open");
     if (k === "reset") return resetAll(c);
-    if (k === "del") return confirmModal("이 교육을 지울까요? 이수 기록 · 서명도 함께 지워집니다.", async () => {
+    if (k === "del") return confirmModal(c.state === "draft" ? "이 교육을 지울까요?" : "이 교육을 지울까요? 이수 기록 · 서명이 함께 지워지고 전파 현황에서도 빠집니다.", async () => {
       const id = c.id;
       L().courses = courses().filter(x => x.id !== id);
       SeMIS.save();
@@ -671,6 +671,16 @@
     const t = todayISO();
     return { id: "", code: "", state: "draft", title: "", kind: "보안", overview: "", host: "안전보안파트", place: "온라인", start: t, end: addDays(t, 7),
       body: "", fmt: "md", minSec: 0, ssi: false, offline: false, items: [], pics: [], photos: [], targets: { groups: [], add: [], except: [] }, excuse: {}, dissem: "" };
+  }
+  /* 준비 중 교육 하나 — 접수 카운터의 전파 통보가 쓴다(교육명 · 구분 · 기한 · 원본만, 교육 내용 · 대상은 편집 화면에서) */
+  function addDraft(o) {
+    const e = blank(), f = isObj(o.file) && o.file.url ? o.file : null;
+    e.title = norm(o.title).slice(0, 120); e.kind = o.kind;
+    if (isISO(o.due) && o.due >= e.start) e.end = o.due;
+    if (f) e.items = [{ id: uid("li"), type: typeOf(f), name: f.name, size: f.size || 0, url: f.url }];
+    const out = buildOut(e);
+    L().courses = courses().concat([out]);
+    return out;
   }
   function openEdit(id) {
     if (!canW()) return;
@@ -1525,7 +1535,7 @@
     } catch (e) { /* 맞추지 못하면 그대로 인쇄 */ }
     return left === 0;
   }
-  /* 전파교육 화면(js/dissem.js)이 읽는 교육별 · 그룹별 이행 — 준비 중 교육은 빼고 */
+  /* 교육 전파 현황(js/dissem.js)이 읽는 교육별 · 그룹별 이행 — 준비 중 교육은 빼고 */
   function dissemRows() {
     return courses().filter(c => c.state !== "draft").map(c => {
       const g = prog(c);
@@ -1847,7 +1857,7 @@
   window.SemisLearn = {
     TITLE, SELF, KINDS, groupOf, groups, isTarget, isOwner, prog, statusOf, loadStats, loadSigns, calItems, todayData, todaySub, mountToday, dashPane, wireDash, remote,
     RC, picsOf, buildOut, bookPics, dissemRows, fitRecord, recordHTML, contentHTML, apprBox, apprUrl, recordSnapshot, loadAppr, recordMedia, frames, LOGO_SVG, recordBook, bookParts, xlsxBytes, sheetData, learnUrl, newCode, autoMin, period,
-    open(id) { go("detail", id); }, openEdit, go,
+    open(id) { go("detail", id); }, openEdit, addDraft, go,
     setToday(t) { fixedToday = isISO(t) ? t : ""; },
     setState(o) { o = o || {}; if (o.view) view = o.view; if (o.sel !== undefined) sel = o.sel; if (o.filt) filt = o.filt; if (o.q !== undefined) q = o.q; if (o.dfilt) dfilt = o.dfilt; if (o.dtab) dtab = o.dtab; if (o.dgrp !== undefined) dgrp = o.dgrp; if (o.reset) { view = "list"; sel = ""; filt = "all"; q = ""; dq = ""; dfilt = "all"; dgrp = ""; dtab = "mem"; edit = null; } },
     _recWait(ms) { REC_WAIT = ms; }, _S: S, _setRows(rows) { S.rows = rows; S.at = rows ? Date.now() : 0; }, _setSigns(cid, m) { S.signs[cid] = m; }, _edit: () => edit, _vmemo: vmemo

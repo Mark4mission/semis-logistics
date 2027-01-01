@@ -617,7 +617,7 @@ window.SemisAssist = (() => {
   function noteText(l, t) {
     const past = l.filter(c => c.d < t), rest = l.filter(c => c.d >= t);
     const row = (c) => "· " + c.name + " : " + c.course + ", " + ymd(c.d).replace(/\(.\)$/, "") + (c.d < t ? " 기한 경과" : "까지");
-    return "[보안교육 이수 안내]\n아래 인원은 " + (rest.length ? "교육 이수 기한이 가깝습니다" : "교육 이수 기한이 지났습니다") + ". " + (rest.length ? "기한 전에" : "빠른 시일 안에") + " 교육을 마치고 이수증을 제출해 주시기 바랍니다.\n\n" +
+    return "[교육 이수 안내]\n아래 인원은 " + (rest.length ? "교육 이수 기한이 가깝습니다" : "교육 이수 기한이 지났습니다") + ". " + (rest.length ? "기한 전에" : "빠른 시일 안에") + " 교육을 마치고 이수증을 제출해 주시기 바랍니다.\n\n" +
       rest.concat(past).map(row).join("\n") + "\n\n문의: 안전보안파트" + (SeMIS.user && SeMIS.user.name ? " " + SeMIS.user.name : "");
   }
   function dueStep(s) {

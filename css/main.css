@@ -6088,12 +6088,14 @@ button.hc-d:focus-visible { outline: 2px solid var(--primary); outline-offset: 1
   .hzf-s { display: none; }
 }
 
-/* ── 보안교육 · 자격 관리 — 직무군 색 (js/training.js RGROUPS) ──
-   3군 + 기타. 색은 CVD 검증 전 쌍 통과(CVD 10.2 · 정상 시각 19.6), 상태 색(초록 · 호박 · 빨강 · 틸) 색상은 피함.
+/* ── 교육 이수 · 자격 — 직무군 색 (js/training.js RGROUPS) ──
+   보안 3군 · 위험물 · 방사선 + 기타. 상태 색(초록 · 호박 · 빨강 · 틸) 색상은 피하고, 색만으로 구분하지 않게 늘 이름과 함께 쓴다.
    표식은 점(8px) + 옅은 바탕, 글자는 본문 잉크. 기타는 기본색 + 빈 고리(모양으로도 구분) */
 .rg-sup { --rc: #3a4e9d; --rt: #dfe3ef; --rs: #ebedf5; --rb: #c4cae2; }
 .rg-scr { --rc: #0d98ce; --rt: #d8eff7; --rs: #e7f5fa; --rb: #b6e0f0; }
 .rg-ins { --rc: #932643; --rt: #eedce1; --rs: #f4e9ec; --rb: #dfbec7; }
+.rg-dg { --rc: #94602c; --rt: #f0e6db; --rs: #f7f1ea; --rb: #e0cbb4; }
+.rg-rad { --rc: #9650c7; --rt: #eee3f6; --rs: #f6f0fa; --rb: #dcc5ec; }
 .rg-etc { --rc: #8a979b; --rt: #eef2f1; --rs: #f5f7f6; --rb: #d6dedb; }
 .rg-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--rc, #8a979b); vertical-align: middle; }
 .rg-dot.rg-etc { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rc); }
@@ -6148,7 +6150,7 @@ button.hc-d:focus-visible { outline: 2px solid var(--primary); outline-offset: 1
   .rg-dot, .tr-role, .tr-rd[class*="rg-"] > summary { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
-/* ── 보안교육 이수 등록 — 본인 등록 · 임명일 · 링크 관리 ── */
+/* ── 교육 이수 등록 — 본인 등록 · 임명일 · 링크 관리 ── */
 .tr-self { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 999px; background: var(--info-soft); color: var(--info); font-size: max(var(--fs-min), .76rem); font-weight: 700; vertical-align: middle; white-space: nowrap; }
 .tr-self.is-ok { background: #eef4f3; color: var(--text-3); font-weight: 600; }
 .tr-cert { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 999px; background: #fdf3e2; color: var(--warning); font-size: max(var(--fs-min), .76rem); font-weight: 700; vertical-align: middle; white-space: nowrap; }

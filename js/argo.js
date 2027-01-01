@@ -265,7 +265,7 @@
     if (topic === "training_due") {
       const days = Math.max(1, Math.min(400, Math.round(Number(inp.days)) || 90));
       const l = trainingDue(days);
-      return l ? { days, count: l.length, items: l.slice(0, 120) } : deny("보안교육(화물팀 관리자 이상)");
+      return l ? { days, count: l.length, items: l.slice(0, 120) } : deny("교육 이수 · 자격(화물팀 관리자 이상)");
     }
     if (topic === "audit_open") {
       const l = openFindings();
@@ -338,7 +338,7 @@
     contacts: { mod: "contacts", label: "비상연락망", rows: () => { const c = isObj(D().contacts) ? D().contacts : {}; const out = [];
       arr(c.sections).forEach(s => arr(s && s.rows).forEach(r => out.push(Object.assign({ section: s.title }, slim(r))))); return out; } },
     crisis: { mod: "crisis", label: "위기대응 조직", rows: () => arr(isObj(D().crisis) ? D().crisis.rows : []).map(r => slim(r)) },
-    training: { mod: "training", label: "보안교육", rows: trainingRows },
+    training: { mod: "training", label: "교육 이수 · 자격", rows: trainingRows },
     audits: { mod: "audit", label: "수검 대응", rows: () => arr(D().audits).filter(a => a && a.id).map(a => ({ id: a.id, title: window.SemisAudit ? SemisAudit.auditTitle(a) : a.org,
       org: a.org, kind: a.kind, start: a.start, end: a.end || undefined, cancelled: a.cancelled || undefined, outcome: a.outcome || undefined, files: names(a.files).length ? names(a.files) : undefined,
       findings: arr(a.findings).map(f => ({ id: f.id, type: f.type, ref: f.ref || undefined, text: cut(f.text, 300), due: f.due || undefined, status: f.status })) }))
@@ -351,7 +351,7 @@
     equipment: { mod: "scr-equip", label: "검색장비", rows: () => arr(D().equipment).filter(x => x && x.id).map(x => Object.assign(slim(Object.assign({}, x, { logs: undefined })),
       { logs: arr(x.logs).slice(-5).map(l => ({ date: l.date, kind: l.kind, text: cut(l.text, 160) })) })) },
     sec_cases: { mod: "sec-cases", label: "보안 처리 대장", rows: () => arr(D().secCases).filter(x => x && x.id).map(x => slim(x)).sort((a, b) => String(b.date).localeCompare(String(a.date))) },
-    dissem: { mod: "dissem", label: "전파교육", rows: () => arr(isObj(D().dissem) ? D().dissem.events : []).filter(x => x && x.id).map(x => ({ id: x.id, date: x.date, title: x.title, kind: x.kind,
+    dissem: { mod: "dissem", label: "교육 전파 현황", rows: () => arr(isObj(D().dissem) ? D().dissem.events : []).filter(x => x && x.id).map(x => ({ id: x.id, date: x.date, title: x.title, kind: x.kind,
       src: x.src || undefined, targets: arr(x.targets).length, done: window.SemisDissem && SemisDissem.done ? (() => { try { return SemisDissem.done(x); } catch (e) { return undefined; } })() : undefined, note: x.note || undefined }))
       .sort((a, b) => String(b.date).localeCompare(String(a.date))) },
     /* 요원 명부의 원본은 CARES — 이름 · 자격 · 교육 이력은 AI 로 보내지 않고 화면으로 안내한다 */
@@ -772,7 +772,7 @@
       },
       async prep(inp, ctx) {
         const SD = window.SemisDesk;
-        if (!SD || !window.SemisTraining) return { error: "보안교육 모듈을 쓸 수 없습니다." };
+        if (!SD || !window.SemisTraining) return { error: "교육 이수 · 자격 모듈을 쓸 수 없습니다." };
         const emp = str(inp.emp, 20).replace(/\s+/g, "").toUpperCase();
         const a = { id: "x", k: "cert", on: true, name: str(inp.name, 30), emp, pid: SD.matchPerson(str(inp.name, 30), emp), cid: String(inp.course_id || ""), date: inp.date,
           expire: isISO(inp.expire) ? inp.expire : "", hours: Number(inp.hours) > 0 && Number(inp.hours) < 1000 ? String(Number(inp.hours)) : "", org: str(inp.org, 60),
@@ -790,7 +790,7 @@
         if (inp.file) { const up = await upload(ctx, inp.file, "training"); if (up.error) return up; if (up.url) p.files.training = up; }
         const out = window.SemisDesk.commit([p.a], p.files);
         return { lines: out.map(o => o.label).concat(p.a.pid === "_new" ? ["새 인원으로 등록"] : [], p.files.training ? ["원본 보관: " + p.files.training.name] : []),
-          go: uniqGo(out.map(o => ({ label: o.k === "event" ? "일정관리" : "보안교육", route: o.route }))), result: { done: out.map(o => o.label) },
+          go: uniqGo(out.map(o => ({ label: o.k === "event" ? "일정관리" : "교육 이수 · 자격", route: o.route }))), result: { done: out.map(o => o.label) },
           log: "training_record " + out.map(o => o.label).join(" / ") };
       }
     },
@@ -1166,7 +1166,7 @@
   }
   /* 첫 화면 예시 — 찾기 · 알려주기 · 등록하기(안전보안파트) 3칸. 지금 보던 화면에 맞는 질문을 한 칸에 하나씩 바꿔 넣는다 */
   const CTX = {
-    training: ["tell", 0, "만료 임박 교육 알려줘"], dissem: ["tell", 0, "전파교육 안 끝난 파트 있어?"],
+    training: ["tell", 0, "만료 임박 교육 알려줘"], dissem: ["tell", 0, "전파 안 끝난 파트 있어?"],
     audit: ["tell", 1, "열린 지적사항 정리해줘"], selfcheck: ["tell", 1, "열린 지적사항 정리해줘"],
     "reg-sec": ["find", 0, "항공보안 규정 최신본 찾아줘"], "reg-safety": ["find", 0, "안전관리 규정 최신본 찾아줘"], "reg-dg": ["find", 0, "위험물 규정 최신본 찾아줘"],
     inspection: ["tell", 1, "보안 기록부 누락 있어?"], "daily-safety": ["tell", 1, "보안 기록부 누락 있어?"],
@@ -1176,7 +1176,7 @@
   function sugCols() {
     const r = rank();
     const cols = {
-      find: r >= 2 ? ["보안교육 화면 어디 있어?", "비상연락망 보여줘"] : ["공지사항 보여줘", "H:drive 사용법 알려줘"],
+      find: r >= 2 ? ["이수 · 자격 화면 어디 있어?", "비상연락망 보여줘"] : ["공지사항 보여줘", "H:drive 사용법 알려줘"],
       tell: r >= 2 ? ["이번 주 일정 알려줘", "만료 임박 교육 있어?"] : ["지금 보안등급은?", "SSOP가 뭐야?"],
       reg: r >= 3 ? ["다음 주 화요일 14시 보안회의 일정 등록해줘", "이 이수증 기록해줘"] : null
     };

@@ -1,4 +1,4 @@
-/* 보안교육 · 자격 관리 — 직무별 보안 · 위험물 교육 이수와 자격 상태(인원 · 교육 기록 · 직무 · 과정 · SSI 서약).
+/* 교육 이수 · 자격(옛 이름 보안교육 · 자격 관리) — 직무별 보안 · 위험물 교육 이수와 자격 상태(인원 · 교육 기록 · 직무 · 과정 · SSI 서약).
    범위: 인천화물팀 · 화물 협력사의 항공보안 + 위험물. 여객 · 기내식 · 청소 업무와 화물 안전 필수교육(사내 AL-LEARNING · CSI 관리)은 넣지 않는다.
    DATA.training = { catVer(과정 정의 판 — migrate 참고),
      courses[{ id, fam, name, kind(초기|직무|인증|정기|1회), cycle(개월, 0 = 영구), rule(kr|dg|""), step(자격을 주지 않는 단계),
@@ -16,7 +16,7 @@
   const D = () => SeMIS.data;
   const MOD = "training";
   const KEY = "training";
-  const TITLE = "보안교육 · 자격 관리";
+  const TITLE = "교육 이수 · 자격";
   const FOLDER = "training";
   const FILE_MAX = 50 * 1024 * 1024;
   const SOON = 60;                                      // 만료 임박(일)
@@ -97,12 +97,14 @@
   /* 옛 직무 이름 → 정식 명칭 (읽을 때 바꾸고, 저장 데이터는 migrate 에서 고친다) */
   const ROLE_ALIAS = { "보안감독자": "항공사보안감독자", "화물보안 요원": "화물보안 업무요원", "장비 운용자": "항공보안장비 유지보수요원", "위험물 취급자": "DGR", "SSI 취급자": "SSI" };
   const roleDef = (r) => ROLE_DEF.find(x => x.id === r) || null;
-  /* 직무군 — 그 밖(위험물 · 방사선 · SSI · ACMR · ACC3 · 사내 직무)은 '기타'.
+  /* 직무군 — 보안 3군 · 위험물 · 방사선(v1.155), 그 밖(SSI · ACMR · ACC3 · 사내 직무)은 '기타'.
      색은 css .rg-*(상태 색 초록 · 호박 · 빨강 · 틸과 겹치지 않게), 글자는 본문 잉크 */
   const RGROUPS = [
     { id: "sup", label: "항공사 보안관리", roles: ["항공사보안감독자"] },
     { id: "scr", label: "보안검색 · 화물보안", roles: ["보안검색감독자", "보안검색요원", "항공보안장비 유지보수요원", "화물보안 업무요원"] },
     { id: "ins", label: "보안교관", roles: ["사내보안교관"], fams: ["inst", "inh"], held: "항공보안교관 과정 · 사내보안교관 임명 이수자" },
+    { id: "dg", label: "위험물", roles: ["DGR"] },
+    { id: "rad", label: "방사선", roles: ["방사선안전관리자", RMON_ROLE] },
     { id: "etc", label: "기타", roles: [] }
   ];
   const rgOf = (r) => { r = ROLE_ALIAS[r] || r; return RGROUPS.find(g => g.roles.indexOf(r) >= 0) || RGROUPS[RGROUPS.length - 1]; };
@@ -479,7 +481,7 @@
     t = t || todayISO();
     const a = alertSummary(t);
     const head = ["상태", "이름", "사번", "소속", "직무", "교육", "최근 이수일", "유효기한", "이수 기간", "남은 날", "남은 날(일)", "비고"];
-    const rows = [[{ v: "보안교육 만료 · 만료 예정 명단", s: 1 }],
+    const rows = [[{ v: "교육 이수 만료 · 만료 예정 명단", s: 1 }],
       [{ v: "기준일 " + dot(t) + " · 만료 · 미이수 " + a.bad + "건 · " + DUE_DAYS + "일 안 갱신 " + a.warn + "건 · " + a.people + "명 · 인천화물팀 안전보안파트", s: 6 }],
       [],
       head.map(h => ({ v: h, s: 2 }))];
@@ -501,7 +503,7 @@
       const blob = new Blob([u8], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = url; a.download = "보안교육_만료예정_" + t.replace(/-/g, "") + ".xlsx"; a.rel = "noopener";
+      a.href = url; a.download = "교육이수_만료예정_" + t.replace(/-/g, "") + ".xlsx"; a.rel = "noopener";
       document.body.appendChild(a); a.click();
       setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 4000);
       toast("만료 예정 명단을 다운로드했습니다.");
@@ -857,7 +859,7 @@
       const n = base.filter(p => inRg(p, g)).length;
       const on = rgF === g.id;
       return `<button type="button" class="tr-rgb rg-${g.id}${n ? "" : " is-zero"}" data-rgf="${g.id}" aria-pressed="${on}"${n || on ? "" : " disabled"}
-        title="${esc(g.roles.length ? g.roles.join(" · ") + (g.held ? " · " + g.held : "") : "DGR · SSI · ACMR · ACC3 · 사내 직무")}">${rgDot(g)}<span>${esc(g.label)}</span><b class="mono">${n}</b></button>`;
+        title="${esc(g.roles.length ? g.roles.join(" · ") + (g.held ? " · " + g.held : "") : "SSI · ACMR · ACC3 · 사내 직무")}">${rgDot(g)}<span>${esc(g.label)}</span><b class="mono">${n}</b></button>`;
     }).join("")}</div>`;
   }
   function peopleBody(canW, t) {
@@ -1736,7 +1738,7 @@
   const needItem = (c, t) => famShort(c.g) + " " + ST[c.st].label + (c.st === "none" ? "" : ddLabel(c, t) ? " " + ddLabel(c, t) : "");
   function needText(l) {
     const t = todayISO(), ns = needList(t);
-    return ["[보안교육 이수 등록 필요 인원] 기준 " + dot(t) + " · " + ns.length + "명", ""]
+    return ["[교육 이수 등록 필요 인원] 기준 " + dot(t) + " · " + ns.length + "명", ""]
       .concat(ns.map((x, i) => (i + 1) + ". " + x.p.name + (x.p.dept ? "(" + x.p.dept + ")" : "") + " — " + x.cs.map(c => needItem(c, t)).join(", ")))
       .concat(l ? ["", "등록 페이지: " + eduUrl(l.code)] : []).join("\n");
   }
@@ -1783,7 +1785,7 @@
             ${ui.chip(k[0], k[1])}<span class="te-rn">이수증 ${Number(r.n) || 0}건</span></button></li>`; }).join("")}</ul>`
           : '<p class="au-none">제출 기록이 없습니다.</p>'}`;
       const mk = $("#te-make", box);
-      if (mk) mk.onclick = () => act(() => eduSave({ title: "보안교육 이수 등록", days: PERM_DAYS }), "등록 페이지 주소를 생성했습니다.");
+      if (mk) mk.onclick = () => act(() => eduSave({ title: "교육 이수 등록", days: PERM_DAYS }), "등록 페이지 주소를 생성했습니다.");
       $$("[data-te]", box).forEach(b => b.onclick = () => {
         const code = b.closest("[data-code]").dataset.code;
         const k = b.dataset.te;
@@ -1793,7 +1795,7 @@
           if (!armed) { armed = true; clearTimeout(armT); armT = setTimeout(() => { armed = false; paintM(); }, 5000); paintM(); return; }
           armed = false; clearTimeout(armT);
           /* 새 주소를 먼저 만들고 옛 주소를 닫는다 — 중간에 실패해도 등록 화면이 비지 않게 */
-          act(async () => { await eduSave({ title: "보안교육 이수 등록", days: PERM_DAYS }); await eduSave({ code, active: false }); EDU.qr = ""; },
+          act(async () => { await eduSave({ title: "교육 이수 등록", days: PERM_DAYS }); await eduSave({ code, active: false }); EDU.qr = ""; },
             "주소를 변경했습니다. 이전 주소는 더 이상 열리지 않습니다.");
         }
       });
@@ -1919,7 +1921,7 @@
       : tab === "catalog" ? b("tr-courses", "sliders", "과정 관리", true)
       : tab === "pledges" || tab === "docs" ? "" : b("tr-radd", "plus", "이수 등록", true) + rare("tr-padd", "user", "인원 등록") + rare("tr-edu", "link", "이수 등록 페이지")) + xls;
     root.innerHTML = ui.head({ title: TITLE, meta: "인천화물팀 · 협력사 기준", actions: act })
-      + `<div class="eq-tabs" role="tablist" aria-label="보안교육 화면">${TABS.map(([id, lb]) =>
+      + `<div class="eq-tabs" role="tablist" aria-label="교육 이수 · 자격 화면">${TABS.map(([id, lb]) =>
         `<button type="button" role="tab" class="eq-tab" data-ttab="${id}" aria-selected="${tab === id}">${esc(lb)}</button>`).join("")}</div>`
       + `<div id="tr-body">${bodyHTML(canW)}</div>`;
     $$("[data-ttab]", root).forEach(x => x.onclick = () => { tab = x.dataset.ttab; q = ""; SeMIS.renderView(); });

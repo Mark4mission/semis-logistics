@@ -547,7 +547,7 @@ function makeServer(opts = {}) {
       eq(m.filter(x => x.type === "board").map(x => x.board + ":" + x.parent).join(","), "B001:hub-bbs,B002:hub-bbs,B003:hub-bbs", "게시판 메뉴");
       ok(m.filter(x => x.type === "group").every(g => e.S.ICONS[g.ico]), "허브 아이콘");
       ok(m.filter(x => x.type === "module" && x.planned).length >= 4, "planned");
-      eq(m.filter(x => x.type === "bundle").map(x => x.id).join(","), "bd-sp,bd-check,bd-audit,bd-edu,bd-contact,bd-regs", "탭 묶음");
+      eq(m.filter(x => x.type === "bundle").map(x => x.id).join(","), "bd-sp,bd-check,bd-edu,bd-contact,bd-regs", "탭 묶음");
       eq(m.filter(x => x.type === "link").length, 5);
     });
     t("C09 실모듈 메뉴(dashboard/schedule/minutes/contacts/settings) 존재 · planned 아님", () => {
@@ -1394,13 +1394,13 @@ function makeServer(opts = {}) {
         { id: "my-link", seq: 99, type: "link", label: "내 링크", icon: "🔗", url: "https://example.com/", vis: "all", parent: "hub-home" });
       return seed;
     };
-    t("H02 메뉴 2판 이전: 탭 묶음 6 · 협력사 → 화물 보안 · 계약 → 규정 · 문서 · 새 이름(운영자가 바꾼 이름은 유지) · 현황판 · CAR 삭제 · 숨김 · 사용자 링크 유지 · 멱등", () => {
+    t("H02 메뉴 2판 이전: 탭 묶음 5 · 협력사 → 화물 보안 · 계약 → 규정 · 문서 · 새 이름(운영자가 바꾼 이름은 유지) · 현황판 · CAR 삭제 · 숨김 · 사용자 링크 유지 · 멱등", () => {
       const eM = makeEnv({ preData: { version: 1, menus: V1() } });
       const ms = eM.S.data.menus, mn = (k) => ms.find(x => x.module === k || x.id === k);
-      eq(ms.filter(x => x.type === "bundle").map(x => x.id).sort().join(","), "bd-audit,bd-check,bd-contact,bd-edu,bd-regs,bd-sp");
+      eq(ms.filter(x => x.type === "bundle").map(x => x.id).sort().join(","), "bd-check,bd-contact,bd-edu,bd-regs,bd-sp");
       const kids = (b) => eM.S.sortedMenus().filter(x => x.parent === b).map(x => x.module).join(",");
       eq(kids("bd-sp"), "sp-book,kc-ra", "특별보안검색 관리 묶음"); eq(mn("bd-sp").parent, "hub-sec");
-      eq(kids("bd-check"), "inspection,daily-safety"); eq(kids("bd-audit"), "audit,selfcheck"); eq(kids("bd-edu"), "training,dissem");
+      eq(kids("bd-check"), "inspection,daily-safety,audit,selfcheck"); eq(kids("bd-edu"), "learn,dissem,training");
       eq(kids("bd-contact"), "phonebook,contacts,crisis"); eq(kids("bd-regs"), "reg-sec,reg-safety,reg-dg");
       eq(mn("partners").parent, "hub-sec"); eq(mn("contracts").parent, "hub-doc");
       eq(mn("hub-ops").label, "비상 · 연락"); eq(mn("hub-doc").label, "규정 · 문서"); eq(mn("minutes").label, "회의록");
@@ -1442,6 +1442,49 @@ function makeServer(opts = {}) {
       const d = env((f) => { f("dashboard").sv = 1; });
       ok(!d.mn("bd-sp") && d.mn("sp-book").parent === "hub-sec", "한 번 한 뒤에는(묶음을 지웠어도) 다시 만들지 않음"); d.e.w.close();
     });
+    t("H02c 점검 · 교육 허브 정리(v1.155 운영 메뉴에 한 번): 묶음 점검 · 교육 둘 · 교육 전파 · 서명과 전파 현황을 나란히 · 이수 · 자격 이름에서 '보안교육' 뺌 · 숨김 · 공개 범위 · 운영자 이름 · 옮긴 메뉴 그대로 · 멱등", () => {
+      /* v1.152 운영 메뉴 모양 */
+      const V152 = (fix) => {
+        const seed = makeEnv({ boot: false }).S.defaultMenus(), f = (k) => seed.find(x => x.module === k || x.id === k);
+        const i = seed.indexOf(f("audit"));
+        seed.splice(i, 0, { id: "bd-audit", type: "bundle", label: "수검 대응", vis: "all", parent: "hub-aud" });
+        const O = { inspection: ["bd-check", 1], "daily-safety": ["bd-check", 2], audit: ["bd-audit", 1], selfcheck: ["bd-audit", 2], training: ["bd-edu", 1], dissem: ["bd-edu", 2] };
+        const at = { "bd-check": 15.01, "bd-audit": 15.02, "bd-edu": 15.03, "hub-aud": 15, "aud-dash": 15.001, learn: 15.0405, "hub-ops": 16 };
+        seed.forEach(x => { const k = x.module || x.id; if (at[k]) x.seq = at[k]; else if (O[k]) { x.parent = O[k][0]; x.seq = at[O[k][0]] + O[k][1] / 1000; } else if (x.parent === "hub-ops" || x.parent === "hub-doc" || x.parent === "bd-contact" || x.parent === "bd-regs" || x.id === "hub-doc") x.seq = 20 + seed.indexOf(x) / 100; });
+        Object.assign(f("dashboard"), { mv: 2, bv: 1, sv: 1 }); delete f("dashboard").ev;
+        f("bd-check").label = "점검 · 순찰"; f("bd-edu").label = "보안교육";
+        f("training").label = "보안교육 · 자격 관리"; Object.assign(f("dissem"), { label: "보안 전파교육", tab: "전파교육" });
+        f("learn").parent = "hub-aud"; 
+        f("daily-safety").hidden = true; f("selfcheck").hidden = true;
+        if (fix) fix(f, seed);
+        return seed;
+      };
+      const env = (fix) => {
+        const e2 = makeEnv({ preData: { version: 1, menus: V152(fix) } }), mn = (k) => e2.S.data.menus.find(x => x.module === k || x.id === k);
+        return { e: e2, mn, kids: (b) => e2.S.sortedMenus().filter(x => x.parent === b).map(x => x.module || x.id).join(",") };
+      };
+      const a = env();
+      eq(a.kids("hub-aud"), "aud-dash,bd-check,bd-edu", "허브 아래 = 대시보드 · 점검 · 교육");
+      eq(a.kids("bd-check"), "inspection,daily-safety,audit,selfcheck"); eq(a.kids("bd-edu"), "learn,dissem,training");
+      ok(!a.mn("bd-audit"), "빈 묶음 지움");
+      eq(["bd-check", "bd-edu", "learn", "dissem", "training"].map(k => a.mn(k).label).join("|"), "점검|교육|교육 전파 · 서명|교육 전파 현황|교육 이수 · 자격");
+      eq(["dissem", "training", "audit"].map(k => a.mn(k).tab).join("|"), "전파 현황|이수 · 자격|수검 · 지적사항");
+      ok(a.mn("daily-safety").hidden && a.mn("selfcheck").hidden, "숨김 그대로");
+      ok(["inspection", "audit", "learn", "dissem", "training"].every(k => a.mn(k).vis === "mgr" && !a.mn(k).hidden), "공개 범위 그대로");
+      eq(a.mn("dashboard").ev, 1); eq(a.e.S.normalizeData(), false, "멱등");
+      loginAs(a.e, "manager"); a.e.S.renderNav(); go(a.e, "dissem");
+      const txt = (s) => qa(a.e, s).map(x => x.textContent.trim());
+      ok(/교육/.test(q(a.e, "#subtabs").textContent) && ["교육 전파 · 서명", "전파 현황", "이수 · 자격"].every(x => q(a.e, "#subtabs").textContent.indexOf(x) >= 0), "탭 줄 " + txt("#subtabs").join());
+      ok(!/보안교육/.test(q(a.e, "#nav-menu").textContent), "메뉴에 '보안교육' 묶음 없음");
+      a.e.w.close();
+      const b = env((f) => { f("training").label = "우리 자격"; f("bd-edu").label = "교육방"; f("dissem").parent = "hub-doc"; f("audit").vis = "hq"; });
+      eq(b.mn("training").label + "|" + b.mn("bd-edu").label, "우리 자격|교육방", "운영자 이름 유지"); eq(b.mn("dissem").parent, "hub-doc", "다른 허브로 옮긴 메뉴 그대로"); eq(b.mn("audit").vis, "hq");
+      eq(b.kids("bd-edu"), "learn,training"); b.e.w.close();
+      const c = env((f, seed) => { seed.splice(seed.indexOf(f("bd-edu")), 1); f("training").parent = "hub-aud"; f("dissem").parent = "hub-aud"; });
+      ok(!c.mn("bd-edu") && c.mn("training").parent === "hub-aud" && c.mn("learn").parent === "hub-aud", "운영자가 지운 묶음은 다시 만들지 않음"); c.e.w.close();
+      const d = env((f) => { f("dashboard").ev = 1; });
+      eq(d.mn("training").parent + "|" + d.mn("bd-edu").label, "bd-edu|보안교육", "한 번만"); d.e.w.close();
+    });
     t("H03 탭 묶음 삭제(설정) → 안의 메뉴는 허브로 · 보이는 화면이 하나면 탭 줄 없음", () => {
       const eB = makeEnv(); loginAs(eB, "admin");
       go(eB, "settings");
@@ -1449,7 +1492,7 @@ function makeServer(opts = {}) {
       ok(row, "묶음 삭제 단추"); row.click(); clickOk(eB);
       ok(!eB.S.data.menus.some(x => x.id === "bd-edu"));
       eq(eB.S.data.menus.find(x => x.module === "training").parent, "hub-aud"); eq(eB.S.data.menus.find(x => x.module === "dissem").parent, "hub-aud");
-      eB.S.data.menus.find(x => x.module === "selfcheck").hidden = true; eB.S.saveSilent(); eB.S.renderNav();
+      ["selfcheck", "inspection", "daily-safety"].forEach(k => { eB.S.data.menus.find(x => x.module === k).hidden = true; }); eB.S.saveSilent(); eB.S.renderNav();
       go(eB, "audit");
       ok(q(eB, "#subtabs").hidden, "탭 하나뿐 → 탭 줄 숨김");
       ok(q(eB, '#nav-menu .nav-bundle[data-routes="audit"]'), "묶음 메뉴는 남은 화면으로");
@@ -7731,13 +7774,13 @@ function makeServer(opts = {}) {
       { no: "9", title: "다 영역", items: [{ no: "9.1", text: "다 항목\n- 세부 하나", ref: "규정 9.1", basis: "요지 9" }] }
     ] };
     A.setToday("2026-10-01");
-    t("AU01 메뉴: 점검 · 교육 허브 '수검 대응' 탭 묶음 첫 탭 · mgr · 기존 데이터 자동 추가(멱등)", () => {
+    t("AU01 메뉴: 점검 · 교육 허브 '점검' 탭 묶음 · mgr · 기존 데이터 자동 추가(멱등)", () => {
       const m = e.S.data.menus.find(x => x.module === "audit");
-      ok(m && m.type === "module" && !m.planned); eq(m.parent, "bd-audit"); eq(m.vis, "mgr"); eq(m.label, "수검 대응 센터");
+      ok(m && m.type === "module" && !m.planned); eq(m.parent, "bd-check"); eq(m.vis, "mgr"); eq(m.label, "수검 대응 센터");
       ok(m.seq < e.S.data.menus.find(x => x.module === "selfcheck").seq, "자체 보안점검보다 앞");
       const old = makeEnv({ preData: { version: 1, menus: e.S.defaultMenus().filter(x => x.id !== "audit") } });
       const m2 = old.S.data.menus.find(x => x.module === "audit");
-      ok(m2 && m2.parent === "bd-audit" && m2.seq < old.S.data.menus.find(x => x.module === "selfcheck").seq, "기존 메뉴 데이터에 자동 추가");
+      ok(m2 && m2.parent === "bd-check" && m2.seq < old.S.data.menus.find(x => x.module === "selfcheck").seq, "기존 메뉴 데이터에 자동 추가");
       eq(old.S.normalizeData(), false, "멱등");
       old.w.close();
     });
@@ -7833,7 +7876,7 @@ function makeServer(opts = {}) {
       pick("1.1", "doc", 4); pick("1.1", "imp", 3);
       eq(q(e, `.ck-row[data-cid="${cOf("1.1").id}"]`).dataset.st, "noev");
       const l11 = q(e, `.ck-row[data-cid="${cOf("1.1").id}"] .ck-link.is-warn`);
-      ok(l11 && l11.textContent.indexOf("보안교육 · 자격 관리") >= 0 && l11.textContent.indexOf("보안감독자 등록 없음") >= 0, "열린 화면이지만 실제 기록 없음 → 증빙 없음");
+      ok(l11 && l11.textContent.indexOf("교육 이수 · 자격") >= 0 && l11.textContent.indexOf("보안감독자 등록 없음") >= 0, "열린 화면이지만 실제 기록 없음 → 증빙 없음");
       pick("2.10", "doc", 1); pick("2.10", "imp", 3);
       eq(cOf("2.10").docScore, 1);
       q(e, `[data-na="${cOf("1.2").id}"]`).click();
@@ -8102,7 +8145,7 @@ function makeServer(opts = {}) {
     e.w.close();
   }
 
-  /* ══════════ [TR] 보안교육 · 자격 관리 (v1.20 → v1.31 재정비) ══════════ */
+  /* ══════════ [TR] 교육 이수 · 자격(옛 이름 보안교육 · 자격 관리) (v1.20 → v1.31 재정비) ══════════ */
   {
     const e = makeEnv();
     const TR = e.w.SemisTraining, A = e.w.SemisAudit;
@@ -8113,9 +8156,9 @@ function makeServer(opts = {}) {
     const st = (p, f) => TR.famStatus(p, fam(f));
     const setW = (w) => Object.defineProperty(e.w, "innerWidth", { value: w, configurable: true });
     TR.setToday("2026-10-01"); A.setToday("2026-10-01");
-    t("TR01 메뉴: 점검 · 교육 허브 '보안교육' 탭 묶음 · 이수증 관리 메뉴 없음", () => {
+    t("TR01 메뉴: 점검 · 교육 허브 '교육' 탭 묶음 · 이수증 관리 메뉴 없음", () => {
       const m = e.S.data.menus.find(x => x.module === "training");
-      ok(m && !m.planned && m.parent === "bd-edu" && m.vis === "mgr"); eq(m.label, "보안교육 · 자격 관리"); eq(m.tab, "이수 · 자격");
+      ok(m && !m.planned && m.parent === "bd-edu" && m.vis === "mgr"); eq(m.label, "교육 이수 · 자격"); eq(m.tab, "이수 · 자격");
       ok(!e.S.data.menus.some(x => x.module === "certs"), "이수증 관리 메뉴 없음");
     });
     t("TR02 데이터 · 권한표 · 파일 폴더 · 유효기한 셈 · 정식 직무 · 과정 기준", () => {
@@ -8141,7 +8184,7 @@ function makeServer(opts = {}) {
       /* v1.44 팀에 해당자가 없는 직무군(보안 유관부서 · 전화 접수 · 안내) 뺌 — 직무 · 직무군 · 기본 과정 모두 */
       const gone = ["보안 유관부서 관리자", "보안 유관부서 일반요원", "전화 접수자 · 안내요원"];
       ok(!TR.ROLES.some(r => gone.indexOf(r) >= 0) && !TR.RGROUPS.some(g => g.roles.some(r => gone.indexOf(r) >= 0)), "v1.44 뺀 직무 없음");
-      eq(TR.RGROUPS.map(g => g.label).join(","), "항공사 보안관리,보안검색 · 화물보안,보안교관,기타");
+      eq(TR.RGROUPS.map(g => g.label).join(","), "항공사 보안관리,보안검색 · 화물보안,보안교관,위험물,방사선,기타");
       ok(!TR.DEF_COURSES.some(c => ["c-mgr-i", "c-mgr-r", "c-gen-i", "c-aware", "c-bomb"].indexOf(c.id) >= 0 || (c.roles || []).some(r => gone.indexOf(r) >= 0)), "v1.44 뺀 과정 없음");
       ok(TR.DEF_COURSES.some(c => c.id === "v-aware" && c.vendor), "협력사 확인 과정(지침 제29조②)은 그대로");
       const pre = TR.DEF_COURSES.find(c => c.id === "c-scr-p");
@@ -8467,7 +8510,7 @@ function makeServer(opts = {}) {
       /* v1.38: 공통 규칙 → 인천화물팀(직무군 소제목) → 협력사 · 조업사 → 그 밖의 과정 */
       eq(qa(e, ".tr-rgcard").map(c => c.getAttribute("aria-label")).join(","), "인천화물팀,협력사 · 조업사,그 밖의 과정");
       ok(/적용 범위/.test(q(e, ".tr-rules").textContent) && /여객/.test(q(e, ".tr-rules").textContent), "적용 범위 한 줄");
-      eq(qa(e, ".tr-team .tr-rsh").map(h => h.textContent).join(","), "항공사 보안관리,보안검색 · 화물보안,보안교관,기타", "직무군 소제목");
+      eq(qa(e, ".tr-team .tr-rsh").map(h => h.textContent).join(","), "항공사 보안관리,보안검색 · 화물보안,보안교관,위험물,방사선,기타", "직무군 소제목");
       eq(Array.from(qa(e, ".tr-team .tr-rsec")[0].querySelectorAll(".tr-rd")).map(d => d.querySelector(".tr-rn b").textContent).join(","), "항공사보안감독자");
       const vrows = qa(e, ".tr-vcard .tr-vcat tbody tr");
       eq(vrows.length, TR.DEF_COURSES.filter(c => c.vendor).length, "협력사 과정 표");
@@ -8495,7 +8538,7 @@ function makeServer(opts = {}) {
       ok(!q(e, "#tr-body"), "권한 없음");
       loginAs(e, "hq");
       const r = e.w.SemisSearch.search ? e.w.SemisSearch.search("갑일") : [];
-      const hit = r.find(x => x.group === "보안교육 · 자격 관리");
+      const hit = r.find(x => x.group === "교육 이수 · 자격");
       ok(hit, "검색");
       go(e, "audit");
       hit.pick(); e.S.renderView();
@@ -8671,16 +8714,16 @@ function makeServer(opts = {}) {
       const snap = JSON.stringify(old);
       eq(TR.migrate(old), false, "멱등"); eq(JSON.stringify(old), snap);
     });
-    t("TR21 직무군 색(v1.37 · v1.44 3군): 직무군 + 기타 · 칩 순서 · 범례 = 걸러 보기 · 직무 고르기와 맞물림 · 모바일 점 · 현황표 · 개인 화면 · 기준표 · 직무 고르기 묶음 · CSS 색", () => {
+    t("TR21 직무군 색(v1.37 · v1.44 3군 · v1.155 위험물 · 방사선): 직무군 + 기타 · 칩 순서 · 범례 = 걸러 보기 · 직무 고르기와 맞물림 · 모바일 점 · 현황표 · 개인 화면 · 기준표 · 직무 고르기 묶음 · CSS 색", () => {
       const G = (r) => TR.rgOf(r).id;
       const qin = (root, sel) => Array.from(root.querySelectorAll(sel));
-      eq(TR.RGROUPS.map(g => g.id).join(","), "sup,scr,ins,etc");
+      eq(TR.RGROUPS.map(g => g.id).join(","), "sup,scr,ins,dg,rad,etc");
       eq(G("항공사보안감독자"), "sup");
       eq(["항공사보안책임자", "항공보안교관"].map(G).join(","), "etc,etc", "v1.38 기준표에서 뺀 직무는 남아 있으면 기타(사내 직무)");
       eq(["보안검색감독자", "보안검색요원", "항공보안장비 유지보수요원", "화물보안 업무요원"].map(G).join(","), "scr,scr,scr,scr");
       eq(["보안 유관부서 관리자", "보안 유관부서 일반요원", "전화 접수자 · 안내요원"].map(G).join(","), "etc,etc,etc", "v1.44 뺀 직무는 남아 있으면 기타");
       eq(G("사내보안교관"), "ins");
-      eq(["DGR", "방사선안전관리자", "SSI", "ACMR", "ACC3 보안통제 직원", "야간 당직"].map(G).join(","), "etc,etc,etc,etc,etc,etc", "그 밖은 기본색");
+      eq(["DGR", "방사선안전관리자", "SSI", "ACMR", "ACC3 보안통제 직원", "야간 당직"].map(G).join(","), "dg,rad,etc,etc,etc,etc", "위험물 · 방사선은 따로, 그 밖은 기본색");
       eq(G("보안감독자"), "sup", "옛 직무 이름도");
       ok(TR.RGROUPS.every(g => g.roles.every(r => TR.ROLES.indexOf(r) >= 0)), "직무군의 직무는 모두 기준표 정식 명칭");
       eq(TR.sortRoles(["SSI", "사내보안교관", "화물보안 업무요원", "항공사보안감독자", "보안검색요원"]).join(","), "항공사보안감독자,보안검색요원,화물보안 업무요원,사내보안교관,SSI");
@@ -8697,7 +8740,7 @@ function makeServer(opts = {}) {
       eq(qin(row("색나"), ".tr-role").map(c => c.className.split(" ")[1]).join(","), "rg-sup,rg-ins", "군 순서");
       ok(qin(row("색다"), ".tr-role .rg-dot").length === 2 && row("색다").querySelector(".tr-role.rg-etc"), "기타 칩(기본색)");
       const lg = qa(e, "#tr-plist .tr-rglg [data-rgf]");
-      eq(lg.map(b => b.dataset.rgf).join(","), "sup,scr,ins,etc", "범례 4");
+      eq(lg.map(b => b.dataset.rgf).join(","), "sup,scr,ins,dg,rad,etc", "범례 6");
       const cnt = (id) => Number(lg.find(b => b.dataset.rgf === id).querySelector("b").textContent);
       const act = data().people.filter(p => !p.left);
       eq(cnt("scr"), act.filter(p => TR.rolesOf(p).some(r => G(r) === "scr")).length, "범례 숫자 = 그 군 직무를 가진 재직 인원");
@@ -8731,12 +8774,12 @@ function makeServer(opts = {}) {
       ok(/보안교관/.test(qa(e, ".tr-roles li small")[1].textContent), "군 이름");
       TR.setState({ pid: "", tab: "catalog", q: "" }); go(e, "training");
       const rd = (name) => qa(e, ".tr-rd").find(c => c.querySelector("summary .tr-rn b").textContent === name);
-      ok(rd("항공사보안감독자").classList.contains("rg-sup") && rd("보안검색요원").classList.contains("rg-scr") && rd("DGR").classList.contains("rg-etc"), "기준표 직무 줄 색");
-      eq(qa(e, ".tr-team .tr-rsec").map(x => x.className.split(" ")[1]).join(","), "rg-sup,rg-scr,rg-ins,rg-etc", "기준표 = 직무군 소제목(색 점)");
+      ok(rd("항공사보안감독자").classList.contains("rg-sup") && rd("보안검색요원").classList.contains("rg-scr") && rd("DGR").classList.contains("rg-dg"), "기준표 직무 줄 색");
+      eq(qa(e, ".tr-team .tr-rsec").map(x => x.className.split(" ")[1]).join(","), "rg-sup,rg-scr,rg-ins,rg-dg,rg-rad,rg-etc", "기준표 = 직무군 소제목(색 점)");
       TR.setState({ tab: "people" }); go(e, "training");
       q(e, "#tr-padd").click();
-      eq(qa(e, "#tp-roles .tr-rgrp").map(g => g.className.split(" ")[1]).join(","), "rg-sup,rg-scr,rg-ins,rg-etc", "직무 고르기 = 직무군 묶음");
-      ok(qa(e, "#tp-roles .rg-etc input").some(i => i.value === "야간 당직") && qa(e, "#tp-roles .rg-etc input").some(i => i.value === "DGR"), "기타 = 위험물 · 사내 직무");
+      eq(qa(e, "#tp-roles .tr-rgrp").map(g => g.className.split(" ")[1]).join(","), "rg-sup,rg-scr,rg-ins,rg-dg,rg-rad,rg-etc", "직무 고르기 = 직무군 묶음");
+      ok(qa(e, "#tp-roles .rg-etc input").some(i => i.value === "야간 당직") && qa(e, "#tp-roles .rg-dg input").some(i => i.value === "DGR"), "위험물 · 기타(사내 직무)");
       const ra = setv("#tp-role-add", "새 당직");
       ra.dispatchEvent(new e.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       ok(qa(e, "#tp-roles .rg-etc input").some(i => i.value === "새 당직" && i.checked), "직접 입력 → 기타");
@@ -8883,7 +8926,7 @@ function makeServer(opts = {}) {
       const th = qa(e, ".tr-gtbl thead th").find(x => x.textContent === "보안검색요원 초기");
       ok(th && th.title === "보안검색요원 초기 (감독자 요건)", "현황표 열 이름(짧게) · 전체 이름은 title");
       TR.setState({ pView: "list" }); go(e, "training");
-      eq(qa(e, "#tr-plist .tr-rglg [data-rgf]").map(b => b.textContent.replace(/\d+/g, "").trim()).join(","), "항공사 보안관리,보안검색 · 화물보안,보안교관,기타", "범례");
+      eq(qa(e, "#tr-plist .tr-rglg [data-rgf]").map(b => b.textContent.replace(/\d+/g, "").trim()).join(","), "항공사 보안관리,보안검색 · 화물보안,보안교관,위험물,방사선,기타", "범례");
       TR.setState({ tab: "catalog" }); go(e, "training");
       const txt = q(e, ".tr-team").textContent;
       ok(!/보안 유관부서|전화 접수/.test(txt) && /보안검색요원 초기 \(감독자 요건\)/.test(txt), "기준표 인천화물팀: 뺀 직무 없음 · 감독자 요건 과정");
@@ -8899,7 +8942,7 @@ function makeServer(opts = {}) {
       ok(d && d.grp === "law" && /생활주변방사선 안전관리법 제19조③ · 제26조의2/.test(d.basis) && /시행령 제13조 · 제14조의3/.test(d.basis) && d.who && d.duty, "직무 기준 · 근거");
       ok(/원자력안전위원회/.test(d.qual) && /연 1회/.test(d.qual) && /300만원/.test(d.qual), "자격 조건: 원안위 교육 · 연 1회 관리 · 과태료");
       eq(TR.ROLES.indexOf(R), TR.ROLES.indexOf("방사선안전관리자") + 1, "방사선안전관리자 다음");
-      eq(TR.rgOf(R).id, "etc", "직무군 기타(방사선)");
+      eq(TR.rgOf(R).id, "rad", "직무군 방사선");
       const c = D("c-rmon");
       eq([c.fam, c.kind, c.cycle, c.rule, c.legal, c.roles.join()].join("|"), "rmon|정기|12||law|" + R, "단일 과정 · 12개월 · 주기만 · 법정");
       ok(/제26조의2/.test(c.basis) && /제14조의3/.test(c.basis) && /원자력안전위원회/.test(c.org) && c.hours, "근거 · 교육기관 · 시간");
@@ -8949,7 +8992,7 @@ function makeServer(opts = {}) {
       data().records = [];
       loginAs(e, "hq"); TR.setState({ tab: "catalog", q: "", pid: "" }); go(e, "training");
       const rd = qa(e, ".tr-rd").find(x => x.querySelector("summary .tr-rn b").textContent === R);
-      ok(rd && rd.classList.contains("rg-etc") && rd.closest(".tr-team"), "기준표 인천화물팀 · 기타");
+      ok(rd && rd.classList.contains("rg-rad") && rd.closest(".tr-team"), "기준표 인천화물팀 · 방사선");
       ok(/법정/.test(rd.querySelector("summary").textContent) && /1년/.test(rd.querySelector(".tr-rc").textContent), "법정 · 1년");
       ok(/제26조의2/.test(rd.textContent) && /방사선감시기 운영 교육/.test(rd.querySelector(".tr-cat, .tr-catm").textContent) && /원자력안전위원회/.test(rd.textContent), "근거 · 과정 · 교육기관");
       TR.setState({ q: "생활주변방사선" }); go(e, "training");
@@ -9109,7 +9152,7 @@ function makeServer(opts = {}) {
     const rec = (tid, date, extra) => Object.assign({ id: "r" + tid + date + Math.random().toString(36).slice(2, 5), tid, date, time: "09:00", by: "점검자", checks: [], result: "ok", note: "", action: "", files: [], rounds: [] }, extra || {});
     SL.setToday("2026-10-10", "14:30"); A.setToday("2026-10-10");
 
-    t("SL01 메뉴: 보안 기록부(점검 · 교육 허브 '점검 · 순찰' 탭 묶음 · mgr) · 데이터 · 권한표 · 파일 폴더", () => {
+    t("SL01 메뉴: 보안 기록부(점검 · 교육 허브 '점검' 탭 묶음 · mgr) · 데이터 · 권한표 · 파일 폴더", () => {
       const mn = e.S.data.menus.find(m => m.type === "module" && m.module === "inspection");
       ok(mn && !mn.planned && mn.label === "보안 기록부" && mn.vis === "mgr" && mn.parent === "bd-check");
       ok(Array.isArray(e.S.data.seclog) && Array.isArray(e.S.data.seclogCfg.templates), "기본 데이터");
@@ -9842,7 +9885,7 @@ function makeServer(opts = {}) {
     const rec = (d, o) => Object.assign({ id: "r" + d, date: d, am: null, pm: null, sup: null, off: null, note: "", ng: [], createdAt: "2026-09-01T00:00:00Z" }, o || {});
     P.setToday("2026-09-30", "09:40");
 
-    t("PT01 메뉴: 순찰일지('점검 · 순찰' 탭 묶음 · mgr) · 데이터 · 동기화 키 · 권한표 · 파일 폴더", () => {
+    t("PT01 메뉴: 순찰일지('점검' 탭 묶음 · mgr) · 데이터 · 동기화 키 · 권한표 · 파일 폴더", () => {
       const m = e.S.data.menus.find(x => x.module === "daily-safety");
       ok(m && m.type === "module" && !m.planned && !m.desc); eq(m.parent, "bd-check"); eq(m.vis, "mgr"); eq(m.label, "일일 보안 · 안전 순찰일지"); eq(m.tab, "순찰일지");
       ok(Array.isArray(e.S.data.patrol) && Array.isArray(e.S.data.patrolPeople) && e.S.data.patrolCfg && !Array.isArray(e.S.data.patrolCfg), "기본 데이터");
@@ -10420,13 +10463,13 @@ function makeServer(opts = {}) {
     t("SK01 메뉴 · 데이터 · 동기화 키 · 권한표: 점검 · 교육 허브 맨 아래(v1.42 선택 실행 · '선택' 표시) · mgr · 옛 데이터 자동 추가(멱등)", () => {
       const ms = e.S.data.menus;
       const m = ms.find(x => x.module === "selfcheck");
-      ok(m && m.type === "module" && !m.planned); eq(m.parent, "bd-audit"); eq(m.vis, "mgr"); eq(m.label, "자체 보안점검");
-      ok(ms.filter(x => x.parent === "bd-audit" && x !== m).every(x => x.seq < m.seq), "묶음 맨 끝");
+      ok(m && m.type === "module" && !m.planned); eq(m.parent, "bd-check"); eq(m.vis, "mgr"); eq(m.label, "자체 보안점검");
+      ok(ms.filter(x => x.parent === "bd-check" && x !== m).every(x => x.seq < m.seq), "묶음 맨 끝");
       const legacy = e.S.defaultMenus().filter(x => x.module !== "selfcheck");
       const e2 = makeEnv({ preData: { version: 1, menus: legacy } });
       eq(e2.S.data.menus.filter(x => x.module === "selfcheck").length, 1, "옛 데이터에 추가");
       const m2 = e2.S.data.menus.find(x => x.module === "selfcheck");
-      ok(m2.parent === "bd-audit" && e2.S.data.menus.filter(x => x.parent === "bd-audit" && x !== m2).every(x => x.seq < m2.seq), "옛 데이터도 묶음 맨 끝");
+      ok(m2.parent === "bd-check" && e2.S.data.menus.filter(x => x.parent === "bd-check" && x !== m2).every(x => x.seq < m2.seq), "옛 데이터도 묶음 맨 끝");
       e2.S.normalizeData(e2.S.data); e2.S.normalizeData(e2.S.data);
       eq(e2.S.data.menus.filter(x => x.module === "selfcheck").length, 1, "멱등");
       ok(Array.isArray(e2.S.data.selfChecks));
@@ -11789,7 +11832,7 @@ function makeServer(opts = {}) {
         eq(nr.length, 1, "조치 필요 인원만"); ok(/홍길동/.test(nr[0].textContent) && /DGR/.test(nr[0].textContent) && /미이수/.test(nr[0].textContent), nr[0].textContent);
         ok(/1명/.test(q(e, ".te-hn").textContent) && q(e, "#te-ncopy"), "인원 수 · 명단 복사");
         const tx = TR.needText({ code: "abcdefghjkmn" });
-        ok(/^\[보안교육 이수 등록 필요 인원\] 기준 2026\.10\.08 · 1명/.test(tx) && /1\. 홍길동\(인천화물팀\) — DGR 미이수/.test(tx) && !/을유효/.test(tx) && /등록 페이지: .*edu\.html#abcdefghjkmn/.test(tx), tx);
+        ok(/^\[교육 이수 등록 필요 인원\] 기준 2026\.10\.08 · 1명/.test(tx) && /1\. 홍길동\(인천화물팀\) — DGR 미이수/.test(tx) && !/을유효/.test(tx) && /등록 페이지: .*edu\.html#abcdefghjkmn/.test(tx), tx);
         q(e, '.te-link [data-te="qr"]').click();
         ok(q(e, ".te-qr svg"), "QR");
         q(e, '[data-te="renew"]').click();
@@ -11948,7 +11991,7 @@ function makeServer(opts = {}) {
       const td = q(e, "#td-train");
       ok(td && td.classList.contains("tone-bad") && /만료 · 미이수 1/.test(td.textContent) && /90일 안 2/.test(td.textContent), td && td.textContent.replace(/\s+/g, " "));
       td.click();
-      ok(/training/.test(e.w.location.hash), "누르면 보안교육 · 자격 관리");
+      ok(/training/.test(e.w.location.hash), "누르면 교육 이수 · 자격");
       /* 점검 · 교육 대시보드 */
       go(e, "aud-dash");
       ok(q(e, "[data-ie-xls]"), "점검 · 교육 대시보드 Excel");
@@ -12102,7 +12145,7 @@ function makeServer(opts = {}) {
       eq(e.S.data.kcra.list.length + "|" + e.S.data.kcra.asOf, "3|2026-12-10", "업체 저장 = 기준일 갱신");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
-    await ta("TA06 전파교육: 건 × 파트 이행표 · 협력사 이행 · 증빙 2.2(보안등급) · 2.6(보고체계)", () => {
+    await ta("TA06 교육 전파 현황: 건 × 파트 이행표 · 협력사 이행 · 증빙 2.2(보안등급) · 2.6(보고체계)", () => {
       const e = makeEnv(); loginAs(e, "manager");
       const DV = e.w.SemisDissem; DV.setToday("2026-10-08");
       e.S.data.dissem = { events: [
@@ -12113,6 +12156,11 @@ function makeServer(opts = {}) {
       ok(DV.evidence("2.2").ok, "2.2"); ok(DV.evidence("2.6").ok, "2.6");
       go(e, "dissem"); eq(qa(e, ".dv-tbl tbody tr").length, 3); ok(q(e, ".dv-c.is-miss"), "미실시 칸");
       ok(!q(e, "#dv-add"), "manager 등록 없음");
+      q(e, '.dv-tbl tr[data-dv="e3"]').click(); ok(!q(e, "#modal-box [data-act=del]"), "manager 삭제 없음"); e.S.closeModal();
+      loginAs(e, "hq"); go(e, "dissem");
+      ok(/회람 등록/.test(q(e, "#dv-add").textContent) && /종이 회람/.test(q(e, '.dv-tbl tr[data-dv="e3"] .cell-sub').textContent), "직접 등록한 줄 표시");
+      q(e, '.dv-tbl tr[data-dv="e3"]').click(); q(e, "#modal-box [data-act=del]").click(); clickOk(e);
+      eq(e.S.data.dissem.events.map(x => x.id).join(), "e1,e2", "보기 창에서 바로 삭제"); ok(!q(e, '.dv-tbl tr[data-dv="e3"]'));
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
     await ta("TA07 검색 실적 카드: 월별 합계 · 위해물품 보고 전환 · 증빙 6.8", () => {
@@ -12799,7 +12847,7 @@ function makeServer(opts = {}) {
       const mw = e.S.mayWrite; e.S.mayWrite = (k, l) => (k === "schedules" ? false : mw(k, l));
       const r7 = add({ date: "2026-12-28", agent: "TTT" }); ok(!r7.sched && D.schedules.length === n2, "권한 없음 → 일정 없음");
       e.S.mayWrite = mw;
-      go(e, "schedule"); ok(q(e, "#view").textContent.includes("[특별보안검색] QQQ"), "일정관리 화면에 보임");
+      e.w.SemisCalendar.setAnchor("2026-12-22"); go(e, "schedule"); ok(q(e, "#view").textContent.includes("[특별보안검색] QQQ"), "일정관리 화면에 보임");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
@@ -15591,6 +15639,7 @@ function makeServer(opts = {}) {
       acts.forEach(a => { a.on = true; });
       const hc2 = { id: "x", k: "hc", on: true, tid: "t-ev", date: "2026-09-15", count: 2 };
       acts.push(hc2);
+      const da = acts.find(a => a.k === "dissem"); eq(da.to, "learn", "전파 통보 기본 = 교육 전파 · 서명"); da.to = "paper";   // 이 시험은 종이 회람 쪽
       acts.find(a => a.k === "shelf").ssi = true;
       acts.find(a => a.k === "audit").findings[1].on = false;
       acts.forEach(a => eq(DK.check(a), "", a.k));
@@ -15602,7 +15651,7 @@ function makeServer(opts = {}) {
       ok(s && s.time === "14:00" && s.timeEnd === "16:00" && !s.allDay && s.room && s.color === "blue" && s.assignee === "보안담당", "일정");
       ok(s.memoHtml.includes(PUB + "schedules/") && !/<b>/.test(s.memoHtml) && s.memoHtml.includes("&lt;b&gt;"), "원본 링크 · 메모는 글자로");
       const dv = D.dissem.events[0];
-      ok(dv.kind === "규정 개정" && dv.notice[0].url.includes("/dissem/") && dv.targets.length >= 5 && dv.note === "기한 2026.10.31", "전파교육");
+      ok(dv.kind === "규정 개정" && dv.notice[0].url.includes("/dissem/") && dv.targets.length >= 5 && dv.note === "기한 2026.10.31", "종이 회람");
       const au = D.audits[0];
       ok(au.org === "서울지방항공청" && au.findings.length === 1 && au.findings[0].status === "open" && au.files[0].url.includes("/audits/"), "수검 · 지적 1");
       ok(D.schedules.some(x => x.id === "audf_" + au.findings[0].id), "지적 조치 일정 연동");
@@ -16024,6 +16073,30 @@ function makeServer(opts = {}) {
       const ev2 = drop(q(e, "#view"), [new e.w.File([enc("v")], "v.txt")]);
       await tick(20);
       ok(!ev2.defaultPrevented && ups.length === u0 && !P.isOpen("desk"), "협력업체 무시");
+    });
+
+    await ta("DK06b 전파 통보 → 교육 전파 · 서명의 준비 중 교육(v1.155): 전파 현황에 따로 남는 기록 없음 · 원본은 learn 폴더 · 구분 · 기한 · 카드에서 종이 회람으로 바꾸기 · 메뉴가 숨겨졌으면 종이 회람", async () => {
+      const e = deskEnv("hq");
+      const DK = e.w.SemisDesk, D = e.S.data, T = e.w.SemisLearn;
+      T.setToday("2026-10-09");
+      const mk = (title, due) => DK.plan(DK.clean(AI({ type: "dissem", title, date: "2026-10-09", org: "IATA", dissem: { kind: "규정 개정", title, due } }))).find(a => a.k === "dissem");
+      const a = mk("IATA DGR 68판 주요 변경", "2026-10-31");
+      eq([a.on, a.to, a.lk].join("|"), "true|learn|위험물"); eq(mk("보안등급 상향", null).lk, "보안"); eq(mk("지게차 안전수칙", null).lk, "안전");
+      eq(DK.folderFor(a), "learn", "원본 복사 폴더"); eq(DK.check(a), "");
+      const out = DK.commit([a], { learn: { name: "dgr.pdf", size: 5, url: PUB + "learn/x_dgr.pdf" } }, {});
+      eq(((D.dissem || {}).events || []).length, 0, "전파 현황에 저장된 기록 없음");
+      const c = D.learn.courses[0];
+      eq([D.learn.courses.length, c.state, c.title, c.kind, c.start, c.end].join("|"), "1|draft|IATA DGR 68판 주요 변경|위험물|2026-10-09|2026-10-31");
+      ok(c.code && c.items.length === 1 && c.items[0].type === "doc" && /learn\/x_dgr\.pdf/.test(c.items[0].url), "원본 자료");
+      eq(out[0].route + "|" + out[0].label, "learn|교육(준비 중) · IATA DGR 68판 주요 변경");
+      go(e, "dissem"); ok(!q(e, ".dv-tbl tr[data-dv]"), "준비 중은 전파 현황에 없음");
+      c.state = "open"; go(e, "learn"); go(e, "dissem"); ok(q(e, '.dv-tbl tr[data-dv="ln:' + c.id + '"]'), "열면 자동으로 한 줄");
+      T.setState({ view: "detail", sel: c.id }); go(e, "learn");
+      q(e, '[data-lnx="del"]').click(); ok(/전파 현황에서도 빠집니다/.test(q(e, "#modal-box").textContent), "확인 문구"); clickOk(e); await tick(5);
+      eq(D.learn.courses.length, 0); go(e, "dissem"); ok(!q(e, ".dv-tbl tr[data-dv]"), "교육을 지우면 전파 현황에서도 사라짐");
+      a.to = "paper"; eq(DK.folderFor(a), "dissem"); eq(DK.commit([a], {}, {})[0].route, "dissem"); eq(D.dissem.events.length + "|" + D.learn.courses.length, "1|0", "종이 회람");
+      e.S.menuForModule("learn").hidden = true; eq(mk("보안등급 상향", null).to, "paper", "교육 전파 메뉴가 숨겨졌으면");
+      eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
 
     await ta("DK12 접수 카운터 패널: 배지 = 확인 대기 · 지원 카드 → 올리기 탭 · 3단계 안내 · 부엉이 머리 · 올린 문서 기록 탭(인쇄 → A4 문서) · 분야별 담당은 패널 안 모달 · 검색 결과 · 옛 주소", async () => {
@@ -17986,7 +18059,7 @@ function makeServer(opts = {}) {
       ok(qa(e, ".dk-grp h4").some(h => /시설 보안 · 출입통제/.test(h.textContent)), "검색장비 문서함에 새 분류");
       eq(e.errors.length, 0, e.errors.join("|")); e.w.close();
     });
-    t("DS13 문서함 분류: 보안교육 · 자격 관리 '교육 자료' 탭 · 계약 · 협약 '공문 · 행정 문서' — K 하위 폴더와 하나씩 연결할 id 고정", () => {
+    t("DS13 문서함 분류: 교육 이수 · 자격 '교육 자료' 탭 · 계약 · 협약 '공문 · 행정 문서' — K 하위 폴더와 하나씩 연결할 id 고정", () => {
       const e = makeEnv(); loginAs(e, "hq");
       const SD = e.w.SemisDocs;
       const ids = (m) => SD.groupsOf(m).map(g => g.id).join();
@@ -17998,7 +18071,7 @@ function makeServer(opts = {}) {
       eq(labels("contracts"), "공문|계약 · 협약|청구 · 정산|지점 소개 · 발표|참고자료|기타");
       /* 접수 카운터 · 아르고 서가 목록(K 연결 창과 같은 규칙 — 메뉴 이름 › 분류) */
       const cat = e.w.SemisDesk.catalog().shelves.map(s => s.mod + "|" + s.grp + "|" + s.label);
-      ["training|regular|보안교육 · 자격 관리 › 정기 보안교육", "training|tsa|보안교육 · 자격 관리 › TSA 교육",
+      ["training|regular|교육 이수 · 자격 › 정기 보안교육", "training|tsa|교육 이수 · 자격 › TSA 교육",
         "contracts|letter|계약 · 협약 › 공문", "contracts|intro|계약 · 협약 › 지점 소개 · 발표"].forEach(x => ok(cat.indexOf(x) >= 0, "서가 목록 " + x));
       e.S.data.docs = [{ id: "tr1", mod: "training", grp: "regular", title: "정기교육 출석부", date: "2026-10-01", ser: "", files: [] },
         { id: "ct1", mod: "contracts", grp: "letter", title: "협조 요청 공문", date: "2026-11-01", ser: "", files: [] }];
@@ -19547,10 +19620,10 @@ function makeServer(opts = {}) {
       return { e, L };
     };
 
-    t("LN01 메뉴 · 권한: 점검 · 교육 허브 독립 메뉴(manager) · 권한표 2/3 · 동기화 키 · 정규화 멱등 · 일반 직원 안 보임", () => {
+    t("LN01 메뉴 · 권한: '교육' 탭 묶음 첫 탭(manager) · 권한표 2/3 · 동기화 키 · 정규화 멱등 · 일반 직원 안 보임", () => {
       const { e } = lnEnv("hq");
       const mn = e.S.menuForModule("learn");
-      ok(mn && mn.parent === "hub-aud" && mn.vis === "mgr" && !mn.tab, "메뉴 시드 " + JSON.stringify(mn));
+      ok(mn && mn.parent === "bd-edu" && mn.vis === "mgr" && !mn.tab, "메뉴 시드 " + JSON.stringify(mn));
       eq(ACL.learn.join(","), "2,3"); eq(ACL.roster.join(","), "2,3");
       ok(/\('learn',2,3\), \('roster',2,3\)/.test(LSQL), "마이그레이션 파일에도 같은 권한표");
       ok(e.w.SemisSync.SYNC_KEYS.indexOf("learn") >= 0 && e.w.SemisSync.SYNC_KEYS.indexOf("roster") >= 0);
@@ -22760,7 +22833,7 @@ function makeServer(opts = {}) {
       const ta2 = row().querySelector(".tk-nin");
       ok(ta2.value === "" && e.w.document.activeElement === ta2, "비우고 이어서 적게 포커스");
       ok(row().querySelector(".tk-note .tk-nx").textContent === "업체 회신 대기" && row().querySelector(".tk-note .tk-nw").textContent.includes("Thq")
-        && /^\d{2}-\d{2}\(.\) \d{2}:\d{2}$/.test(row().querySelector(".tk-note .tk-nd").textContent), "기록 줄 = 적은 사람 · 때 · 글");
+        && /^(\d{4}-)?\d{2}-\d{2}\(.\) \d{2}:\d{2}$/.test(row().querySelector(".tk-note .tk-nd").textContent), "기록 줄 = 적은 사람 · 때 · 글");
       ta2.value = "회신 받음"; fire(ta2, "input"); row().querySelector(".tk-nsend").click();
       eq(x.notes.map(n2 => n2.x).join("|"), "업체 회신 대기|회신 받음", "적은 순 · 덧붙이기 단추");
       eq(nb().querySelector(".tk-nn").textContent + "|" + nb().querySelector(".sr-only").textContent, "2|진행 기록 2건");
@@ -23798,7 +23871,7 @@ function makeServer(opts = {}) {
       const n = makeEnv(); n.w.SemisAssist.start(); n.w.SemisAssist.tick(); ok(q(n, "#aa").hidden, "로그인 전");
     });
     await ta("AA06 대신 하기: 보여 준 뒤 누를 때만 할 일로 등록 · 카드 표시 · 되돌리기, 등록한 점검은 하루 전까지 조용", async () => {
-      const e = aaEnv("hq"), D = e.S.data;
+      const e = aaEnv("hq"), D = e.S.data; e.w.SemisSeclog.setToday(T, "09:05");
       e.at("inspection"); await e.until(/분기 점검 2건/);
       eq(D.tasks.length, 0, "누르기 전에는 저장 없음");
       e.press("2건 등록");
